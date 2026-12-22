@@ -1,1371 +1,1156 @@
 'use client';
-import {wcFloorHeight} from '../lib/museum-layout';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { useEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
-import { createMuseumRenderer } from '@/lib/museum-renderer';
-import { AnalogStick } from '@/components/analog-stick';
-import { swissSculpture } from '@/lib/swiss-sculptures';
-import { assetUrl } from '@/lib/assets';
-const PLAYER_EYE_HEIGHT = 1.9;
 import {
-  inspectionPoint,
-  pickArtwork,
-  adjacentArtwork,
-} from '@/lib/art-interaction';
-import { museumRoom, walkableFloor, roomCenter } from '@/lib/museum-layout';
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-  DialogClose,
-} from '@/components/ui/dialog';
-import {
-  ArrowUpRight,
   ArrowLeft,
   ArrowRight,
+  ArrowUpRight,
+  Camera,
+  ChevronDown,
+  ChevronUp,
+  Compass,
+  Download,
+  Map as MapIcon,
+  Play,
+  SlidersHorizontal,
+  Square,
+  Sun,
+  Sunset,
+  Moon,
+  Volume2,
+  VolumeX,
+  X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
-const categoryNames = [
-  'Glacial Dreams',
-  'Bureaucratic Surrealism',
-  'Alpine Night Trains',
-  'Cowbell Cosmos',
-  'Submerged Cantons',
-  'Fondue Futures',
-  'Clockwork Botanica',
-  'The Swiss Absurd',
-  'Velvet Avalanches',
-  'Postcard Anomalies',
-  'The Bureau of Impossible Weather',
-  'Botanical Machines',
-  'Ocean in the Attic',
-  'Architecture of Sleep',
-  'The Parliament of Birds',
-  'Soft Time',
-  'Celestial Domesticity',
-  'Anatomy of Silence',
-  'Desert of Forgotten Objects',
-  'The Last Carnival',
-];
-const categoryDescriptions = [
-  'Where the ice remembers a different Switzerland.',
-  'The uncanny poetry of stamps, forms, and perfect order.',
-  'Journeys through the blue hour and beyond.',
-  'Small alpine sounds, infinitely large universes.',
-  'A country quietly dreaming beneath the surface.',
-  'Tomorrow, served at the melting point.',
-  'Where precision takes root and time blossoms.',
-  'Old mountain spirits find a new architecture.',
-  'The mountain unravels in folds of colour.',
-  'Familiar places. Beautifully impossible circumstances.',
-  'Weather that refuses to follow the rules.',
-  'Where roots and mechanisms intertwine.',
-  'The sea has moved upstairs.',
-  'Rooms built from dreams.',
-  'A winged assembly beyond reason.',
-  'Clocks surrender to the impossible.',
-  'The universe makes itself at home.',
-  'Quiet takes an unexpected shape.',
-  'Lost things find a desert of their own.',
-  'The carnival after the world has gone.',
-];
-const categoryAccents = [
-  '#587d91',
-  '#a87357',
-  '#526d91',
-  '#af9559',
-  '#40877f',
-  '#ce9856',
-  '#6e8861',
-  '#a07873',
-  '#a2758b',
-  '#6893a0',
-  '#df794d',
-  '#a9b878',
-  '#70a6ba',
-  '#ab94c3',
-  '#d2b674',
-  '#d8959b',
-  '#8aa8db',
-  '#bcb9b1',
-  '#d3a471',
-  '#c57eab',
-];
-const galleryOrder = [
-  0, 6, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
-];
-const galleries = galleryOrder.map((category) => categoryNames[category]);
-const descriptions = galleryOrder.map(
-  (category) => categoryDescriptions[category],
-);
-const accents = galleryOrder.map((category) => categoryAccents[category]);
-type Art = {
-  id: string;
-  title: string;
-  category: number;
-  src: string;
-  thumb?: string;
-  description?: string;
-};
-export default function Museum() {
-  const mount = useRef<HTMLDivElement>(null),
-    engine = useRef<any>(null),
-    enteredRef = useRef(false),
-    inspectingRef = useRef(false);
-  const [interactionTitle,setInteractionTitle]=useState("WC");
-  const [doorHint,setDoorHint]=useState<string|null>(null);
-  const [room, setRoom] = useState(-1),
-    [entered, setEntered] = useState(false),
-    [nearby, setNearby] = useState<Art | null>(null),
-    [walking, setWalking] = useState(false),
-    [ready, setReady] = useState(false),
-    [loadProgress, setLoadProgress] = useState(0),
-    [error, setError] = useState(''),
-    [mouseHint, setMouseHint] = useState(''),
-    [selected, setSelected] = useState<Art | null>(null),
-    [art, setArt] = useState<Art[]>([]),
-    [visited, setVisited] = useState<Set<string>>(new Set()),
-    [tour, setTour] = useState(false);
-  const [promptArt, setPromptArt] = useState<Art | null>(null);
-  const [promptFading, setPromptFading] = useState(false);
-  useEffect(() => {
-    if (selected || !entered) { setPromptArt(null); setPromptFading(false); return; }
-    if (nearby) { setPromptArt(nearby); setPromptFading(false); return; }
-    const fade = window.setTimeout(() => setPromptFading(true), 500);
-    const hide = window.setTimeout(() => setPromptArt(null), 700);
-    return () => { window.clearTimeout(fade); window.clearTimeout(hide); };
-  }, [nearby, selected, entered]);
-  useEffect(() => {
-    fetch(assetUrl('/art/manifest.json'))
-      .then((r) => (r.ok ? r.json() : []))
-      .then((data) => {
-        if (!Array.isArray(data) || !data.length) throw new Error('Empty collection');
-        setArt((data as Art[]).map(item => ({
-          ...item,
-          src: assetUrl(item.src),
-          thumb: item.thumb ? assetUrl(item.thumb) : undefined,
-        })));
-      })
-      .catch(() => setError('Die Sammlung konnte nicht geladen werden. Bitte lade die Seite erneut.'));
-  }, []);
-  useEffect(() => {
-    if (!mount.current || art.length === 0) return;
-    const host = mount.current,
-      scene = new THREE.Scene();
-    scene.background = new THREE.Color('#e9ecea');
-    scene.fog = new THREE.Fog('#e9ecea', 35, 100);
-    const camera = new THREE.PerspectiveCamera(
-      53.1,
-      host.clientWidth / host.clientHeight,
-      0.1,
-      180,
-    );
-    camera.position.set(0, PLAYER_EYE_HEIGHT, 11);
-    camera.rotation.order = 'YXZ';
-    const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    } catch {
-      setError(
-        'Die 3D-Galerie konnte nicht gestartet werden. Bitte verwende einen Browser mit aktiviertem WebGL.',
-      );
-      return;
-    }
-    renderer.setSize(host.clientWidth, host.clientHeight);
-    // Keep the mobile gallery at a predictable 1x render target so high-res
-    // painting textures remain crisp without following a phone's often much
-    // higher device-pixel ratio.
-    const galleryPixelRatio = Math.min(devicePixelRatio, coarsePointer ? 1.0 : 1.4);
-    // The wall lettering and artwork sources have their own higher-resolution
-    // canvases/textures, so the entrance can use a lighter render target on
-    // phones without making those assets soft.
-    const foyerPixelRatio = coarsePointer ? Math.min(devicePixelRatio, 1.0) : galleryPixelRatio;
-    renderer.setPixelRatio(foyerPixelRatio);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.25;
-    // Keep the renderer lightweight on phones, while rendering architectural
-    // lettering at a higher internal resolution so it stays readable up close.
-    const textScale = coarsePointer ? 1.5 : 1;
-    const foyerTextScale = coarsePointer ? 2 : 1;
-    const prepareCanvasText = (texture: THREE.CanvasTexture) => {
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-      texture.minFilter = THREE.LinearMipmapLinearFilter;
-      texture.magFilter = THREE.LinearFilter;
-      texture.generateMipmaps = true;
-      texture.needsUpdate = true;
-      return texture;
-    };
-    host.appendChild(renderer.domElement);
-    // Lighting is provided by the Blender architecture renderer.
-    const sun = new THREE.DirectionalLight(0xfff5e5, 2.1);
-    sun.position.set(-4, 12, 5);
+import { AnalogStick } from '@/components/analog-stick';
+import {
+  CATEGORIES,
+  DIMENSIONS,
+  LANDMARKS,
+  type LightingMood,
+  type QualityPreset,
+} from '@/lib/museum/architecture-spec';
+import { getCurrentZone, resolveMovement, type ZoneInfo } from '@/lib/museum/navigation';
+import { createMaterialLibrary } from '@/lib/museum/materials';
+import { createAlpineEnvironment } from '@/lib/museum/environment';
+import { buildMuseumArchitecture } from '@/lib/museum/builder';
+import { buildArtworksAndSculptures, type ArtItem } from '@/lib/museum/artworks';
+import { createLightingSystem, type PhotoParams } from '@/lib/museum/lighting';
+import { createMuseumAudio } from '@/lib/museum/audio';
+import { assetUrl } from '@/lib/assets';
 
-    const walls: THREE.Box3[] = [],
-      paintings: THREE.Mesh[] = [],
-      blockers: THREE.Mesh[] = [];
-    let offsetX = -12,
-      offsetZ = -20,
-      dark = false;
-    const floating: THREE.Mesh[] = [];
-    function box(
-      w: number,
-      h: number,
-      d: number,
-      x: number,
-      y: number,
-      z: number,
-      color: string,
-      collide = false,
-    ) {
-      const m = new THREE.Mesh(
-        new THREE.BoxGeometry(w, h, d),
-        new THREE.MeshStandardMaterial({
-          color: dark
-            ? {
-                '#b6a18a': '#303238',
-                '#99856e': '#41434a',
-                '#e1e0d9': '#202328',
-                '#e6e5de': '#25282e',
-                '#e4e4df': '#191c21',
-                '#70503a': '#252727',
-              }[color] || color
-            : color,
-          roughness: dark ? 0.62 : 0.85,
-        }),
-      );
-      m.position.set(x + offsetX, y, z + offsetZ);
-      scene.add(m);
-      if (collide) {
-        walls.push(new THREE.Box3().setFromObject(m));
-        blockers.push(m);
-      }
-      return m;
-    }
-    // Ten connected gallery bays; doorways remain open along the central axis.
-    for (let g = 0; g < 20; g++) {
-      dark = g >= 10;
-      offsetX = dark ? 12 : -12;
-      let z = -(g % 10) * 20;
-      box(16, 0.18, 20, 0, -0.12, z, '#b6a18a');
-      for (let k = 0; k < 20; k++)
-        box(16, 0.005, 0.018, 0, -0.024, z - 10 + k, '#99856e');
-      box(0.3, 5, 20, -8, 2.5, z, '#e1e0d9', true);
-      box(0.3, 5, 20, 8, 2.5, z, '#e1e0d9', true);
-      for (const x of [-5.1, 5.1])
-        box(5.8, 5, 0.3, x, 2.5, z - 10, '#e6e5de', true);
-      box(4.4, 1.4, 0.3, 0, 4.3, z - 10, '#e6e5de');
-      box(16, 0.15, 5, 0, 5, z - 7.5, '#e4e4df');
-      box(16, 0.15, 5, 0, 5, z + 7.5, '#e4e4df');
-      for (const x of [-5, 5]) {
-        box(0.07, 0.06, 17, x, 4.7, z, '#565650');
-        for (let j = 0; j < 5; j++)
-          box(0.18, 0.09, 0.3, x, 4.6, z - 8 + j * 4, '#2e302b');
-      }
-      const light = new THREE.Mesh(
-        new THREE.PlaneGeometry(14, 9),
-        new THREE.MeshBasicMaterial({
-          color: dark ? '#14171e' : '#fcffff',
-          side: THREE.DoubleSide,
-        }),
-      );
-      light.rotation.x = Math.PI / 2;
-      light.position.set(offsetX, 5.05, z + offsetZ);
-      scene.add(light);
-      // Architectural seating in each bay.
-      box(3.8, 0.18, 1.1, 0, 0.6, z - 1, '#70503a', false);
-      for (const x of [-1.4, 1.4])
-        box(0.12, 0.55, 0.8, x, 0.28, z - 1, '#292d29');
-      // Wall heading as a typographic texture.
-      const c = document.createElement('canvas');
-      c.width = 1024 * textScale;
-      c.height = 256 * textScale;
-      const ctx = c.getContext('2d')!;
-      ctx.setTransform(textScale, 0, 0, textScale, 0, 0);
-      ctx.fillStyle = dark ? '#25282e' : '#e6e5de';
-      ctx.fillRect(0, 0, 1024, 256);
-      ctx.fillStyle = dark ? '#e6dac6' : '#151c19';
-      ctx.font = '28px Arial';
-      ctx.fillText(
-        (dark ? 'Oneiric' : 'Helvetia') +
-          '   /   Galerie ' +
-          String((g % 10) + 1).padStart(2, '0'),
-        35,
-        55,
-      );
-      ctx.font = 'bold 52px Arial';
-      ctx.fillText(galleries[g], 35, 140, 950);
-      const labelTexture = prepareCanvasText(new THREE.CanvasTexture(c));
-      const label = new THREE.Mesh(
-        new THREE.PlaneGeometry(4.5, 1.125),
-        new THREE.MeshBasicMaterial({ map: labelTexture, toneMapped: false }),
-      );
-      label.position.set(offsetX - 5, 2.4, z + offsetZ - 9.82);
-      label.userData.galleryRoom=g;
-      scene.add(label);
-      if (dark) {
-        const glow = new THREE.PointLight(accents[g], 24, 16, 2);
-        glow.position.set(offsetX, 4, z + offsetZ);
-        scene.add(glow);
-        const strip = box(10, 0.05, 0.15, 0, 4.65, z + 4, accents[g]);
-        const material = strip.material as THREE.MeshStandardMaterial;
-        material.emissive.set(accents[g]);
-        material.emissiveIntensity = 2;
-        const sculpture = new THREE.Mesh(
-          new THREE.TorusKnotGeometry(
-            0.55,
-            0.13,
-            64,
-            10,
-            2 + (g % 3),
-            3 + (g % 2),
-          ),
-          new THREE.MeshStandardMaterial({
-            color: accents[g],
-            metalness: 0.8,
-            roughness: 0.2,
-          }),
-        );
-        sculpture.position.set(offsetX, 3, z + offsetZ - 1);
-        scene.add(sculpture);
-        floating.push(sculpture);
-      }
-    }
-    // Final bays retain their split doorway walls; no solid rear collision cap.
-    offsetX = 0;
-    offsetZ = 0;
-    dark = false;
-    // A stone entrance hall with two illuminated portals and a brass spine.
-    const stone = (mesh: THREE.Mesh, roughness = 0.28, metalness = 0.12) => {
-      const material = mesh.material as THREE.MeshStandardMaterial;
-      material.roughness = roughness;
-      material.metalness = metalness;
-      return mesh;
-    };
-    const glow = (w: number, h: number, d: number, x: number, y: number, z: number, color: string) => {
-      const mesh = box(w, h, d, x, y, z, color);
-      const mat = mesh.material as THREE.MeshStandardMaterial;
-      mat.emissive.set(color);
-      mat.emissiveIntensity = 3;
-      return mesh;
-    };
-    stone(box(44, 0.2, 24, 0, -0.13, 2, '#80776b'));
-    box(0.3, 6, 24, -22, 3, 2, '#c5b49b', true);
-    box(0.3, 6, 10.25, 22, 3, -4.875, '#23252a', true);
-    box(0.3, 6, 10.25, 22, 3, 8.875, '#23252a', true);
-    box(44, 6, 0.3, 0, 3, 14, '#554b3e', true);
-    for (const [x, width] of [[-18, 8], [0, 20], [18, 8]]) {
-      stone(box(width, 6, 0.3, x, 3, -10, x < -10 ? '#bbac94' : '#181a1d', true), 0.42);
-      glow(width, 0.035, 0.08, x, 5.93, -9.79, '#ffe0a3');
-      glow(width, 0.035, 0.08, x, 0.05, -9.79, '#ffdda0');
-    }
-    box(44, 0.15, 24, 0, 6, 2, '#625748');
-    // Fine joints in the central graphite wall.
-    for (let x = -10; x <= 10; x += 2.5)
-      box(0.015, 5.9, 0.025, x, 3, -9.83, '#0d1012');
-    for (let x = -0.8; x <= 0.81; x += 0.2) {
-      stone(box(0.075, 5.85, 0.16, x, 3, -9.67, '#b58b48'), 0.2, 0.8);
-      glow(0.018, 5.7, 0.04, x + 0.07, 3, -9.73, '#e8b967');
-    }
-    // Curved stone inlays guide visitors into the light and dark wings.
-    for (const side of [-1, 1]) {
-      const edge = new THREE.CubicBezierCurve3(
-        new THREE.Vector3(side * 7, 0, 13.9),
-        new THREE.Vector3(side * 3, 0, 6),
-        new THREE.Vector3(side * 5, 0, -3),
-        new THREE.Vector3(side * 10, 0, -9.7),
-      );
-      const points = edge.getPoints(80);
-      const shape = new THREE.Shape();
-      shape.moveTo(side * 21.8, 13.9);
-      points.forEach((point) => shape.lineTo(point.x, point.z));
-      shape.lineTo(side * 21.8, -9.7);
-      shape.closePath();
-      const surface = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshStandardMaterial({
-        color: side < 0 ? '#d5c4a6' : '#171e27', roughness: 0.22, metalness: 0.15, side: THREE.DoubleSide,
-      }));
-      surface.rotation.x = Math.PI / 2;
-      surface.position.y = -0.018;
-      scene.add(surface);
-      const trim = new THREE.Mesh(new THREE.TubeGeometry(edge, 80, 0.035, 6, false), new THREE.MeshStandardMaterial({color:'#c79f5c',metalness:0.85,roughness:0.22}));
-      trim.position.y = 0.005;
-      scene.add(trim);
-    }
-    // Subtle stone slab joints across the neutral central path.
-    for (let z = -9; z < 14; z += 3)
-      box(43.5, 0.002, 0.012, 0, -0.014, z, '#777064');
-    for (const x of [-12, 12]) {
-      const warm = x < 0;
-      const signX = warm ? -5 : 5;
-      const lightColor = warm ? '#ffe0a6' : '#c5ddff';
-      const sign = document.createElement('canvas');
-      sign.width = 1536 * foyerTextScale;
-      sign.height = 480 * foyerTextScale;
-      const ctx = sign.getContext('2d')!;
-      ctx.setTransform(foyerTextScale, 0, 0, foyerTextScale, 0, 0);
-      ctx.fillStyle = warm ? '#e4d3b4' : '#182330';
-      ctx.fillRect(0, 0, 1536, 480);
-      ctx.textAlign = 'center';
-      ctx.fillStyle = warm ? '#463423' : '#f2ede5';
-      ctx.font = '150px Georgia';
-      ctx.fillText(warm ? 'Helvetia' : 'Oneiric', 768, 240);
-      ctx.font = '48px Arial';
-      ctx.fillText(warm ? 'Schweizer Kunst · Heller Flügel' : 'Surreale Kunst · Dunkler Flügel', 768, 350);
-      const texture = prepareCanvasText(new THREE.CanvasTexture(sign));
-      const label = new THREE.Mesh(new THREE.PlaneGeometry(6.7, 2.1), new THREE.MeshBasicMaterial({map:texture, toneMapped:false}));
-      label.position.set(signX, 3.45, -9.57);
-      scene.add(label);
-      stone(box(6.8, 2.2, 0.14, signX, 3.45, -9.67, warm ? '#a27d44' : '#607c9c'), 0.2, 0.65);
-      glow(6.7, 0.03, 0.06, signX, 2.36, -9.59, lightColor);
-      // Illuminated direction chevrons beside the wall plaques.
-      for (const direction of [-1, 1]) {
-        const arm = glow(0.065, 0.5, 0.07, warm ? -9 : 9, 3.35 + direction * 0.17, -9.56, lightColor);
-        arm.rotation.z = (warm ? -1 : 1) * direction * Math.PI / 4;
-      }
-      for (const side of [-1, 1]) {
-        stone(box(0.25, 5.9, 0.35, x + side * 2, 3, -9.75, warm ? '#ba9c6c' : '#455466'), 0.2, 0.65);
-        glow(0.075, 5.85, 0.08, x + side * 1.86, 2.96, -9.52, lightColor);
-      }
-      box(3.7, 0.7, 0.3, x, 5.55, -9.8, warm ? '#d2c1a2' : '#7b8b9e');
-      glow(3.8, 0.045, 0.08, x, 5.94, -9.5, lightColor);
-      const lamp = new THREE.PointLight(lightColor, 65, 17, 2);
-      lamp.position.set(x, 4.5, -7);
-      scene.add(lamp);
-      const plaqueLight = new THREE.PointLight(lightColor, 14, 7, 2);
-      plaqueLight.position.set(signX, 3, -8.5);
-      scene.add(plaqueLight);
-      // Floor wayfinding is part of the architecture, not a screen overlay.
-      const floorCanvas = document.createElement('canvas');
-      floorCanvas.width = 1024 * foyerTextScale; floorCanvas.height = 512 * foyerTextScale;
-      const floorCtx = floorCanvas.getContext('2d')!;
-      floorCtx.setTransform(foyerTextScale, 0, 0, foyerTextScale, 0, 0);
-      floorCtx.textAlign = 'center'; floorCtx.fillStyle = warm ? '#775127' : '#e2c491';
-      floorCtx.font = '180px Arial'; floorCtx.fillText('↑', 512, 210);
-      floorCtx.font = '64px Georgia'; floorCtx.fillText(warm ? 'H E L V E T I A' : 'O N E I R I C', 512, 360);
-      floorCtx.fillRect(220, 397, 584, 3);
-      const floorTexture = prepareCanvasText(new THREE.CanvasTexture(floorCanvas));
-      const floorLabel = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 2.75), new THREE.MeshBasicMaterial({map:floorTexture,transparent:true,depthWrite:false,toneMapped:false}));
-      floorLabel.rotation.x = -Math.PI / 2; floorLabel.position.set(x, 0.025, 3);
-      scene.add(floorLabel);
-    }
-    // Low display plinth and a faceted bronze mineral at the heart of the foyer.
-    stone(box(6.2, 1, 1.6, 0, 0.55, -8.55, '#171b20', true), 0.19, 0.3);
-    glow(5.9, 0.05, 1.4, 0, 0.08, -8.55, '#ffdaa1');
-    const mineral = new THREE.Mesh(new THREE.DodecahedronGeometry(0.8, 0), new THREE.MeshStandardMaterial({color:'#6a512d',metalness:0.78,roughness:0.3,flatShading:true}));
-    mineral.position.set(0, 1.66, -8.55); mineral.rotation.set(0.3, 0.5, 0.2); mineral.scale.set(1.2, 0.8, 0.85); scene.add(mineral);
-    const centerpieceLight = new THREE.PointLight('#ffd78f', 35, 9, 2); centerpieceLight.position.set(0, 3.5, -7.5); scene.add(centerpieceLight);
-    for (const x of [-17, 17]) {
-      box(0.06, 0.08, 23, x, 5.84, 2, '#171a1d');
-      for (const z of [-6, 0, 6, 12]) {
-        glow(0.15, 0.04, 0.35, x, 5.78, z, '#ffe5b7');
-      }
-    }
-    scene.traverse((object) => {
-      if (object instanceof THREE.Mesh) {
-        const material = object.material as THREE.MeshBasicMaterial;
-        // Preserve the in-room category plaques, positioned in each gallery.
-        const keepLabel = material.map instanceof THREE.CanvasTexture && object.position.z < -20;
-        if (!keepLabel) object.visible = false;
-      } else if (object instanceof THREE.Light) object.visible = false;
-    });
-    // A physical rear corridor joins both wings through their final doorways.
-    const passageMaterial = new THREE.MeshStandardMaterial({color:'#b7afa0',roughness:.36});
-    const passageFloor = passageMaterial.clone();
-    passageFloor.userData.foyerFloor = true;
-    function rearPart(w:number,h:number,d:number,x:number,y:number,z:number,material:THREE.Material,collide=false) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
-      mesh.position.set(x,y,z); scene.add(mesh);
-      if(collide) { walls.push(new THREE.Box3().setFromObject(mesh)); blockers.push(mesh); }
-      return mesh;
-    }
-    rearPart(40,.18,7,0,-.09,-213.5,passageFloor);
-    rearPart(40,.2,7,0,5,-213.5,passageMaterial);
-    rearPart(40,5,.3,0,2.5,-217,passageMaterial,true);
-    for(const x of [-20,20]) rearPart(.3,5,7,x,2.5,-213.5,passageMaterial,true);
-    // Only bridge the 8m gap between wings. Their existing end walls already
-    // cover x=-9.8..-4 and x=4..9.8; overlapping those causes z-fighting.
-    rearPart(8,5,.3,0,2.5,-210,passageMaterial,true);
-    const stripMaterial = new THREE.MeshBasicMaterial({color:'#ffe4b4'});
-    rearPart(39.5,.06,.06,0,4.6,-216.8,stripMaterial);
-    for (const x of [-12, 12]) {
-      const canvas = document.createElement('canvas');
-      canvas.width = 1024 * foyerTextScale; canvas.height = 256 * foyerTextScale;
-      const ctx = canvas.getContext('2d')!;
-      ctx.setTransform(foyerTextScale, 0, 0, foyerTextScale, 0, 0);
-      ctx.fillStyle = '#25312f'; ctx.fillRect(0,0,1024,256);
-      ctx.fillStyle = '#f3e5c9'; ctx.textAlign = 'center';
-      ctx.font = '64px Georgia';
-      ctx.fillText(x < 0 ? 'Oneiric →' : '← Helvetia',512,112);
-      ctx.font = '32px Arial'; ctx.fillText('Übergang',512,183);
-      const material = new THREE.MeshBasicMaterial({map:prepareCanvasText(new THREE.CanvasTexture(canvas)),
-        polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.4,.85),material);
-      // Front face of the rear wall is -216.85: keep the sign 8cm in front.
-      sign.position.set(x,2.6,-216.77); scene.add(sign);
-    }
-    for(const x of [-12,0,12]) {
-      const lamp=new THREE.PointLight('#ffe4bf',12,12,2);
-      lamp.position.set(x,3.8,-213.5);scene.add(lamp);
-    }
-    let disposed = false;
-    floating.length = 0;
-    const sculptureLoader = new GLTFLoader();
-    sculptureLoader.setMeshoptDecoder(MeshoptDecoder);
-    const sculptureLoads = new Map<number, Promise<void>>();
-    const sculptureBounds: THREE.Box3[] = [];
-    const pedestalCenters: THREE.Vector2[] = [];
-    const rotatingSculptures: THREE.Object3D[] = [];
-    const registerRotatingSculpture = (model: THREE.Object3D, room: number) => {
-      model.userData.galleryRoom = room;
-      model.userData.rotationBaseY = model.rotation.y;
-      model.userData.rotationSpeed = (0.075 + (room % 3) * 0.006) * 2.5;
-      model.userData.rotationPhase = (room % 5) * 0.32;
-      rotatingSculptures.push(model);
-    };
-    const sculptureModelUrl = (room: number) => {
-      switch (galleryOrder[room]) {
-        case 7: return '/models/alpine-house.glb?v=1';
-        case 5: return '/models/fondue-caquelon.glb?v=3';
-        case 0: return '/models/glacial-dreams.glb?v=2';
-        case 19: return '/models/dream-wheel.glb?v=1';
-        case 18: return '/models/ornate-key.glb?v=1';
-        case 15: return '/models/soft-time-clock.glb?v=2';
-        default: return null;
-      }
-    };
-    for (let room=0;room<20;room++) {
-      if(sculptureModelUrl(room)){
-        // Detailed GLBs are loaded when their room becomes relevant. Keeping
-        // the plinth visible lets the initial gallery become usable sooner.
-        continue;
-      }
-      const sculpture = swissSculpture(galleryOrder[room]);
-      registerRotatingSculpture(sculpture,room);
-      sculpture.position.set(room<10?-12:12,1.15,-21-(room%10)*20);
-      scene.add(sculpture);
-      sculpture.updateMatrixWorld(true);
-      sculpture.traverse(part => {
-        if(part instanceof THREE.Mesh) sculptureBounds.push(new THREE.Box3().setFromObject(part));
-      });
-    }
-    for (let room=0;room<20;room++) {
-      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(.8,.85,1.15,32),new THREE.MeshStandardMaterial({color:room<10?'#c6bda9':'#25282c',roughness:.35,metalness:.2}));
-      plinth.position.set(room<10?-12:12,.575,-21-(room%10)*20);
-      pedestalCenters.push(new THREE.Vector2(plinth.position.x,plinth.position.z));
-      plinth.userData.galleryRoom=room;
-      plinth.castShadow=true;plinth.receiveShadow=true;scene.add(plinth);
-    }
-    let loadedAssets = 1; // The collection manifest has finished loading.
-    const totalAssets = 4; // Manifest plus the three architecture models needed for the foyer.
-    const assetLoaded = () => {
-      loadedAssets++;
-      if (!disposed) setLoadProgress(Math.min(99, Math.floor(loadedAssets / totalAssets * 100)));
-    };
-    setLoadProgress(Math.floor(loadedAssets / totalAssets * 100));
-    const museumRenderer = createMuseumRenderer(renderer, scene, camera, assetLoaded, coarsePointer);
-    museumRenderer.resize(host.clientWidth, host.clientHeight);
-    const updateFoyerPixelRatio = (currentRoom: number) => {
-      const next = coarsePointer && currentRoom < 0 ? foyerPixelRatio : galleryPixelRatio;
-      if (Math.abs(renderer.getPixelRatio() - next) < 0.01) return;
-      renderer.setPixelRatio(next);
-      museumRenderer.resize(host.clientWidth, host.clientHeight);
-    };
-    const loadSculpture = (room: number) => {
-      const url = sculptureModelUrl(room);
-      if (!url) return Promise.resolve();
-      const existing = sculptureLoads.get(room);
-      if (existing) return existing;
-      const load = sculptureLoader.loadAsync(assetUrl(url)).then((gltf) => {
-        if (disposed) return;
-        const model = gltf.scene;
-        registerRotatingSculpture(model,room);
-        model.position.set(room < 10 ? -12 : 12, 1.15, -21 - (room % 10) * 20);
-        scene.add(model);
-        model.updateMatrixWorld(true);
-        model.traverse((part) => {
-          if (part instanceof THREE.Mesh) {
-            part.castShadow = true;
-            part.receiveShadow = true;
-            sculptureBounds.push(new THREE.Box3().setFromObject(part));
-          }
-        });
-        museumRenderer.update(museumRoom(camera.position.x, camera.position.z));
-      }).catch((error) => {
-        sculptureLoads.delete(room);
-        throw error;
-      });
-      sculptureLoads.set(room, load);
-      return load;
-    };
-    const roomTextureJobs = new Map<number, (() => Promise<void>)[]>();
-    const roomTextureLoads = new Map<number, Promise<void>>();
-    const queue: {room:number; run:()=>Promise<void>; resolve:()=>void; reject:(e:unknown)=>void}[] = [];
-    let running = 0;
-    // Do not start the first mobile decode burst in the same frame as the
-    // visitor begins walking.  The first idle frame will resume the queue.
-    let textureLoadingPaused = coarsePointer;
-    const pendingSculptures = new Set<number>();
-    const textureConcurrency = coarsePointer ? 2 : 4;
-    let priorityRooms = [0];
-    let activeTextureRoom: number | null = null;
-    let lookaheadTextureRoom: number | null = null;
-    let farLookaheadTextureRoom: number | null = null;
-    let prefetchTurn = 0;
-    const pump = () => {
-      if(disposed)return;
-      queue.sort((a,b)=>{const rank=(r:number)=>{const i=priorityRooms.indexOf(r);return i<0?100+r:i;};return rank(a.room)-rank(b.room);});
-      const movingMobile = coarsePointer && textureLoadingPaused;
-      const concurrency = movingMobile ? 1 : textureConcurrency;
-      while(running<concurrency && queue.length){
-        let taskIndex = 0;
-        if (movingMobile) {
-          const candidateRooms = [activeTextureRoom, lookaheadTextureRoom, farLookaheadTextureRoom]
-            .filter((room): room is number => room !== null)
-            .filter((room, index, rooms) => rooms.indexOf(room) === index)
-            .filter(room => queue.some(task => task.room === room));
-          if (candidateRooms.length) {
-            const preferredRoom = candidateRooms[prefetchTurn % candidateRooms.length];
-            prefetchTurn = (prefetchTurn + 1) % candidateRooms.length;
-            taskIndex = queue.findIndex(task => task.room === preferredRoom);
-          } else taskIndex = -1;
-        }
-        if (taskIndex < 0) break;
-        const task=queue.splice(taskIndex,1)[0];running++;
-        task.run().then(task.resolve,task.reject).finally(()=>{running--;pump();});
-      }
-      if (!movingMobile && pendingSculptures.size) {
-        const room = pendingSculptures.values().next().value as number;
-        pendingSculptures.delete(room);
-        void loadSculpture(room).catch(() => {});
-      }
-    };
-    const schedule = (room:number,run:()=>Promise<void>) => new Promise<void>((resolve,reject)=>{queue.push({room,run,resolve,reject});pump();});
-    const loader = new THREE.TextureLoader();
-    art.forEach((a) => {
-      const g = galleryOrder.indexOf(a.category),
-        n = Number(a.id.split('-')[1]),
-        left = n < 5,
-        x = left ? -7.8 : 7.8,
-        z = -(g % 10) * 20 - 20 + 7 - (n % 5) * 3.6;
-      const wingX = g < 10 ? -12 : 12;
-      offsetX = wingX;
-      offsetZ = 0;
-      dark = g >= 10;
-
-      const mat = new THREE.MeshBasicMaterial({ color: '#eee9dd' });
-      const p = new THREE.Mesh(new THREE.PlaneGeometry(2.02, 2.02), mat);
-      p.position.set(wingX + x + (left ? 0.1 : -0.1), 2.3, z);
-      p.rotation.y = left ? Math.PI / 2 : -Math.PI / 2;
-      p.userData.art = a;
-      p.userData.galleryRoom=g;
-      scene.add(p);
-      paintings.push(p);
-      if (!roomTextureJobs.has(g)) roomTextureJobs.set(g, []);
-      roomTextureJobs.get(g)!.push(() => new Promise<void>((resolve, reject) => loader.load(a.thumb || a.src, (t) => {
-        if (disposed) { t.dispose(); resolve(); return; }
-        t.colorSpace = THREE.SRGBColorSpace;
-        t.anisotropy = renderer.capabilities.getMaxAnisotropy();
-        renderer.initTexture(t);
-        mat.map = t;
-        // Keep the preview texture around so the reflection pass can use the
-        // light version even while the main wall uses a high-resolution map.
-        p.userData.previewTexture = t;
-        mat.color.set('white');
-        mat.needsUpdate = true;
-        if (g === 0) assetLoaded();
-        resolve();
-      }, undefined, reject)));
-    });
-    // Keep the first pass lightweight, then replace the nearest paintings with
-    // their large source image on mobile. This keeps room entry responsive
-    // while avoiding the soft 512px wall texture when a visitor gets close.
-    const detailCache = new Map<THREE.Mesh, THREE.Texture>();
-    const detailLoads = new Map<THREE.Mesh, Promise<void>>();
-    let lastDetailCheck = 0;
-    const detailRetry = new Map<THREE.Mesh,number>();
-    // Start the mobile detail request while the visitor is still approaching
-    // the wall.  The preview remains visible until the request completes, so
-    // this removes the late sharpness without introducing a blank frame.
-    const detailDistance = coarsePointer ? 22 : 8;
-    const detailInterval = coarsePointer ? 90 : 350;
-    const detailConcurrency = coarsePointer ? 2 : 1;
-    const detailCacheLimit = coarsePointer ? 6 : 8;
-    const updatePaintingDetail = (now:number) => {
-      if(now-lastDetailCheck<detailInterval || !enteredRef.current || inspectingRef.current)return;
-      lastDetailCheck=now;
-      const close=paintings.filter(p=>p.visible && p.position.distanceTo(camera.position)<detailDistance)
-        .sort((a,b)=>a.position.distanceToSquared(camera.position)-b.position.distanceToSquared(camera.position));
-      // Only the nearest cache-sized set participates in detail loading.  If
-      // every close painting is considered, the old LRU policy can evict the
-      // next candidate and make nearby artwork alternate between sharp and
-      // preview textures while the visitor is standing still.
-      const movingMobile = coarsePointer && textureLoadingPaused;
-      const focus=close.slice(0,movingMobile ? 2 : detailCacheLimit);
-      for(let i=focus.length-1;i>=0;i--){
-        const p=focus[i],texture=detailCache.get(p);
-        if(texture){detailCache.delete(p);detailCache.set(p,texture);}
-      }
-      // While walking, allow one nearest painting to decode in parallel with
-      // the low-resolution room queue.  Once stationary, use the normal
-      // detail concurrency to sharpen the remaining nearby works.
-      let slots=movingMobile ? 1 : detailConcurrency;
-      for(const painting of focus){
-        if(slots<=0)break;
-        if(detailCache.has(painting) || detailLoads.has(painting) || !(painting.material as THREE.MeshBasicMaterial).map || now<=(detailRetry.get(painting)||0))continue;
-        slots--;
-        const art=painting.userData.art as Art;
-        const detailUrl=coarsePointer ? art.src : assetUrl('/art/gallery-detail/'+art.id+'.webp');
-        const request=new Promise<void>((resolve,reject)=>loader.load(detailUrl, texture=>{
-          if(disposed){texture.dispose();resolve();return;}
-          texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=renderer.capabilities.getMaxAnisotropy();
-          renderer.initTexture(texture);
-          const material=painting.material as THREE.MeshBasicMaterial;
-          painting.userData.previewTexture=material.map;
-          material.map=texture;detailCache.set(painting,texture);
-          while(detailCache.size>detailCacheLimit){const oldest=detailCache.keys().next().value!;const oldTexture=detailCache.get(oldest)!;
-            (oldest.material as THREE.MeshBasicMaterial).map=oldest.userData.previewTexture;
-            detailCache.delete(oldest);oldTexture.dispose();
-          }
-          resolve();
-        },undefined,reject)).catch(()=>{
-          if(!disposed)detailRetry.set(painting,performance.now()+30000);
-        }).finally(()=>{detailLoads.delete(painting);});
-        detailLoads.set(painting,request);
-      }
-    };
-    const loadRoomTextures = (room: number) => {
-      if (!roomTextureLoads.has(room)) {
-        const load = Promise.all((roomTextureJobs.get(room) || []).map(job => schedule(room, job))).then(() => {});
-        roomTextureLoads.set(room, load);
-        load.catch(() => { roomTextureLoads.delete(room); });
-      }
-      return roomTextureLoads.get(room)!;
-    };
-    const preloadRooms = (rooms: number[]) => {
-      priorityRooms = rooms.filter(r=>r>=0);
-      activeTextureRoom = priorityRooms[0] ?? null;
-      prefetchTurn = 0;
-      pump();
-      rooms.filter(r => r >= 0).forEach(r => { void loadRoomTextures(r).catch(() => {}); });
-      rooms.filter(r => r >= 0).forEach(r => {
-        if (coarsePointer && textureLoadingPaused) pendingSculptures.add(r);
-        else void loadSculpture(r).catch(() => {});
-      });
-    };
-    const preloadNearby = (room: number) => {
-      if (room < 0) {
-        activeTextureRoom = null;
-        return;
-      }
-      const rooms = [room, room % 10 > 0 ? room - 1 : -1, room % 10 < 9 ? room + 1 : -1, room % 10 < 8 ? room + 2 : -1];
-      preloadRooms(rooms);
-    };
-    const preloadNextRoom = (room: number, x: number) => {
-      const bay = room < 0 ? -1 : room % 10;
-      if (bay >= 9) { lookaheadTextureRoom = null; farLookaheadTextureRoom = null; return; }
-      const nextRoom = room < 0 ? (x > 0 ? 10 : 0) : room + 1;
-      const farRoom = room < 0 ? (x > 0 ? 11 : 1) : bay < 8 ? room + 2 : null;
-      if (lookaheadTextureRoom === nextRoom && farLookaheadTextureRoom === farRoom) return;
-      lookaheadTextureRoom = nextRoom;
-      farLookaheadTextureRoom = farRoom;
-      prefetchTurn = 0;
-      priorityRooms = [activeTextureRoom, lookaheadTextureRoom, farLookaheadTextureRoom]
-        .filter((value): value is number => value !== null);
-      [nextRoom, farRoom].filter((value): value is number => value !== null).forEach(prefetchRoom => {
-        void loadRoomTextures(prefetchRoom).catch(() => {});
-        if (coarsePointer && textureLoadingPaused) pendingSculptures.add(prefetchRoom);
-        else void loadSculpture(prefetchRoom).catch(() => {});
-      });
-      pump();
-    };
-    museumRenderer.ready.then(() => {
-      if (!disposed) {
-        setLoadProgress(100); setReady(true);
-      }
-    }).catch(() => {
-      if (!disposed) setError('Die Galerie konnte nicht vollständig geladen werden. Bitte lade die Seite erneut.');
-    });
-    let startX = 0,
-      startY = 0;
-    let yaw = 0,
-      pitch = -0.09,
-      keys = new Set<string>(),
-      drag = false,
-      lastX = 0,
-      lastY = 0,
-      active = false,
-      auto = false,
-      raf = 0,
-      last = performance.now(),
-      lastRoom = -2,
-      frameSamples = 0,
-      frameElapsed = 0,
-      performanceMode = false;
-    const ray = new THREE.Raycaster();
-    let pendingArt: Art | null = null;
-    let lastNearby: string | null = null;
-    let dragged = false;
-    const showArt = (a: Art) => {
-      inspectingRef.current = true;
-      keys.clear();
-      drag = false;
-      auto = false;
-      setTour(false);
-      setSelected(a);
-      setNearby(null);
-      setVisited((v) => new Set(v).add(a.id));
-    };
-    const choose = (x: number, y: number) => {
-      if (!enteredRef.current || inspectingRef.current) return;
-      const locked = document.pointerLockElement === renderer.domElement;
-      camera.updateMatrixWorld();
-      scene.updateMatrixWorld(true);
-      ray.setFromCamera(
-        inspectionPoint(locked, x, y, host.getBoundingClientRect()),
-        camera,
-      );
-      if(museumRenderer.door.hit(ray,blockers)){museumRenderer.door.toggle();return;}
-      const a = pickArtwork(ray, paintings, blockers) as Art | null;
-      if (!a) return;
-      keys.clear();
-      auto = false;
-      setTour(false);
-      if (locked) {
-        pendingArt = a;
-        document.exitPointerLock();
-      } else showArt(a);
-    };
-    let captureClick = false;
-    let cameraPointer: number | null = null;
-    const down = (e: PointerEvent) => {
-      if (!enteredRef.current || inspectingRef.current || e.button !== 0)
-        return;
-      captureClick = false;
-      camera.updateMatrixWorld();scene.updateMatrixWorld(true);ray.setFromCamera(inspectionPoint(document.pointerLockElement===renderer.domElement,e.clientX,e.clientY,host.getBoundingClientRect()),camera);
-      if(museumRenderer.door.hit(ray,blockers)){captureClick=true;museumRenderer.door.toggle();return;}
-      if (e.pointerType === 'mouse' && document.pointerLockElement !== renderer.domElement &&
-          !document.querySelector('[data-slot="dialog-content"]')) {
-        captureClick = true;
-        drag = false; dragged = false;
-        engine.current?.walk();
-        return;
-      }
-      if (cameraPointer !== null) return;
-      cameraPointer = e.pointerId;
-      drag = true;
-      dragged = false;
-      startX = lastX = e.clientX;
-      startY = lastY = e.clientY;
-    };
-    const move = (e: PointerEvent) => {
-      if (!enteredRef.current || inspectingRef.current) return;
-      if (document.pointerLockElement === renderer.domElement) {
-        yaw -= e.movementX * 0.002;
-        pitch -= e.movementY * 0.002;
-      } else if (drag && cameraPointer === e.pointerId) {
-        if (Math.hypot(e.clientX - startX, e.clientY - startY) > 5)
-          dragged = true;
-        yaw -= (e.clientX - lastX) * 0.004;
-        pitch -= (e.clientY - lastY) * 0.004;
-        lastX = e.clientX;
-        lastY = e.clientY;
-      }
-      pitch = Math.max(-1.1, Math.min(1.1, pitch));
-    };
-    const up = (e: PointerEvent) => {
-      if (cameraPointer !== e.pointerId) return;
-      cameraPointer = null;
-      drag = false;
-    };
-    // Use the completed click, not pointerup: opening on pointerup can let
-    // the following click dismiss the newly mounted artwork dialog.
-    const click = (e: MouseEvent) => {
-      if (captureClick) {
-        captureClick = false;
-        e.preventDefault();
-        return;
-      }
-      if (!window.matchMedia('(pointer: coarse)').matches && e.button === 0 && enteredRef.current && !inspectingRef.current &&
-          !document.querySelector('[data-slot="dialog-content"]') &&
-          document.pointerLockElement !== renderer.domElement && !dragged) {
-        engine.current?.walk();
-        dragged = false;
-        return;
-      }
-      if (!dragged || document.pointerLockElement === renderer.domElement)
-        choose(e.clientX, e.clientY);
-      dragged = false;
-    };
-    const sticks = {moveX:0,moveY:0,lookX:0,lookY:0};
-    let jumpHeight = 0, jumpVelocity = 0;
-    const kd = (e: KeyboardEvent) => {
-      if (
-        !enteredRef.current ||
-        inspectingRef.current ||
-        document.querySelector('[data-slot="dialog-content"]')
-      )
-        return;
-      if (
-        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)
-      )
-        e.preventDefault();
-      if (e.code === 'Space' && !e.repeat && jumpVelocity === 0 && jumpHeight <= wcFloorHeight(camera.position.x,camera.position.z)+.001) jumpVelocity = 5;
-      keys.add(e.key.toLowerCase());
-      if (e.key.toLowerCase() === 'e' && !e.repeat) {
-        const b = host.getBoundingClientRect();
-        choose(b.left + b.width / 2, b.top + b.height / 2);
-      }
-    };
-    const ku = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
-    const lock = () => {
-      active = document.pointerLockElement === renderer.domElement;
-      setWalking(active);
-      if (active) setMouseHint('');
-      keys.clear();
-      drag = false;
-      if (!active && pendingArt) {
-        const a = pendingArt;
-        pendingArt = null;
-        showArt(a);
-      }
-    };
-    const blur = () => { keys.clear(); drag = false; dragged = false; };
-    host.addEventListener('pointerdown', down);
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
-    host.addEventListener('click', click);
-    window.addEventListener('keydown', kd);
-    window.addEventListener('keyup', ku);
-    document.addEventListener('pointerlockchange', lock);
-    window.addEventListener('blur', blur);
-    const resize = () => {
-      camera.aspect = host.clientWidth / host.clientHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(host.clientWidth, host.clientHeight);
-      museumRenderer.resize(host.clientWidth, host.clientHeight);
-    };
-    window.addEventListener('resize', resize);
-    function jump(g: number) {
-      jumpHeight = 0; jumpVelocity = 0;
-      const center = roomCenter(g);
-      camera.position.set(center.x, PLAYER_EYE_HEIGHT, center.z);
-      yaw = 0;
-      pitch = -0.02;
-      setRoom(g);
-    }
-    engine.current = {
-      toggleDoor:()=>museumRenderer.door.toggle(),
-      stick: (side:string,x:number,y:number) => {
-        if(side==='move'){sticks.moveX=x;sticks.moveY=y;}else{sticks.lookX=x;sticks.lookY=y;}
-      },
-      jump,
-      walk: () => {
-        if (!enteredRef.current || inspectingRef.current) return;
-        // Pointer lock freezes client coordinates in Chromium touch mode.
-        // Joysticks require absolute finger positions, so never lock on touch devices.
-        if (window.matchMedia('(pointer: coarse)').matches) return;
-        try {
-          if (!renderer.domElement.requestPointerLock) return;
-          const request = renderer.domElement.requestPointerLock();
-          if (request)
-            void request.catch(() => {
-              setWalking(false);
-              setMouseHint(
-                'Die Maussteuerung wurde blockiert. Ziehe zum Umsehen.',
-              );
-            });
-        } catch {
-          setWalking(false);
-          setMouseHint(
-            'Ziehe zum Umsehen.',
-          );
-        }
-      },
-      inspectArt: showArt,
-      inspect: () => {
-        const bounds = host.getBoundingClientRect();
-        choose(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
-      },
-      tour: (v: boolean) => {
-        if (v && museumRoom(camera.position.x, camera.position.z) < 0) jump(0);
-        auto = v;
-      },
-      startPreload: () => {
-        // The first dark bay is the most common immediate destination from
-        // the foyer. Start it ahead of the light wing so its paintings are
-        // already visible when visitors reach the black room.
-        preloadRooms(coarsePointer ? [10] : [10, 0]);
-      },
-      key: (k: string, v: boolean) => (v ? keys.add(k) : keys.delete(k)),
-      look: (v: number) => {
-        yaw += v;
-      },
-    };
-    const tick = (now: number) => {
-      const frameMs = now - last;
-      const dt = Math.min(frameMs / 1000, 0.04);
-      last = now;
-      if (enteredRef.current && !performanceMode) {
-        frameSamples++;
-        frameElapsed += frameMs;
-        if (frameSamples >= 45) {
-          if (frameElapsed / frameSamples > 24) {
-            performanceMode = true;
-            museumRenderer.setPerformanceMode(true);
-          }
-          frameSamples = 0;
-          frameElapsed = 0;
-        }
-      }
-      const groundHeight=wcFloorHeight(camera.position.x,camera.position.z);
-      if (jumpVelocity !== 0 || jumpHeight > groundHeight) {
-        jumpVelocity -= 14 * dt;
-        jumpHeight = Math.max(groundHeight, jumpHeight + jumpVelocity * dt);
-        if (jumpHeight === groundHeight) jumpVelocity = 0;
-      }
-      jumpHeight = Math.max(jumpHeight, groundHeight);
-      camera.position.y = PLAYER_EYE_HEIGHT + jumpHeight;
-      if(enteredRef.current && !inspectingRef.current){yaw-=sticks.lookX*dt*0.9;pitch=THREE.MathUtils.clamp(pitch-sticks.lookY*dt*0.7,-1.1,1.1);}
-      camera.rotation.set(pitch, yaw, 0);
-      let f =
-          Number(keys.has('w') || keys.has('arrowup')) -
-          Number(keys.has('s') || keys.has('arrowdown')),
-        s = Number(keys.has('d')) - Number(keys.has('a'));
-      if (keys.has('arrowleft')) yaw += dt * 1.4;
-      if (keys.has('arrowright')) yaw -= dt * 1.4;
-      if(enteredRef.current && !inspectingRef.current){f-=sticks.moveY;s+=sticks.moveX;}
-      const moveLength=Math.hypot(f,s);if(moveLength>1){f/=moveLength;s/=moveLength;}
-      if (auto) {
-        f = 1;
-        yaw = 0;
-        pitch = 0;
-        if (camera.position.z < -207) {
-          auto = false;
-          setTour(false);
-        }
-      }
-      textureLoadingPaused = coarsePointer && enteredRef.current && !inspectingRef.current &&
-        (auto || Math.hypot(f, s) > 0.01);
-      if (!textureLoadingPaused) pump();
-      const speed = (keys.has('shift') ? 11 : 7) * dt,
-        dx = (-Math.sin(yaw) * f + Math.cos(yaw) * s) * speed,
-        dz = (-Math.cos(yaw) * f - Math.sin(yaw) * s) * speed;
-      const valid = (x: number, z: number) => {
-        if (!walkableFloor(x, z)||museumRenderer.door.blocked(x,z)) return false;
-        const feet=Math.max(camera.position.y-PLAYER_EYE_HEIGHT,wcFloorHeight(x,z));
-        if(feet<1.15 && pedestalCenters.some(c=>Math.hypot(x-c.x,z-c.y)<.85+.27))return false;
-        if(sculptureBounds.some(b=>b.max.y>feet+.05 && b.min.y<camera.position.y+.15 &&
-          Math.hypot(x-THREE.MathUtils.clamp(x,b.min.x,b.max.x),z-THREE.MathUtils.clamp(z,b.min.z,b.max.z))<.27))return false;
-        return !walls.some(
-          (b) =>
-            x > b.min.x - 0.27 &&
-            x < b.max.x + 0.27 &&
-            z > b.min.z - 0.27 &&
-            z < b.max.z + 0.27 &&
-            b.max.y > 0.2,
-        );
+declare global {
+  interface Window {
+    __MUSEUM_DEBUG__?: {
+      enter: () => void;
+      setCamera: (pos: [number, number, number], lookAt: [number, number, number]) => void;
+      setPlayer: (pos: [number, number, number], lookAt?: [number, number, number]) => void;
+      setMood: (mood: LightingMood) => void;
+      setQuality: (q: QualityPreset) => void;
+      setMinimap: (open: boolean, floor?: 0 | 1) => void;
+      setCornerMinimap: (visible: boolean) => void;
+      setPhotoMode: (open: boolean, params?: Partial<PhotoParams>) => void;
+      openArtwork: (id: string) => void;
+      closeArtwork: () => void;
+      stepTime: (dt: number) => void;
+      renderNow: () => void;
+      getStats: () => {
+        pos: [number, number, number];
+        yaw: number;
+        pitch: number;
+        zone: ZoneInfo;
+        mood: LightingMood;
+        quality: QualityPreset;
+        ready: boolean;
+        entered: boolean;
+        drawCalls: number;
+        triangles: number;
+        loadedArt: { thumbs: number; full: number; total: number };
       };
-      // Short steps prevent passing through narrow sculpture parts at low frame rates.
-      const movementSteps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.1));
-      for(let step=0;step<movementSteps;step++){
-        if(valid(camera.position.x+dx/movementSteps,camera.position.z))camera.position.x+=dx/movementSteps;
-        if(valid(camera.position.x,camera.position.z+dz/movementSteps))camera.position.z+=dz/movementSteps;
-        const stepHeight=wcFloorHeight(camera.position.x,camera.position.z);
-        if(jumpHeight<stepHeight){jumpHeight=stepHeight;jumpVelocity=Math.max(0,jumpVelocity);}
-        camera.position.y=PLAYER_EYE_HEIGHT+jumpHeight;
+    };
+  }
+}
+
+const TOUR_WAYPOINTS: Array<{ pos: [number, number, number]; look: [number, number, number] }> = [
+  { pos: [0, 1.74, 22.8], look: [0, 3.2, -12] },
+  { pos: [0, 1.9, 10.6], look: [0, 5.2, -8] },
+  { pos: [-8.2, 1.9, 6.2], look: [0, 2.2, 0] },
+  { pos: [-24.8, 1.74, 1.8], look: [-36, 3.0, -6.2] },
+  { pos: [-47.8, 1.74, 6.5], look: [-47.8, 2.2, -16] },
+  { pos: [-11.9, 1.74, -10.5], look: [-11.9, 5.0, -24] },
+  { pos: [-11.9, 7.34, -22.5], look: [0, 5.2, -62] },
+  { pos: [0, 7.34, -24.2], look: [0, 4.4, -75] },
+  { pos: [25.0, 7.34, -12.5], look: [36.0, 5.6, -6.0] },
+  { pos: [25.0, 1.74, 3.2], look: [36.0, 2.8, -6.0] },
+  { pos: [0, 1.74, -24.8], look: [0, 3.0, -75] },
+];
+
+export default function Museum() {
+  const mountRef = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(false);
+  const [loadProgress, setLoadProgress] = useState(8);
+  const [entered, setEntered] = useState(false);
+  const [error, setError] = useState('');
+  const [mood, setMood] = useState<LightingMood>('morning');
+  const [quality, setQuality] = useState<QualityPreset>('ultra');
+  const [audioOn, setAudioOn] = useState(false);
+  const [cornerMapVisible, setCornerMapVisible] = useState(true);
+  const [photoMode, setPhotoMode] = useState(false);
+  const [photoParams, setPhotoParams] = useState<PhotoParams>({
+    dofEnabled: false,
+    focus: 8.5,
+    aperture: 0.0008,
+    exposure: 1.0,
+    fov: 58,
+  });
+  const [zone, setZone] = useState<ZoneInfo>({
+    id: 'entry',
+    wing: 'entry',
+    title: 'Eingangshalle',
+    subtitle: 'Kunsthalle Trapanotto',
+    floor: 0,
+  });
+  const [nearbyArt, setNearbyArt] = useState<ArtItem | null>(null);
+  const [selectedArt, setSelectedArt] = useState<ArtItem | null>(null);
+  const [zoomed, setZoomed] = useState(false);
+  const [orderedArt, setOrderedArt] = useState<ArtItem[]>([]);
+  const [visited, setVisited] = useState<Set<string>>(new Set());
+  const [minimapOpen, setMinimapOpen] = useState(false);
+  const [minimapFloor, setMinimapFloor] = useState<0 | 1>(0);
+  const [tourActive, setTourActive] = useState(false);
+  const [player2D, setPlayer2D] = useState<{ x: number; y: number; z: number; yaw: number }>({
+    x: 0,
+    y: 0,
+    z: 22.8,
+    yaw: 0,
+  });
+
+  const stateRef = useRef({
+    entered: false,
+    inspecting: false,
+    minimap: false,
+    photoMode: false,
+    tour: false,
+    tourT: 0,
+    simTime: 0,
+    manualCam: false,
+    playerX: 0,
+    playerY: 0,
+    playerZ: 22.8,
+    yaw: 0,
+    pitch: 0.04,
+    keys: new Set<string>(),
+    stickMove: { x: 0, y: 0 },
+    stickLook: { x: 0, y: 0 },
+    dragging: false,
+    lastMouseX: 0,
+    lastMouseY: 0,
+    headBobPhase: 0,
+    lastStepHalf: 0,
+    mood: 'morning' as LightingMood,
+    quality: 'ultra' as QualityPreset,
+    currentZoneId: 'entry',
+    nearbyArtId: null as string | null,
+  });
+
+  const actionsRef = useRef<{
+    setMood?: (m: LightingMood) => void;
+    setQuality?: (q: QualityPreset) => void;
+    setPhotoParams?: (p: Partial<PhotoParams>) => void;
+    toggleAudio?: () => void;
+    teleport?: (pos: [number, number, number], lookAt?: [number, number, number]) => void;
+    openArtById?: (id: string) => void;
+    capturePhoto?: () => void;
+    renderNow?: () => void;
+  }>({});
+
+  const applyMood = useCallback((nextMood: LightingMood) => {
+    stateRef.current.mood = nextMood;
+    setMood(nextMood);
+    actionsRef.current.setMood?.(nextMood);
+  }, []);
+
+  const cycleMood = useCallback(() => {
+    const order: LightingMood[] = ['morning', 'golden', 'evening'];
+    const idx = order.indexOf(stateRef.current.mood);
+    applyMood(order[(idx + 1) % order.length]);
+  }, [applyMood]);
+
+  const applyQuality = useCallback((nextQ: QualityPreset) => {
+    stateRef.current.quality = nextQ;
+    setQuality(nextQ);
+    actionsRef.current.setQuality?.(nextQ);
+  }, []);
+
+  const cycleQuality = useCallback(() => {
+    const order: QualityPreset[] = ['ultra', 'high', 'standard'];
+    const idx = order.indexOf(stateRef.current.quality);
+    applyQuality(order[(idx + 1) % order.length]);
+  }, [applyQuality]);
+
+  const updatePhotoParams = useCallback((patch: Partial<PhotoParams>) => {
+    setPhotoParams((prev) => {
+      const next = { ...prev, ...patch };
+      actionsRef.current.setPhotoParams?.(patch);
+      return next;
+    });
+  }, []);
+
+  const togglePhotoMode = useCallback((force?: boolean) => {
+    const next = force !== undefined ? force : !stateRef.current.photoMode;
+    stateRef.current.photoMode = next;
+    setPhotoMode(next);
+    if (!next) {
+      updatePhotoParams({ dofEnabled: false, fov: 58, exposure: 1.0 });
+    }
+  }, [updatePhotoParams]);
+
+  const openArtwork = useCallback((art: ArtItem) => {
+    stateRef.current.inspecting = true;
+    stateRef.current.keys.clear();
+    if (document.pointerLockElement) document.exitPointerLock?.();
+    setSelectedArt(art);
+    setZoomed(false);
+    setVisited((prev) => {
+      if (prev.has(art.id)) return prev;
+      const next = new Set(prev);
+      next.add(art.id);
+      return next;
+    });
+  }, []);
+
+  const closeArtwork = useCallback(() => {
+    stateRef.current.inspecting = false;
+    setSelectedArt(null);
+    setZoomed(false);
+  }, []);
+
+  const changeArtworkRef = useRef<(dir: number) => void>(() => {});
+  const changeArtwork = useCallback(
+    (dir: number) => {
+      if (!selectedArt || !orderedArt.length) return;
+      const idx = orderedArt.findIndex((a) => a.id === selectedArt.id);
+      if (idx < 0) return;
+      const next = orderedArt[(idx + dir + orderedArt.length) % orderedArt.length];
+      setSelectedArt(next);
+      setZoomed(false);
+      setVisited((prev) => {
+        const s = new Set(prev);
+        s.add(next.id);
+        return s;
+      });
+    },
+    [selectedArt, orderedArt],
+  );
+  useEffect(() => {
+    changeArtworkRef.current = changeArtwork;
+  }, [changeArtwork]);
+
+  const enterMuseum = useCallback(() => {
+    stateRef.current.entered = true;
+    stateRef.current.manualCam = false;
+    setEntered(true);
+    setMinimapOpen(false);
+    stateRef.current.minimap = false;
+  }, []);
+
+  useEffect(() => {
+    const host = mountRef.current;
+    if (!host) return;
+    let disposed = false;
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: true,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(host.clientWidth, host.clientHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    host.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#cfdce8');
+    scene.fog = new THREE.Fog('#cfdfec', 115, 420);
+
+    const camera = new THREE.PerspectiveCamera(
+      58,
+      host.clientWidth / Math.max(host.clientHeight, 1),
+      0.15,
+      900,
+    );
+    camera.rotation.order = 'YXZ';
+    camera.position.set(0, DIMENSIONS.PLAYER_EYE_HEIGHT, 22.8);
+    camera.lookAt(0, 3.0, -10);
+
+    const audio = createMuseumAudio();
+    let mats: ReturnType<typeof createMaterialLibrary> | null = null;
+    let env: ReturnType<typeof createAlpineEnvironment> | null = null;
+    let arch: ReturnType<typeof buildMuseumArchitecture> | null = null;
+    let artworksSys: Awaited<ReturnType<typeof buildArtworksAndSculptures>> | null = null;
+    let lighting: ReturnType<typeof createLightingSystem> | null = null;
+
+    let currentSunDir = new THREE.Vector3(0.66, 0.42, -0.62).normalize();
+    let currentSunCol = new THREE.Color('#fff2d8');
+
+    const raycaster = new THREE.Raycaster();
+    const centerNDC = new THREE.Vector2(0, 0);
+
+    const init = async () => {
+      try {
+        setLoadProgress(16);
+        mats = createMaterialLibrary(renderer);
+        setLoadProgress(28);
+        env = createAlpineEnvironment();
+        scene.add(env.group);
+        arch = buildMuseumArchitecture(mats);
+        scene.add(arch.group);
+        setLoadProgress(42);
+        artworksSys = await buildArtworksAndSculptures(renderer, mats, (pct) => {
+          if (!disposed) setLoadProgress(pct);
+        });
+        if (disposed) return;
+        scene.add(artworksSys.group);
+        setOrderedArt(artworksSys.paintings.map((p) => p.art));
+
+        lighting = createLightingSystem(renderer, scene, camera, arch, env);
+        lighting.setQuality('ultra');
+        const s0 = lighting.setMood('morning');
+        currentSunDir.copy(s0.sunDir);
+        currentSunCol.copy(s0.sunColor);
+
+        actionsRef.current.setMood = (m: LightingMood) => {
+          if (!lighting) return;
+          const r = lighting.setMood(m);
+          currentSunDir.copy(r.sunDir);
+          currentSunCol.copy(r.sunColor);
+          if (scene.fog instanceof THREE.Fog) {
+            scene.fog.color.set(
+              m === 'morning' ? '#bcd3e7' : m === 'golden' ? '#d09e7d' : '#1a2840',
+            );
+          }
+          scene.background = new THREE.Color(
+            m === 'morning' ? '#bcd3e7' : m === 'golden' ? '#d09e7d' : '#162133',
+          );
+        };
+
+        actionsRef.current.setQuality = (q: QualityPreset) => {
+          lighting?.setQuality(q);
+        };
+
+        actionsRef.current.setPhotoParams = (p: Partial<PhotoParams>) => {
+          lighting?.setPhotoParams(p);
+        };
+
+        actionsRef.current.toggleAudio = () => {
+          if (audio.isEnabled()) {
+            audio.disable();
+            setAudioOn(false);
+          } else {
+            audio.enable();
+            setAudioOn(true);
+          }
+        };
+
+        actionsRef.current.capturePhoto = () => {
+          lighting?.render();
+          const url = renderer.domElement.toDataURL('image/png');
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `kunsthalle-trapanotto-${Date.now()}.png`;
+          a.click();
+        };
+
+        actionsRef.current.teleport = (pos, lookAt) => {
+          const st = stateRef.current;
+          st.manualCam = false;
+          st.tour = false;
+          setTourActive(false);
+          st.playerX = pos[0];
+          st.playerY = pos[1];
+          st.playerZ = pos[2];
+          if (lookAt) {
+            const dx = lookAt[0] - pos[0];
+            const dy = lookAt[1] - (pos[1] + DIMENSIONS.PLAYER_EYE_HEIGHT);
+            const dz = lookAt[2] - pos[2];
+            st.yaw = Math.atan2(-dx, -dz);
+            st.pitch = Math.max(-0.95, Math.min(0.95, Math.atan2(dy, Math.hypot(dx, dz))));
+          }
+          camera.position.set(st.playerX, st.playerY + DIMENSIONS.PLAYER_EYE_HEIGHT, st.playerZ);
+          camera.rotation.set(st.pitch, st.yaw, 0);
+          artworksSys?.updateProgressiveTextures(camera.position);
+          setPlayer2D({ x: st.playerX, y: st.playerY, z: st.playerZ, yaw: st.yaw });
+        };
+
+        actionsRef.current.openArtById = (id: string) => {
+          const found = artworksSys?.paintings.find((p) => p.art.id === id);
+          if (found) openArtwork(found.art);
+        };
+
+        const renderFrame = () => {
+          if (!lighting) return;
+          lighting.render();
+        };
+        actionsRef.current.renderNow = renderFrame;
+
+        // Clean debug/capture hook for automated GPU visual inspection & playtesting
+        window.__MUSEUM_DEBUG__ = {
+          enter: () => enterMuseum(),
+          setCamera: (pos, lookAt) => {
+            stateRef.current.manualCam = true;
+            stateRef.current.tour = false;
+            setTourActive(false);
+            camera.position.set(pos[0], pos[1], pos[2]);
+            camera.lookAt(lookAt[0], lookAt[1], lookAt[2]);
+            const dx = lookAt[0] - pos[0];
+            const dz = lookAt[2] - pos[2];
+            setPlayer2D({
+              x: pos[0],
+              y: Math.max(0, pos[1] - DIMENSIONS.PLAYER_EYE_HEIGHT),
+              z: pos[2],
+              yaw: Math.atan2(-dx, -dz),
+            });
+            const zInfo = getCurrentZone(pos[0], Math.max(0, pos[1] - DIMENSIONS.PLAYER_EYE_HEIGHT), pos[2]);
+            stateRef.current.currentZoneId = zInfo.id;
+            setZone(zInfo);
+            artworksSys?.updateProgressiveTextures(camera.position);
+            renderFrame();
+          },
+          setPlayer: (pos, lookAt) => {
+            actionsRef.current.teleport?.(pos, lookAt);
+            renderFrame();
+          },
+          setMood: (m) => {
+            applyMood(m);
+            renderFrame();
+          },
+          setQuality: (q) => {
+            applyQuality(q);
+            renderFrame();
+          },
+          setMinimap: (open, floor) => {
+            stateRef.current.minimap = open;
+            setMinimapOpen(open);
+            if (floor !== undefined) setMinimapFloor(floor);
+          },
+          setCornerMinimap: (visible) => setCornerMapVisible(visible),
+          setPhotoMode: (open, params) => {
+            togglePhotoMode(open);
+            if (params) updatePhotoParams(params);
+            renderFrame();
+          },
+          openArtwork: (id) => actionsRef.current.openArtById?.(id),
+          closeArtwork: () => closeArtwork(),
+          stepTime: (dt) => {
+            stateRef.current.simTime += dt;
+            env?.update(stateRef.current.simTime);
+            arch?.update(stateRef.current.simTime, currentSunDir, currentSunCol);
+            artworksSys?.updateAnimations(stateRef.current.simTime);
+            renderFrame();
+          },
+          renderNow: () => renderFrame(),
+          getStats: () => ({
+            pos: [
+              Number(stateRef.current.playerX.toFixed(2)),
+              Number(stateRef.current.playerY.toFixed(2)),
+              Number(stateRef.current.playerZ.toFixed(2)),
+            ],
+            yaw: Number(stateRef.current.yaw.toFixed(3)),
+            pitch: Number(stateRef.current.pitch.toFixed(3)),
+            zone: getCurrentZone(stateRef.current.playerX, stateRef.current.playerY, stateRef.current.playerZ),
+            mood: stateRef.current.mood,
+            quality: stateRef.current.quality,
+            ready: true,
+            entered: stateRef.current.entered,
+            drawCalls: renderer.info.render.calls,
+            triangles: renderer.info.render.triangles,
+            loadedArt: artworksSys?.getLoadedStats() ?? { thumbs: 0, full: 0, total: 200 },
+          }),
+        };
+
+        setLoadProgress(100);
+        setReady(true);
+      } catch (e) {
+        console.error(e);
+        if (!disposed) setError(`Fehler beim Laden der Galerie: ${String(e)}`);
+      }
+    };
+
+    void init();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if (stateRef.current.inspecting) {
+        if (k === 'escape') closeArtwork();
+        if (k === 'arrowleft') changeArtworkRef.current(-1);
+        if (k === 'arrowright') changeArtworkRef.current(1);
+        return;
+      }
+      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
+        e.preventDefault();
+      }
+      stateRef.current.keys.add(k);
+      if (stateRef.current.entered && ['w', 'a', 's', 'd', 'arrowup', 'arrowdown'].includes(k)) {
+        if (stateRef.current.tour) {
+          stateRef.current.tour = false;
+          setTourActive(false);
+        }
+        stateRef.current.manualCam = false;
+      }
+      if (k === 'm' && stateRef.current.entered) {
+        const next = !stateRef.current.minimap;
+        stateRef.current.minimap = next;
+        setMinimapOpen(next);
+        setMinimapFloor(stateRef.current.playerY >= DIMENSIONS.MEZZ_Y * 0.55 ? 1 : 0);
+      }
+      if (k === 'l' && stateRef.current.entered) cycleMood();
+      if (k === 'p' && stateRef.current.entered) togglePhotoMode();
+      if (k === 'v' && stateRef.current.entered) actionsRef.current.toggleAudio?.();
+      if (k === 't' && stateRef.current.entered) {
+        const next = !stateRef.current.tour;
+        stateRef.current.tour = next;
+        stateRef.current.manualCam = false;
+        setTourActive(next);
+      }
+      if (k === 'e' && stateRef.current.entered && stateRef.current.nearbyArtId) {
+        actionsRef.current.openArtById?.(stateRef.current.nearbyArtId);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => stateRef.current.keys.delete(e.key.toLowerCase());
+
+    const onMouseDown = (e: MouseEvent) => {
+      if (!stateRef.current.entered || stateRef.current.inspecting || stateRef.current.minimap) return;
+      stateRef.current.dragging = true;
+      stateRef.current.lastMouseX = e.clientX;
+      stateRef.current.lastMouseY = e.clientY;
+    };
+    const onMouseUp = () => {
+      stateRef.current.dragging = false;
+    };
+    const onMouseMove = (e: MouseEvent) => {
+      const st = stateRef.current;
+      if (!st.entered || st.inspecting || st.minimap) return;
+      if (document.pointerLockElement === renderer.domElement) {
+        st.yaw -= e.movementX * 0.0022;
+        st.pitch = Math.max(-1.1, Math.min(1.1, st.pitch - e.movementY * 0.0022));
+        st.manualCam = false;
+      } else if (st.dragging) {
+        const dx = e.clientX - st.lastMouseX;
+        const dy = e.clientY - st.lastMouseY;
+        st.lastMouseX = e.clientX;
+        st.lastMouseY = e.clientY;
+        st.yaw += dx * 0.0042;
+        st.pitch = Math.max(-1.1, Math.min(1.1, st.pitch + dy * 0.0036));
+        st.manualCam = false;
+      }
+    };
+
+    const onClickCanvas = (e: MouseEvent) => {
+      if (!stateRef.current.entered || stateRef.current.inspecting || stateRef.current.minimap || stateRef.current.photoMode || !artworksSys) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      const ndc =
+        document.pointerLockElement === renderer.domElement
+          ? centerNDC
+          : new THREE.Vector2(
+              ((e.clientX - rect.left) / rect.width) * 2 - 1,
+              1 - ((e.clientY - rect.top) / rect.height) * 2,
+            );
+      raycaster.setFromCamera(ndc, camera);
+      const hit = raycaster.intersectObjects(artworksSys.pickables, false)[0];
+      if (hit && hit.distance <= 8.5 && hit.object.userData.art) {
+        openArtwork(hit.object.userData.art as ArtItem);
+      }
+    };
+
+    const onDoubleClick = () => {
+      if (stateRef.current.entered && !stateRef.current.inspecting && !window.matchMedia('(pointer: coarse)').matches) {
+        renderer.domElement.requestPointerLock?.();
+      }
+    };
+
+    const onResize = () => {
+      if (!host) return;
+      const w = host.clientWidth;
+      const h = Math.max(host.clientHeight, 1);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      lighting?.resize(w, h);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('mouseup', onMouseUp);
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('resize', onResize);
+    renderer.domElement.addEventListener('mousedown', onMouseDown);
+    renderer.domElement.addEventListener('click', onClickCanvas);
+    renderer.domElement.addEventListener('dblclick', onDoubleClick);
+
+    const tourPosCurve = new THREE.CatmullRomCurve3(
+      TOUR_WAYPOINTS.map((w) => new THREE.Vector3(...w.pos)),
+      true,
+    );
+    const tourLookCurve = new THREE.CatmullRomCurve3(
+      TOUR_WAYPOINTS.map((w) => new THREE.Vector3(...w.look)),
+      true,
+    );
+
+    let rafId = 0;
+    let lastNow = performance.now();
+    let lastHudUpdate = 0;
+
+    const tick = (now: number) => {
+      if (disposed) return;
+      rafId = requestAnimationFrame(tick);
+      const dt = Math.min((now - lastNow) / 1000, 0.05);
+      lastNow = now;
+      const st = stateRef.current;
+      st.simTime += dt;
+
+      if (st.tour && st.entered && !st.inspecting) {
+        st.tourT = (st.tourT + dt * 0.022) % 1;
+        const p = tourPosCurve.getPointAt(st.tourT);
+        const l = tourLookCurve.getPointAt(st.tourT);
+        camera.position.copy(p);
+        camera.lookAt(l);
+        st.playerX = p.x;
+        st.playerY = Math.max(0, p.y - DIMENSIONS.PLAYER_EYE_HEIGHT);
+        st.playerZ = p.z;
+      } else if (!st.manualCam) {
+        if (st.entered && !st.inspecting && !st.minimap) {
+          if (Math.abs(st.stickLook.x) > 0.05 || Math.abs(st.stickLook.y) > 0.05) {
+            st.yaw -= st.stickLook.x * dt * 1.9;
+            st.pitch = Math.max(-1.05, Math.min(1.05, st.pitch - st.stickLook.y * dt * 1.5));
+          }
+          let fwd = 0;
+          let strafe = 0;
+          if (st.keys.has('w') || st.keys.has('arrowup')) fwd += 1;
+          if (st.keys.has('s') || st.keys.has('arrowdown')) fwd -= 1;
+          if (st.keys.has('d') || st.keys.has('arrowright')) strafe += 1;
+          if (st.keys.has('a') || st.keys.has('arrowleft')) strafe -= 1;
+          fwd += st.stickMove.y;
+          strafe += st.stickMove.x;
+
+          const moving = Math.hypot(fwd, strafe) > 0.05;
+          if (moving) {
+            const len = Math.max(1, Math.hypot(fwd, strafe));
+            fwd /= len;
+            strafe /= len;
+            const speed = st.keys.has('shift') ? 8.2 : 5.1;
+            const sinY = Math.sin(st.yaw);
+            const cosY = Math.cos(st.yaw);
+            const dx = (-sinY * fwd + cosY * strafe) * speed * dt;
+            const dz = (-cosY * fwd - sinY * strafe) * speed * dt;
+            const resolved = resolveMovement(st.playerX, st.playerY, st.playerZ, st.playerX + dx, st.playerZ + dz);
+            st.playerX = resolved.x;
+            st.playerY = THREE.MathUtils.lerp(st.playerY, resolved.y, Math.min(1, dt * 14));
+            st.playerZ = resolved.z;
+            st.headBobPhase += dt * (st.keys.has('shift') ? 10.5 : 7.8);
+            const halfCycle = Math.floor(st.headBobPhase / Math.PI);
+            if (halfCycle !== st.lastStepHalf) {
+              st.lastStepHalf = halfCycle;
+              audio.triggerFootstep(st.playerX < -18 ? 'wood' : 'stone');
+            }
+          }
+        } else if (!st.entered) {
+          camera.position.set(
+            Math.sin(st.simTime * 0.22) * 0.65,
+            DIMENSIONS.PLAYER_EYE_HEIGHT + 0.16 + Math.cos(st.simTime * 0.18) * 0.08,
+            22.4,
+          );
+          camera.lookAt(0, 3.3, -12);
+        }
+
+        if (st.entered) {
+          const bob = Math.sin(st.headBobPhase) * 0.022 * (st.keys.size > 0 ? 1 : 0);
+          camera.position.set(st.playerX, st.playerY + DIMENSIONS.PLAYER_EYE_HEIGHT + bob, st.playerZ);
+          camera.rotation.set(st.pitch, st.yaw, 0);
+        }
       }
 
-      if (auto) {
-        const currentRoom = museumRoom(camera.position.x, camera.position.z);
-        const bay = Math.max(0, currentRoom % 10);
-        const wingX = currentRoom >= 10 ? 12 : -12;
-        const localZ = camera.position.z + 20 + bay * 20;
-        const targetX = wingX + (localZ < 5 && localZ > -6 ? 2.7 : 0);
-        const step =
-          Math.sign(targetX - camera.position.x) *
-          Math.min(Math.abs(targetX - camera.position.x), dt * 2.6);
-        if (valid(camera.position.x + step, camera.position.z))
-          camera.position.x += step;
-      }
-      const current = museumRoom(camera.position.x, camera.position.z);
-      // The WC and foyer share room -1. While moving around that area there
-      // is no visible gallery whose texture queue should compete for time.
-      if (coarsePointer && textureLoadingPaused && current < 0) {
-        activeTextureRoom = null;
-        pump();
-      }
-      const darkness =
-        THREE.MathUtils.smoothstep(-camera.position.z, 9, 17) *
-        (camera.position.x > 0 ? 1 : 0);
-      const fogColor = new THREE.Color('#e9ecea').lerp(
-        new THREE.Color('#151719'),
-        darkness,
-      );
-      if(camera.position.x>23)fogColor.set('#080909');
-      scene.background = fogColor;
-      (scene.fog as THREE.Fog).color.copy(fogColor);
-      floating.forEach((item, i) => {
-        item.rotation.y = now * 0.0002 + i;
-        item.rotation.x = Math.sin(now * 0.0003 + i) * 0.2;
-      });
-      if (current !== lastRoom) {
-        lastRoom = current;
-        lookaheadTextureRoom = null;
-        farLookaheadTextureRoom = null;
-        if (enteredRef.current) preloadNearby(current);
-        updateFoyerPixelRatio(current);
-        setRoom(current);
-      }
-      if (enteredRef.current) preloadNextRoom(current, camera.position.x);
-      if (enteredRef.current && !inspectingRef.current) {
-        camera.updateMatrixWorld();
-        ray.setFromCamera(new THREE.Vector2(0, 0), camera);
-        const lookingAtDoor=museumRenderer.door.hit(ray,blockers);
-        setInteractionTitle(museumRenderer.door.title);
-        setDoorHint(lookingAtDoor?museumRenderer.door.label:null);
-        const target = lookingAtDoor?null:pickArtwork(ray, paintings, blockers) as Art | null;
-        if ((target?.id || null) !== lastNearby) {
-          lastNearby = target?.id || null;
-          setNearby(target);
+      env?.update(st.simTime);
+      arch?.update(st.simTime, currentSunDir, currentSunCol);
+      artworksSys?.updateAnimations(st.simTime);
+      artworksSys?.updateProgressiveTextures(camera.position);
+      audio.update(camera.position.x, camera.position.y, camera.position.z, dt);
+
+      if (st.entered && !st.inspecting && !st.minimap && !st.photoMode && artworksSys) {
+        raycaster.setFromCamera(centerNDC, camera);
+        const hit = raycaster.intersectObjects(artworksSys.pickables, false)[0];
+        const hitArt = hit && hit.distance <= 6.8 ? (hit.object.userData.art as ArtItem) : null;
+        const nextId = hitArt?.id ?? null;
+        if (nextId !== st.nearbyArtId) {
+          st.nearbyArtId = nextId;
+          setNearbyArt(hitArt);
         }
-      } else lastNearby = null;
-      museumRenderer.door.update(dt,camera.position);
-      museumRenderer.update(current);
-      // Update room visibility before selecting detail candidates so the
-      // first frame after a doorway crossing can start the nearest high-res
-      // request immediately.
-      updatePaintingDetail(now);
-      rotatingSculptures.forEach(model=>{
-        if(!model.visible) return;
-        model.rotation.y=(model.userData.rotationBaseY as number)+now*.001*(model.userData.rotationSpeed as number)+(model.userData.rotationPhase as number);
-      });
-      museumRenderer.render();
-      raf = requestAnimationFrame(tick);
+      }
+
+      // Always keep live corner minimap position/orientation + zone badge smoothly synced!
+      if (now - lastHudUpdate > 120) {
+        lastHudUpdate = now;
+        const zx = st.manualCam ? camera.position.x : st.playerX;
+        const zy = st.manualCam ? Math.max(0, camera.position.y - DIMENSIONS.PLAYER_EYE_HEIGHT) : st.playerY;
+        const zz = st.manualCam ? camera.position.z : st.playerZ;
+        const zInfo = getCurrentZone(zx, zy, zz);
+        if (zInfo.id !== st.currentZoneId) {
+          st.currentZoneId = zInfo.id;
+          setZone(zInfo);
+        }
+        if (!st.manualCam) {
+          setPlayer2D({ x: st.playerX, y: st.playerY, z: st.playerZ, yaw: st.yaw });
+        }
+      }
+
+      lighting?.render();
     };
-    raf = requestAnimationFrame(tick);
+
+    rafId = requestAnimationFrame(tick);
 
     return () => {
       disposed = true;
-      detailCache.forEach((texture,painting)=>painting.userData.previewTexture?.dispose());
-      museumRenderer.dispose();
-      cancelAnimationFrame(raf);
-      window.removeEventListener('resize', resize);
-      host.removeEventListener('pointerdown', down);
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-      host.removeEventListener('click', click);
-      window.removeEventListener('keydown', kd);
-      window.removeEventListener('keyup', ku);
-      document.removeEventListener('pointerlockchange', lock);
-      window.removeEventListener('blur', blur);
-      scene.traverse((o) => {
-        if (o instanceof THREE.Mesh) {
-          o.geometry.dispose();
-          const mats = Array.isArray(o.material) ? o.material : [o.material];
-          mats.forEach((m) => {
-            (m as THREE.MeshBasicMaterial).map?.dispose();
-            m.dispose();
-          });
-        }
-      });
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('resize', onResize);
+      renderer.domElement.removeEventListener('mousedown', onMouseDown);
+      renderer.domElement.removeEventListener('click', onClickCanvas);
+      renderer.domElement.removeEventListener('dblclick', onDoubleClick);
+      delete window.__MUSEUM_DEBUG__;
+      audio.dispose();
+      lighting?.dispose();
+      artworksSys?.dispose();
+      arch?.dispose();
+      env?.dispose();
+      mats?.dispose();
       renderer.dispose();
-      host.replaceChildren();
+      renderer.domElement.remove();
     };
-  }, [art]);
-  useEffect(() => {
-    const context = (document as any).modelContext;
-    if (!context?.registerTool) return;
-    const lifecycle = new AbortController();
-    Promise.resolve(
-      context.registerTool(
-        {
-          name: 'navigate_gallery',
-          description:
-            'Eine der zehn Galerien mit Schweizer Gemälden besuchen.',
-          inputSchema: {
-            type: 'object',
-            properties: {
-              gallery: { type: 'integer', minimum: 1, maximum: 20 },
-            },
-            required: ['gallery'],
-            additionalProperties: false,
-          },
-          annotations: { readOnlyHint: false },
-          execute: async (input: any) => {
-            if (
-              !Number.isInteger(input.gallery) ||
-              input.gallery < 1 ||
-              input.gallery > 20
-            )
-              throw new Error(
-                'Die Galerienummer muss zwischen 1 und 20 liegen.',
-              );
-            engine.current?.jump(input.gallery - 1);
-            engine.current?.tour(false);
-            setTour(false);
-            return {
-              gallery: input.gallery,
-              title: galleries[input.gallery - 1],
-            };
-          },
-        },
-        { signal: lifecycle.signal },
-      ),
-    ).catch(() => {});
-    return () => lifecycle.abort();
-  }, []);
-  const enterMuseum = () => {
-    enteredRef.current = true;
-    // Remove the modal and its focus trap synchronously, retaining the
-    // button click's user activation for the pointer-lock request.
-    flushSync(() => setEntered(true));
-    engine.current?.startPreload?.();
-    engine.current?.walk();
-  };
-  const jump = (n: number) => {
-    engine.current?.jump(n);
-    setTour(false);
-    engine.current?.tour(false);
-  };
-  const orderedArt = [...art].sort(
-    (a, b) =>
-      galleryOrder.indexOf(a.category) - galleryOrder.indexOf(b.category) ||
-      Number(a.id.split('-')[1]) - Number(b.id.split('-')[1]),
-  );
-  const selectedIndex = selected
-    ? orderedArt.findIndex((a) => a.id === selected.id)
-    : -1;
-  const changeArtwork = (direction: number) => {
-    if (selectedIndex < 0 || !orderedArt.length) return;
-    const next = adjacentArtwork(orderedArt, selected!.id, direction);
-    if (!next) return;
-    setSelected(next);
-    setVisited((v) => new Set(v).add(next.id));
-  };
+  }, [applyMood, applyQuality, closeArtwork, cycleMood, enterMuseum, openArtwork, togglePhotoMode, updatePhotoParams]);
+
+  const selectedIdx = selectedArt ? orderedArt.findIndex((a) => a.id === selectedArt.id) : -1;
+  const selectedCat = selectedArt ? CATEGORIES.find((c) => c.id === selectedArt.category) : null;
+
+  const mapX = (wx: number) => (wx + 56) * 4;
+  const mapY = (wz: number) => (wz + 40) * 4;
+  const activeFloor: 0 | 1 = player2D.y >= DIMENSIONS.MEZZ_Y * 0.55 ? 1 : 0;
+
   return (
-    <main
-      className={room >= 10 ? 'dark-wing' : room < 0 ? 'foyer' : 'swiss-wing'}
-    >
-      <div className="museum">
-        <div className="viewport" ref={mount} />
-        {error && <div className="error">{error}</div>}
-        {entered && (
-          <div className="crosshair" aria-hidden="true">
-            +
-          </div>
-        )}
-        {doorHint && !selected && entered && (<button className="inspect-prompt" onClick={()=>engine.current?.toggleDoor()}><strong>{interactionTitle}</strong><span>{doorHint} · Klicken oder E</span></button>)}
-        {promptArt && !doorHint && !selected && entered && (
-          <button
-            className={`inspect-prompt${promptFading ? " is-fading" : ""}`}
-            onClick={() => engine.current?.inspectArt(promptArt)}
-          >
-            <strong>{promptArt.title}</strong>
-            <span>Zum Betrachten klicken</span>
-          </button>
-        )}
-        {entered && !selected && <div className="analog-controls">
-          <AnalogStick label="Laufen" onChange={(x,y)=>engine.current?.stick('move',x,y)}/>
-          <AnalogStick label="Umsehen" onChange={(x,y)=>engine.current?.stick('look',x,y)}/>
-        </div>}
-      </div>
+    <main className="kh-shell">
+      <div className="kh-viewport" ref={mountRef} />
+
+      {/* Welcome Overlay */}
       {!entered && (
-        <Dialog open onOpenChange={() => {}}>
-          <DialogContent className="welcome-modal" showCloseButton={false}>
-            <DialogTitle>Trapanotto Art Gallery</DialogTitle>
-            <DialogDescription className="sr-only">Begehbare Kunstgalerie</DialogDescription>
-            <div className="welcome-controls">
-              <p>
-                <strong>Gehen</strong>Pfeiltasten oder WASD
-              </p>
-            </div>
-            {error && <p role="alert">{error}</p>}
-            <button
-              className="walk-button"
-              disabled={!ready}
-              onClick={enterMuseum}
-            >
-              {ready ? 'Museum betreten' : `Laden… ${loadProgress} %`}
-              <ArrowUpRight size={20} />
+        <div className="kh-welcome">
+          <div className="kh-welcome-card">
+            <p className="kh-kicker">Schweiz · Edition II · Helvetia &amp; Oneiric</p>
+            <h1 className="kh-title">Kunsthalle Trapanotto</h1>
+            <p className="kh-lead">
+              Ein zweigeschossiges Museum aus Jura-Kalkstein und Valser Quarzit mit
+              GTAO, Echtzeit-Reflexionen, Lichthof, Nachtgewölbe, 200 Gemälden und Alpenblick.
+            </p>
+            {error && <p className="kh-error">{error}</p>}
+            <button className="kh-enter-btn" disabled={!ready} onClick={enterMuseum}>
+              <span>{ready ? 'Kunsthalle betreten' : `Architektur wird geladen… ${loadProgress}%`}</span>
+              <ArrowUpRight size={18} />
             </button>
-          </DialogContent>
-        </Dialog>
+            <div className="kh-hints">
+              <span><b>WASD</b> Gehen</span>
+              <span><b>Maus</b> Umsehen</span>
+              <span><b>M</b> Grundriss</span>
+              <span><b>L</b> Licht</span>
+              <span><b>P</b> Foto-Modus</span>
+              <span><b>V</b> Ton</span>
+            </div>
+          </div>
+        </div>
       )}
-      <Dialog
-        open={!!selected}
-        onOpenChange={(open) => {
-          if (!open) {
-            inspectingRef.current = false;
-            setSelected(null);
-            setNearby(null);
-          }
-        }}
-      >
-        {selected && (
-          <DialogContent
-            className="art-overlay"
-            fullScreen
-            showCloseButton={false}
-            onKeyDown={(event) => {
-              if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-                event.preventDefault();
-                event.stopPropagation();
-                changeArtwork(event.key === 'ArrowLeft' ? -1 : 1);
-              }
+
+      {/* Minimal Luxury In-World HUD */}
+      {entered && !selectedArt && !photoMode && (
+        <>
+          <div className="kh-zone-badge">
+            <span className="kh-zone-kicker">{zone.subtitle}</span>
+            <strong className="kh-zone-title">{zone.title}</strong>
+          </div>
+
+          <div className="kh-toolbar">
+            <button className="kh-tool-btn" onClick={cycleMood} title="Lichtstimmung wechseln (L)">
+              {mood === 'morning' ? <Sun size={14} /> : mood === 'golden' ? <Sunset size={14} /> : <Moon size={14} />}
+              <span>{mood === 'morning' ? 'Morgen' : mood === 'golden' ? 'Abendlicht' : 'Vernissage'}</span>
+            </button>
+            <button className="kh-tool-btn" onClick={cycleQuality} title="Grafikqualität wechseln">
+              <SlidersHorizontal size={14} />
+              <span>{quality === 'ultra' ? 'Ultra' : quality === 'high' ? 'Hoch' : 'Standard'}</span>
+            </button>
+            <button
+              className={`kh-tool-btn${audioOn ? ' is-active' : ''}`}
+              onClick={() => actionsRef.current.toggleAudio?.()}
+              title="Raumakustik an/aus (V)"
+            >
+              {audioOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
+            </button>
+            <button className="kh-tool-btn" onClick={() => togglePhotoMode(true)} title="Foto-Modus mit DoF (P)">
+              <Camera size={14} />
+            </button>
+            <button
+              className={`kh-tool-btn${tourActive ? ' is-active' : ''}`}
+              onClick={() => {
+                const next = !tourActive;
+                stateRef.current.tour = next;
+                stateRef.current.manualCam = false;
+                setTourActive(next);
+              }}
+              title="Geführter Rundgang (T)"
+            >
+              {tourActive ? <Square size={12} /> : <Play size={12} />}
+              <span>{tourActive ? 'Stopp' : 'Rundgang'}</span>
+            </button>
+            <button
+              className={`kh-tool-btn${minimapOpen ? ' is-active' : ''}`}
+              onClick={() => {
+                const next = !minimapOpen;
+                stateRef.current.minimap = next;
+                setMinimapOpen(next);
+                setMinimapFloor(activeFloor);
+              }}
+              title="Grundriss & Teleport (M)"
+            >
+              <MapIcon size={14} />
+            </button>
+            <div className="kh-progress-pill">
+              <Compass size={13} />
+              <span>{visited.size} / 200</span>
+            </div>
+          </div>
+
+          <div className={`kh-reticle${nearbyArt ? ' is-active' : ''}`} aria-hidden="true" />
+
+          {nearbyArt && (
+            <button className="kh-art-prompt" onClick={() => openArtwork(nearbyArt)}>
+              <span className="kh-art-prompt-cat">
+                {CATEGORIES.find((c) => c.id === nearbyArt.category)?.name}
+              </span>
+              <strong>{nearbyArt.title}</strong>
+              <span className="kh-art-prompt-cta">Ansehen · Klick oder E</span>
+            </button>
+          )}
+
+          {/* Always-Visible Live Corner Minimap (requested explicitly!) */}
+          <div className={`kh-corner-map${cornerMapVisible ? '' : ' is-collapsed'}`}>
+            <div className="kh-corner-map-head">
+              <button
+                className="kh-corner-map-title"
+                onClick={() => {
+                  stateRef.current.minimap = true;
+                  setMinimapOpen(true);
+                  setMinimapFloor(activeFloor);
+                }}
+                title="Grossen Grundriss öffnen (M)"
+              >
+                <span className="kh-corner-floor">{activeFloor === 0 ? 'EG · 0 m' : 'OG · +5.6 m'}</span>
+                <span className="kh-corner-expand">Grundriss ↗</span>
+              </button>
+              <button
+                className="kh-corner-toggle"
+                onClick={() => setCornerMapVisible((v) => !v)}
+                title={cornerMapVisible ? 'Minimap einklappen' : 'Minimap einblenden'}
+              >
+                {cornerMapVisible ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+              </button>
+            </div>
+            {cornerMapVisible && (
+              <svg
+                viewBox="0 0 448 280"
+                className="kh-corner-svg"
+                onClick={() => {
+                  stateRef.current.minimap = true;
+                  setMinimapOpen(true);
+                  setMinimapFloor(activeFloor);
+                }}
+              >
+                <rect x="0" y="0" width="448" height="16" fill="#3a546d" opacity="0.55" />
+                <text x="224" y="11" textAnchor="middle" className="kh-corner-label" style={{ fill: '#dbe8f5' }}>ALPEN</text>
+                <g transform="translate(0, 12)">
+                  {/* Helvetia */}
+                  <rect x={mapX(-54)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#e8e2d6" stroke="#8a7e6e" strokeWidth="2" />
+                  <rect x={mapX(-42)} y={mapY(-13)} width={12 * 4} height={14 * 4} fill="#a8c298" stroke="#4d6045" strokeWidth="1.5" />
+                  {/* Oneiric */}
+                  <rect x={mapX(18)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#1f242e" stroke="#b49257" strokeWidth="2" />
+                  <rect x={mapX(30)} y={mapY(-13)} width={12 * 4} height={14 * 4} fill="#0c1220" stroke="#c3a46e" strokeWidth="1.5" />
+                  {activeFloor === 0 ? (
+                    <>
+                      <rect x={mapX(-10)} y={mapY(-37)} width={20 * 4} height={27 * 4} fill="#e2dbd0" stroke="#8a7e6e" />
+                      <rect x={mapX(-13.7)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#c8bdaa" />
+                      <rect x={mapX(10.3)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#c8bdaa" />
+                      <rect x={mapX(-8.5)} y={mapY(16)} width={17 * 4} height={9 * 4} fill="#dad2c4" stroke="#8a7e6e" />
+                      <circle cx={mapX(0)} cy={mapY(0)} r={16.8 * 4} fill="#e2dbd0" stroke="#8a7e6e" strokeWidth="2" />
+                      <rect x={mapX(-19.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#e2dbd0" />
+                      <rect x={mapX(15.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#7e7971" />
+                      <rect x={mapX(-4.4)} y={mapY(14.5)} width={8.8 * 4} height={3.5 * 4} fill="#e2dbd0" />
+                      <rect x={mapX(-9.5)} y={mapY(-14)} width={19 * 4} height={4 * 4} fill="#e2dbd0" />
+                      <circle cx={mapX(0)} cy={mapY(0)} r={4.8 * 4} fill="#6b93a3" stroke="#5b5042" />
+                    </>
+                  ) : (
+                    <>
+                      <rect x={mapX(-18.2)} y={mapY(-26.2)} width={36.4 * 4} height={4.2 * 4} fill="#d7cebe" stroke="#7d7261" />
+                      <path
+                        d={`M ${mapX(-16.8)} ${mapY(-5)} A ${16.8 * 4} ${16.8 * 4} 0 0 0 ${mapX(16.8)} ${mapY(-5)} L ${mapX(12.3)} ${mapY(-5)} A ${12.3 * 4} ${12.3 * 4} 0 0 1 ${mapX(-12.3)} ${mapY(-5)} Z`}
+                        fill="#d7cebe" stroke="#7d7261"
+                      />
+                    </>
+                  )}
+                  {/* Subtle FOV vision cone + player directional arrow */}
+                  <g transform={`translate(${mapX(player2D.x)}, ${mapY(player2D.z)}) rotate(${(-player2D.yaw * 180) / Math.PI})`}>
+                    <path d="M 0 0 L -24 -42 A 48 48 0 0 1 24 -42 Z" fill="rgba(201,75,56,0.28)" />
+                    <polygon points="0,-13 7,8 0,4 -7,8" fill="#d44a35" stroke="#fff" strokeWidth="1.8" />
+                  </g>
+                </g>
+              </svg>
+            )}
+          </div>
+
+          <div className="kh-mobile-sticks">
+            <AnalogStick label="Gehen" onChange={(x, y) => (stateRef.current.stickMove = { x, y })} />
+            <AnalogStick label="Blick" onChange={(x, y) => (stateRef.current.stickLook = { x, y })} />
+          </div>
+        </>
+      )}
+
+      {/* Interactive Photo Mode Overlay (Rule-of-Thirds + DoF / Exposure / FOV + Save PNG!) */}
+      {entered && photoMode && !selectedArt && (
+        <div className="kh-photo-overlay">
+          <div className="kh-thirds-grid" aria-hidden="true">
+            <span className="v1" /><span className="v2" />
+            <span className="h1" /><span className="h2" />
+          </div>
+          <div className="kh-photo-dock">
+            <label>
+              <span>Tiefenschärfe</span>
+              <input
+                type="checkbox"
+                checked={photoParams.dofEnabled}
+                onChange={(e) => updatePhotoParams({ dofEnabled: e.target.checked })}
+              />
+            </label>
+            <label>
+              <span>Fokus {photoParams.focus.toFixed(1)}m</span>
+              <input
+                type="range" min={2} max={40} step={0.5}
+                value={photoParams.focus}
+                onChange={(e) => updatePhotoParams({ focus: Number(e.target.value) })}
+              />
+            </label>
+            <label>
+              <span>Blende f/{Math.max(1.4, (0.0042 / Math.max(0.00015, photoParams.aperture))).toFixed(1)}</span>
+              <input
+                type="range" min={0.0001} max={0.002} step={0.00005}
+                value={photoParams.aperture}
+                onChange={(e) => updatePhotoParams({ aperture: Number(e.target.value) })}
+              />
+            </label>
+            <label>
+              <span>Belichtung {photoParams.exposure.toFixed(2)}×</span>
+              <input
+                type="range" min={0.6} max={1.4} step={0.05}
+                value={photoParams.exposure}
+                onChange={(e) => updatePhotoParams({ exposure: Number(e.target.value) })}
+              />
+            </label>
+            <label>
+              <span>FOV {photoParams.fov}°</span>
+              <input
+                type="range" min={35} max={74} step={1}
+                value={photoParams.fov}
+                onChange={(e) => updatePhotoParams({ fov: Number(e.target.value) })}
+              />
+            </label>
+            <button className="kh-tool-btn is-active" onClick={() => actionsRef.current.capturePhoto?.()}>
+              <Download size={14} /><span>PNG</span>
+            </button>
+            <button className="kh-tool-btn" onClick={() => togglePhotoMode(false)}>
+              <X size={14} /><span>Beenden</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Full Interactive Two-Level Architectural Floorplan Modal */}
+      {entered && minimapOpen && !selectedArt && (
+        <div
+          className="kh-minimap-backdrop"
+          onClick={() => {
+            stateRef.current.minimap = false;
+            setMinimapOpen(false);
+          }}
+        >
+          <div className="kh-minimap-card" onClick={(e) => e.stopPropagation()}>
+            <div className="kh-minimap-header">
+              <div>
+                <p className="kh-kicker">Orientierung</p>
+                <h2>Architektur-Grundriss</h2>
+              </div>
+              <div className="kh-floor-tabs">
+                <button className={minimapFloor === 0 ? 'is-active' : ''} onClick={() => setMinimapFloor(0)}>
+                  Erdgeschoss (0 m)
+                </button>
+                <button className={minimapFloor === 1 ? 'is-active' : ''} onClick={() => setMinimapFloor(1)}>
+                  Mezzanin (+5.6 m)
+                </button>
+                <button
+                  className="kh-icon-close"
+                  onClick={() => {
+                    stateRef.current.minimap = false;
+                    setMinimapOpen(false);
+                  }}
+                  aria-label="Grundriss schliessen"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <svg viewBox="0 0 448 280" className="kh-map-svg">
+              <rect x="0" y="0" width="448" height="20" fill="#46627a" opacity="0.55" />
+              <text x="224" y="13.5" textAnchor="middle" className="kh-map-label-sm" style={{ fill: '#e8f1f8' }}>
+                ALPENPANORAMA &amp; SEE
+              </text>
+              <g transform="translate(0, 12)">
+                <rect x={mapX(-54)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#ede7dc" stroke="#8a7e6e" strokeWidth="1.5" />
+                <rect x={mapX(-42)} y={mapY(-13)} width={12 * 4} height={14 * 4} fill="#b7cba9" stroke="#53664b" strokeWidth="1.2" />
+                <text x={mapX(-36)} y={mapY(-5.5)} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#273425' }}>LICHTHOF</text>
+                <rect x={mapX(18)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#1d222b" stroke="#b49257" strokeWidth="1.5" />
+                <rect x={mapX(30)} y={mapY(-13)} width={12 * 4} height={14 * 4} fill="#0c1220" stroke="#c3a46e" strokeWidth="1.2" />
+                <text x={mapX(36)} y={mapY(-5.5)} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#ebd5a7' }}>SPIEGEL</text>
+
+                {minimapFloor === 0 ? (
+                  <>
+                    <rect x={mapX(-10)} y={mapY(-37)} width={20 * 4} height={27 * 4} fill="#e5dfd5" stroke="#8a7e6e" />
+                    <rect x={mapX(-13.7)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#cfc4b0" stroke="#7d7261" />
+                    <rect x={mapX(10.3)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#cfc4b0" stroke="#7d7261" />
+                    <rect x={mapX(-8.5)} y={mapY(16)} width={17 * 4} height={9 * 4} fill="#dcd4c6" stroke="#8a7e6e" />
+                    <circle cx={mapX(0)} cy={mapY(0)} r={16.8 * 4} fill="#e5dfd5" stroke="#8a7e6e" strokeWidth="1.5" />
+                    <rect x={mapX(-19.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#e5dfd5" />
+                    <rect x={mapX(15.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#7e7971" />
+                    <rect x={mapX(-4.4)} y={mapY(14.5)} width={8.8 * 4} height={3.5 * 4} fill="#e5dfd5" />
+                    <rect x={mapX(-9.5)} y={mapY(-14)} width={19 * 4} height={4 * 4} fill="#e5dfd5" />
+                    <circle cx={mapX(0)} cy={mapY(0)} r={4.8 * 4} fill="#769aa8" stroke="#645848" />
+                  </>
+                ) : (
+                  <>
+                    <rect x={mapX(-18.2)} y={mapY(-26.2)} width={36.4 * 4} height={4.2 * 4} fill="#d7cebe" stroke="#7d7261" />
+                    <path
+                      d={`M ${mapX(-16.8)} ${mapY(-5)} A ${16.8 * 4} ${16.8 * 4} 0 0 0 ${mapX(16.8)} ${mapY(-5)} L ${mapX(12.3)} ${mapY(-5)} A ${12.3 * 4} ${12.3 * 4} 0 0 1 ${mapX(-12.3)} ${mapY(-5)} Z`}
+                      fill="#d7cebe" stroke="#7d7261"
+                    />
+                    <text x={mapX(0)} y={mapY(-23.2)} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#222624' }}>SKYBRIDGE</text>
+                  </>
+                )}
+
+                {LANDMARKS.filter((lm) => lm.floor === minimapFloor).map((lm) => {
+                  const ly = lm.id === 'helvetia-gf' || lm.id === 'entry' || lm.id === 'oneiric-gf'
+                    ? mapY(lm.pos[2]) - 10
+                    : mapY(lm.pos[2]) + 14;
+                  const lx =
+                    lm.id === 'stairs-w' ? mapX(lm.pos[0]) + 28 :
+                    lm.id === 'oneiric-gf' ? mapX(lm.pos[0]) + 24 :
+                    lm.id === 'courtyard' ? mapX(lm.pos[0]) - 18 :
+                    mapX(lm.pos[0]);
+                  const labelText =
+                    lm.id === 'oneiric-gf' ? 'Spiegelhalle' :
+                    lm.id === 'courtyard' ? 'Lichthof' :
+                    lm.id === 'stairs-w' ? 'Treppe' :
+                    lm.label;
+                  return (
+                    <g
+                      key={lm.id}
+                      className="kh-map-pin"
+                      onClick={() => {
+                        actionsRef.current.teleport?.(lm.pos, lm.lookAt);
+                        stateRef.current.minimap = false;
+                        setMinimapOpen(false);
+                      }}
+                    >
+                      <circle cx={mapX(lm.pos[0])} cy={mapY(lm.pos[2])} r="5.5" fill="#a8844c" stroke="#fff" strokeWidth="1.4" />
+                      <text x={lx} y={ly} textAnchor="middle" className="kh-map-pin-label" fill={lm.pos[0] > 18 ? '#f1e7d5' : '#222624'}>
+                        {labelText}
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {activeFloor === minimapFloor && (
+                  <g transform={`translate(${mapX(player2D.x)}, ${mapY(player2D.z)}) rotate(${(-player2D.yaw * 180) / Math.PI})`}>
+                    <polygon points="0,-10 5,6 0,3 -5,6" fill="#c94b38" stroke="#fff" strokeWidth="1" />
+                  </g>
+                )}
+              </g>
+            </svg>
+            <p className="kh-minimap-tip">Klicke auf einen goldenen Punkt, um direkt dorthin zu wechseln.</p>
+          </div>
+        </div>
+      )}
+
+      {/* Full-Screen Luxury Artwork Lightbox */}
+      {selectedArt && (
+        <div className="kh-lightbox" onClick={closeArtwork}>
+          <button className="kh-lb-close" onClick={closeArtwork} aria-label="Schliessen">
+            <X size={24} />
+          </button>
+          <button
+            className="kh-lb-zoom"
+            onClick={(e) => {
+              e.stopPropagation();
+              setZoomed((z) => !z);
+            }}
+            aria-label={zoomed ? 'Verkleinern' : 'Vergrössern'}
+          >
+            {zoomed ? <ZoomOut size={20} /> : <ZoomIn size={20} />}
+          </button>
+          <button
+            className="kh-lb-nav prev"
+            onClick={(e) => {
+              e.stopPropagation();
+              changeArtwork(-1);
+            }}
+            aria-label="Vorheriges Werk"
+          >
+            <ArrowLeft size={26} />
+          </button>
+          <button
+            className="kh-lb-nav next"
+            onClick={(e) => {
+              e.stopPropagation();
+              changeArtwork(1);
+            }}
+            aria-label="Nächstes Werk"
+          >
+            <ArrowRight size={26} />
+          </button>
+
+          <div
+            className={`kh-lb-stage${zoomed ? ' is-zoomed' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setZoomed((z) => !z);
             }}
           >
-            <button className="close-art" aria-label="Bild schliessen" onClick={() => {
-              inspectingRef.current = false;
-              flushSync(() => { setSelected(null); setNearby(null); });
-              if (!window.matchMedia('(pointer: coarse)').matches) engine.current?.walk();
-            }}>
-              &times;
-            </button>
-            <div className="art-stage">
-              <img
-                key={selected.id}
-                src={selected.src}
-                alt={selected.title}
-                loading="eager"
-                decoding="async"
-                fetchPriority="high"
-              />
-            </div>
-            <button
-              className="art-previous"
-              aria-label="Vorheriges Bild"
-              onClick={() => changeArtwork(-1)}
-            >
-              <ArrowLeft size={26} />
-            </button>
-            <button
-              className="art-next"
-              aria-label="Nächstes Bild"
-              onClick={() => changeArtwork(1)}
-            >
-              <ArrowRight size={26} />
-            </button>
-            <div className="art-caption" aria-live="polite">
-              <span>
-                {categoryNames[selected.category]} · Bild {selectedIndex + 1}{' '}
-                von {orderedArt.length}
-              </span>
-              <DialogTitle>{selected.title}</DialogTitle>
-              <DialogDescription>
-                {selected.description && <span className="art-description">{selected.description}<br/></span>}Sammlung{' '}
-                {selected.category < 10 ? 'Helvetia' : 'Oneiric'}, 2026
-              </DialogDescription>
-            </div>
-          </DialogContent>
-        )}
-      </Dialog>
+            <img src={assetUrl(selectedArt.src)} alt={selectedArt.title} />
+          </div>
+
+          <div className="kh-lb-caption" onClick={(e) => e.stopPropagation()}>
+            <span className="kh-lb-meta">
+              {selectedCat?.wing === 'oneiric' ? 'Sammlung Oneiric' : 'Sammlung Helvetia'} · {selectedCat?.name} · Werk{' '}
+              {selectedIdx + 1} / {orderedArt.length}
+            </span>
+            <h2>{selectedArt.title}</h2>
+            {selectedCat && <p>{selectedCat.description}</p>}
+          </div>
+        </div>
+      )}
     </main>
   );
 }
