@@ -157,7 +157,7 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
         float causticA = pow(clamp(1.0 - abs(c1 - c2) * 3.2, 0.0, 1.0), 5.0) * (uCaustic * 0.55);
         float c3 = wFbm(vWorldPos.xz * 2.15 + vec2(uTime * 0.09, uTime * 0.14) + n.zx * 0.8);
         float causticB = pow(clamp(1.0 - abs(c2 - c3) * 3.6, 0.0, 1.0), 6.0) * (uCaustic * 0.28);
-        float caustic = clamp(causticA + causticB, 0.0, 0.65);
+        float caustic = clamp(causticA + causticB, 0.0, 0.65) * mix(1.0, 0.62, fresnel);
 
         vec3 baseWater = mix(uDeepColor, uShallowColor, clamp((1.0 - fresnel) * 0.65, 0.0, 1.0));
         baseWater += mix(vec3(0.55, 0.84, 0.96), vec3(0.96, 0.88, 0.72), 0.35) * caustic;

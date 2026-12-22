@@ -137,18 +137,26 @@ function makeFriezeTexture(text: string): THREE.CanvasTexture {
   c.width = 1536;
   c.height = 192;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#d7ccba';
+  // Warm veined Jura-limestone plaque backing harmonizing with travertine entablature (zero sterile white!)
+  ctx.fillStyle = '#cfc3ad';
   ctx.fillRect(0, 0, c.width, c.height);
-  for (let k = 0; k < 220; k++) {
-    ctx.fillStyle = k % 2 === 0 ? 'rgba(92,78,58,0.06)' : 'rgba(255,248,236,0.08)';
-    ctx.fillRect((k * 131) % 1536, (k * 47) % 192, 48 + (k % 72), 3 + (k % 5));
+  for (let k = 0; k < 340; k++) {
+    const shade = k % 3;
+    ctx.fillStyle = shade === 0 ? 'rgba(92,76,54,0.08)' : shade === 1 ? 'rgba(156,140,116,0.09)' : 'rgba(246,238,220,0.09)';
+    ctx.fillRect((k * 131) % 1536, (k * 47) % 192, 48 + (k % 96), 3 + (k % 6));
   }
-  ctx.fillStyle = 'rgba(20,16,12,0.28)';
+  ctx.strokeStyle = 'rgba(72,58,42,0.26)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(10, 10, c.width - 20, c.height - 20);
+  ctx.strokeStyle = 'rgba(248,240,224,0.28)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(15, 15, c.width - 30, c.height - 30);
+  ctx.fillStyle = 'rgba(20,16,12,0.34)';
   ctx.font = '600 68px "Cormorant Garamond", Georgia, serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, c.width / 2 + 2, c.height / 2 + 7);
-  ctx.fillStyle = '#2d251b';
+  ctx.fillStyle = '#282017';
   ctx.fillText(text, c.width / 2, c.height / 2 + 4);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -337,8 +345,16 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   for (const sx of [-3.34, 3.34]) {
     addBox(0.08, 0.018, 8.8, sx, 0.006, 20.85, mats.brass, false, true);
   }
-  // Portico ceiling with warm Swiss plaster & 4 recessed architectural downlights
-  addBox(17.8, 0.4, 10.0, 0, DIMENSIONS.ENTRY_HEIGHT + 0.2, 20.6, mats.plasterWarm, true, true);
+  // Crisp brushed-brass floor threshold transition strips framing portico dark side wing inlays
+  for (const sx of [-4.72, 4.72]) {
+    addBox(0.08, 0.012, 9.0, sx, 0.008, 20.6, mats.brass, false, true);
+  }
+  // Portico ceiling with smooth warm honed limestone soffit (zero coarse stipple!)
+  const porticoCeilMat = trackMat(mats.travertineSmooth.clone());
+  porticoCeilMat.color.set('#e5ddd0');
+  porticoCeilMat.normalScale.set(0.08, 0.08);
+  porticoCeilMat.roughness = 0.88;
+  addBox(17.8, 0.4, 10.0, 0, DIMENSIONS.ENTRY_HEIGHT + 0.2, 20.6, porticoCeilMat, true, true);
   for (const cz of [18.5, 21.8]) {
     addBox(11.0, 0.05, 0.18, 0, DIMENSIONS.ENTRY_HEIGHT - 0.02, cz, warmCoveMat);
     for (const dx of [-4.2, 4.2]) {
@@ -437,7 +453,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   porticoSoffitMat.color.set('#e5ddd0');
   porticoSoffitMat.normalScale.set(0.06, 0.06);
   porticoSoffitMat.roughness = 0.86;
-  addBox(17.8, 1.25, 1.10, 0, 5.05, 16.52, porticoSoffitMat, true, true);
+  addBox(17.8, 1.25, 1.10, 0, 5.05, 16.52, porticoSoffitMat, false, true);
   // Portico baseboards
   for (const sx of [-8.3, 8.3]) addBox(0.06, 0.16, 9.2, sx, 0.08, 20.6, mats.bronzeDark);
 
@@ -630,24 +646,25 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     group.add(new THREE.Mesh(mergedRibs, mats.travertineDark));
   }
 
-  // Deep Recessed Classical Pantheon Dome Coffers (hollow 4-bar stepped frames + dark recessed shadow backing + gilded rosettes!)
-  const makeHollowCofferGeo = () => {
+  // Full-Bay 2-Stepped Classical Pantheon Dome Coffers (~80% bay coverage + dark recessed wells + gilded brass rosettes!)
+  const makeSteppedCofferGeo = () => {
     const parts: THREE.BufferGeometry[] = [];
-    const barT = 0.16;
-    const barD = 0.24;
-    const span = 1.62;
-    const topBar = new THREE.BoxGeometry(span, barT, barD); topBar.translate(0, span * 0.5 - barT * 0.5, 0); parts.push(topBar);
-    const botBar = new THREE.BoxGeometry(span, barT, barD); botBar.translate(0, -span * 0.5 + barT * 0.5, 0); parts.push(botBar);
-    const leftBar = new THREE.BoxGeometry(barT, span - barT * 2, barD); leftBar.translate(-span * 0.5 + barT * 0.5, 0, 0); parts.push(leftBar);
-    const rightBar = new THREE.BoxGeometry(barT, span - barT * 2, barD); rightBar.translate(span * 0.5 - barT * 0.5, 0, 0); parts.push(rightBar);
+    const addRing = (span: number, barT: number, barD: number, zOff: number) => {
+      const topBar = new THREE.BoxGeometry(span, barT, barD); topBar.translate(0, span * 0.5 - barT * 0.5, zOff); parts.push(topBar);
+      const botBar = new THREE.BoxGeometry(span, barT, barD); botBar.translate(0, -span * 0.5 + barT * 0.5, zOff); parts.push(botBar);
+      const leftBar = new THREE.BoxGeometry(barT, span - barT * 2, barD); leftBar.translate(-span * 0.5 + barT * 0.5, 0, zOff); parts.push(leftBar);
+      const rightBar = new THREE.BoxGeometry(barT, span - barT * 2, barD); rightBar.translate(span * 0.5 - barT * 0.5, 0, zOff); parts.push(rightBar);
+    };
+    addRing(2.15, 0.16, 0.26, 0.0);
+    addRing(1.65, 0.14, 0.18, 0.05);
     const merged = mergeGeometries(parts, false)!;
     parts.forEach((p) => p.dispose());
     return merged;
   };
-  const cofferFrameGeo = trackGeo(makeHollowCofferGeo());
-  const cofferBackGeo = trackGeo(new THREE.PlaneGeometry(1.30, 1.30));
+  const cofferFrameGeo = trackGeo(makeSteppedCofferGeo());
+  const cofferBackGeo = trackGeo(new THREE.PlaneGeometry(1.56, 1.56));
   const cofferBackMat = trackMat(new THREE.MeshStandardMaterial({ color: '#473f33', roughness: 0.94, metalness: 0.0, envMapIntensity: 0.12 }));
-  const cofferRosGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.17, 0.09, 12));
+  const cofferRosGeo = trackGeo(new THREE.CylinderGeometry(0.15, 0.18, 0.10, 12));
   cofferRosGeo.rotateX(Math.PI / 2);
   const cofferCount = domeRings * domeMeridians;
   const cofferFrameInst = new THREE.InstancedMesh(cofferFrameGeo, mats.travertineDark, cofferCount);
@@ -658,23 +675,32 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   const cCenter = new THREE.Vector3(0, DIMENSIONS.ROTUNDA_SPRING_Y * 0.6, 0);
   let cIdx = 0;
   for (let r = 0; r < domeRings; r++) {
-    const tMid = (r + 0.5) / domeRings;
+    const t0 = r / domeRings;
+    const t1 = (r + 1) / domeRings;
+    const tMid = r === 0 ? (r + 0.56) / domeRings : (r + 0.5) / domeRings;
+    const rad0 = THREE.MathUtils.lerp(DIMENSIONS.ROTUNDA_OUTER_R - 0.08, DIMENSIONS.ROTUNDA_OCULUS_R + 0.08, t0 * 0.9 + t0 * t0 * 0.1);
+    const rad1 = THREE.MathUtils.lerp(DIMENSIONS.ROTUNDA_OUTER_R - 0.08, DIMENSIONS.ROTUNDA_OCULUS_R + 0.08, t1 * 0.9 + t1 * t1 * 0.1);
+    const y0 = DIMENSIONS.ROTUNDA_SPRING_Y + Math.sin(t0 * Math.PI * 0.5) * DIMENSIONS.ROTUNDA_DOME_HEIGHT;
+    const y1 = DIMENSIONS.ROTUNDA_SPRING_Y + Math.sin(t1 * Math.PI * 0.5) * DIMENSIONS.ROTUNDA_DOME_HEIGHT;
     const radMid = THREE.MathUtils.lerp(DIMENSIONS.ROTUNDA_OUTER_R - 0.08, DIMENSIONS.ROTUNDA_OCULUS_R + 0.08, tMid * 0.9 + tMid * tMid * 0.1);
     const yMid = DIMENSIONS.ROTUNDA_SPRING_Y + Math.sin(tMid * Math.PI * 0.5) * DIMENSIONS.ROTUNDA_DOME_HEIGHT;
-    const bayScale = THREE.MathUtils.lerp(1.42, 0.62, tMid);
+    const ringArcLen = Math.hypot(rad1 - rad0, y1 - y0);
+    const bayScaleW = ((2 * Math.PI * radMid) / domeMeridians) * 0.80 / 2.15;
+    const bayScaleH = (ringArcLen * 0.76) / 2.15;
     for (let m = 0; m < domeMeridians; m++) {
       const a = ((m + 0.5) / domeMeridians) * Math.PI * 2;
       cPos.set(Math.cos(a) * radMid, yMid, Math.sin(a) * radMid);
       cDummy.position.copy(cPos);
       cDummy.lookAt(cCenter);
-      cDummy.scale.set(bayScale, bayScale * 0.92, 1.0);
+      cDummy.translateZ(-0.025);
+      cDummy.scale.set(bayScaleW, bayScaleH, 1.0);
       cDummy.updateMatrix();
       cofferFrameInst.setMatrixAt(cIdx, cDummy.matrix);
       cDummy.translateZ(0.02);
       cDummy.updateMatrix();
       cofferBackInst.setMatrixAt(cIdx, cDummy.matrix);
-      cDummy.scale.set(bayScale * 0.72, bayScale * 0.72, 1.0);
-      cDummy.translateZ(0.08);
+      cDummy.scale.set(Math.min(bayScaleW, bayScaleH) * 0.85, Math.min(bayScaleW, bayScaleH) * 0.85, 1.0);
+      cDummy.translateZ(0.09);
       cDummy.updateMatrix();
       cofferRosInst.setMatrixAt(cIdx, cDummy.matrix);
       cIdx++;
@@ -744,21 +770,29 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   }
   const sconceBracketInst = new THREE.InstancedMesh(sconceBracketGeo, mats.brass, sconcePositions.length);
   const sconceDiffInst = new THREE.InstancedMesh(sconceDiffGeo, sconceDiffMat, sconcePositions.length);
+  const sconceWashGeo = trackGeo(new THREE.PlaneGeometry(1.15, 2.35));
+  const sconceWashMat = trackMat(new THREE.MeshBasicMaterial({ map: mats.iesLightWashTex, color: '#ffd494', transparent: true, opacity: 0.44, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+  const sconceWashInst = new THREE.InstancedMesh(sconceWashGeo, sconceWashMat, sconcePositions.length);
+  sconceWashInst.userData.skipGTAO = true;
   sconcePositions.forEach((sp, i) => {
     cDummy.position.set(sp.x, sp.y, sp.z);
     cDummy.rotation.set(0, sp.rotY, 0);
     cDummy.scale.setScalar(1.0);
     cDummy.updateMatrix();
     sconceBracketInst.setMatrixAt(i, cDummy.matrix);
-    cDummy.translateZ(0.085);
+    cDummy.translateZ(0.022);
+    cDummy.updateMatrix();
+    sconceWashInst.setMatrixAt(i, cDummy.matrix);
+    cDummy.translateZ(0.063);
     cDummy.updateMatrix();
     sconceDiffInst.setMatrixAt(i, cDummy.matrix);
   });
   sconceBracketInst.instanceMatrix.needsUpdate = true;
   sconceDiffInst.instanceMatrix.needsUpdate = true;
-  group.add(sconceBracketInst, sconceDiffInst);
+  sconceWashInst.instanceMatrix.needsUpdate = true;
+  group.add(sconceBracketInst, sconceDiffInst, sconceWashInst);
 
-  // Volumetric God-Ray Shaft descending from the Oculus onto the Reflecting Pool (with streaky beam modulation!)
+  // Sculptural Volumetric God-Ray Shaft descending from the Oculus onto the Reflecting Pool (airy, zero milky haze!)
   const godRayGeo = trackGeo(new THREE.CylinderGeometry(DIMENSIONS.ROTUNDA_OCULUS_R - 0.35, 6.4, oculusY + 1.0, 48, 1, true));
   const godRayMat = trackMat(
     new THREE.ShaderMaterial({
@@ -768,7 +802,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       side: THREE.DoubleSide,
       uniforms: {
         uColor: { value: new THREE.Color('#fff1d4') },
-        uOpacity: { value: 0.13 },
+        uOpacity: { value: 0.095 },
         uTime: { value: 0 },
       },
       vertexShader: /* glsl */ `
@@ -791,9 +825,9 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         varying vec3 vNormalV;
         varying vec3 vViewDir;
         void main() {
-          float edgeFade = pow(abs(dot(vNormalV, vViewDir)), 1.9);
-          float vertFade = smoothstep(0.0, 0.32, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
-          float streak = 0.70 + 0.30 * sin(vUv.x * 25.1327 + uTime * 0.14) * sin(vUv.x * 12.566 - uTime * 0.09 + 1.4);
+          float edgeFade = pow(abs(dot(vNormalV, vViewDir)), 1.85);
+          float vertFade = smoothstep(0.0, 0.28, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
+          float streak = 0.45 + 0.55 * smoothstep(0.25, 0.90, 0.5 + 0.5 * sin(vUv.x * 31.4159 + uTime * 0.14) * sin(vUv.x * 18.849 - uTime * 0.09 + 1.2));
           float alpha = edgeFade * vertFade * streak * uOpacity;
           gl_FragColor = vec4(uColor, alpha);
         }
@@ -816,15 +850,16 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   ctShaft.userData.skipGTAO = true;
   group.add(ctShaft);
 
-  // Subtle North Alpine Belvedere window sunbeam shaft angled softly through mullions
-  const winShaftGeo = trackGeo(new THREE.CylinderGeometry(4.2, 6.4, 13.5, 24, 1, true));
-  const winShaft = new THREE.Mesh(winShaftGeo, godRayMat);
-  winShaft.position.set(-2.4, 8.2, -31.8);
-  winShaft.rotation.x = 0.72;
-  winShaft.rotation.z = -0.22;
-  winShaft.userData.skipGTAO = true;
-  winShaft.visible = true;
-  group.add(winShaft);
+  // Twin slender slanted North Panorama mullion sunbeam shafts cutting across the Rotunda & staircase
+  const winShaftGeo = trackGeo(new THREE.CylinderGeometry(2.4, 3.8, 15.5, 24, 1, true));
+  for (const wx of [-3.8, 3.8]) {
+    const winShaft = new THREE.Mesh(winShaftGeo, godRayMat);
+    winShaft.position.set(wx, 6.8, -29.5);
+    winShaft.rotation.x = 0.72;
+    winShaft.rotation.z = -0.22;
+    winShaft.userData.skipGTAO = true;
+    group.add(winShaft);
+  }
 
   // Sunlit drifting dust motes across Rotunda Oculus & Helvetia Courtyard (160 delicate feathered sprites!)
   const dustTex = makeSoftDotTexture();
@@ -907,9 +942,13 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   for (let gx = 0; gx < 256; gx += 16) {
     dCtx.fillRect(gx, 7, 7, 50);
   }
+  dCtx.fillStyle = 'rgba(182,172,156,0.45)';
+  dCtx.fillRect(0, 0, 256, 2);
+  dCtx.fillRect(0, 62, 256, 2);
   const drainTex = new THREE.CanvasTexture(drainCan);
   drainTex.wrapS = drainTex.wrapT = THREE.RepeatWrapping;
   drainTex.repeat.set(36, 1);
+  drainTex.anisotropy = 8;
   drainTex.colorSpace = THREE.SRGBColorSpace;
   disposables.push(drainTex);
   const drainRingGeo = trackGeo(new THREE.RingGeometry(DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.14, DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.38, 96));
@@ -919,6 +958,148 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   drainRing.position.y = 0.008;
   drainRing.receiveShadow = true;
   group.add(drainRing);
+  // Rotunda Palladian Stone & Brass Floor Inlays (16 warm honed-stone keystones linked by a delicate brass ring + 16 brass compass diamonds!)
+  const inlayStoneMat = trackMat(new THREE.MeshStandardMaterial({ color: '#8f8577', roughness: 0.78, metalness: 0.02, envMapIntensity: 0.25 }));
+  const inlayKeyRingGeo = trackGeo(new THREE.RingGeometry(6.775, 6.825, 96));
+  inlayKeyRingGeo.rotateX(-Math.PI / 2);
+  const inlayKeyRing = new THREE.Mesh(inlayKeyRingGeo, mats.brass);
+  inlayKeyRing.position.y = 0.0075;
+  inlayKeyRing.receiveShadow = true;
+  group.add(inlayKeyRing);
+  const inlayValserGeo = trackGeo(new THREE.BoxGeometry(0.42, 0.010, 0.22));
+  const inlayBrassGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.011, 0.24));
+  const inlayDiamondGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.008, 0.24));
+  const inlayValserInst = new THREE.InstancedMesh(inlayValserGeo, inlayStoneMat, 16);
+  const inlayBrassInst = new THREE.InstancedMesh(inlayBrassGeo, mats.brass, 16);
+  inlayValserInst.receiveShadow = true;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    cDummy.position.set(Math.cos(a) * 6.8, 0.007, Math.sin(a) * 6.8);
+    cDummy.rotation.set(0, -a, 0);
+    cDummy.scale.setScalar(1.0);
+    cDummy.updateMatrix();
+    inlayValserInst.setMatrixAt(i, cDummy.matrix);
+    cDummy.position.set(Math.cos(a) * 11.8, 0.007, Math.sin(a) * 11.8);
+    cDummy.rotation.set(0, -a + Math.PI * 0.25, 0);
+    cDummy.updateMatrix();
+    inlayBrassInst.setMatrixAt(i, cDummy.matrix);
+  }
+  inlayValserInst.instanceMatrix.needsUpdate = true;
+  inlayBrassInst.instanceMatrix.needsUpdate = true;
+  group.add(inlayValserInst, inlayBrassInst);
+
+  // Flush Recessed Brass Floor Uplight Wells at the base of the 8 fluted Rotunda columns & both staircase feet!
+  const wellCollarGeo = trackGeo(new THREE.RingGeometry(0.09, 0.145, 24).rotateX(-Math.PI / 2));
+  const wellLensGeo = trackGeo(new THREE.CircleGeometry(0.092, 20).rotateX(-Math.PI / 2));
+  const wellLensMat = trackMat(new THREE.MeshBasicMaterial({ color: '#ffe5b4', transparent: true, opacity: 0.85 }));
+  const wellPts: Array<[number, number]> = [
+    [-9.2, 6.2], [9.2, 6.2], [-9.2, -6.2], [9.2, -6.2],
+    [-11.8, 10.6], [11.8, 10.6], [-11.8, -10.6], [11.8, -10.6],
+    [-12.2, DIMENSIONS.STAIR_Z_START + 0.5], [12.2, DIMENSIONS.STAIR_Z_START + 0.5],
+  ];
+  const wellCollarInst = new THREE.InstancedMesh(wellCollarGeo, mats.bronzeDark, wellPts.length);
+  const wellLensInst = new THREE.InstancedMesh(wellLensGeo, wellLensMat, wellPts.length);
+  wellLensInst.userData.skipGTAO = true;
+  wellPts.forEach(([wx, wz], i) => {
+    cDummy.position.set(wx, 0.008, wz);
+    cDummy.rotation.set(0, 0, 0);
+    cDummy.scale.setScalar(1.0);
+    cDummy.updateMatrix();
+    wellCollarInst.setMatrixAt(i, cDummy.matrix);
+    wellLensInst.setMatrixAt(i, cDummy.matrix);
+  });
+  wellCollarInst.instanceMatrix.needsUpdate = true;
+  wellLensInst.instanceMatrix.needsUpdate = true;
+  group.add(wellCollarInst, wellLensInst);
+
+  // Recessed Linear Bronze Perimeter Floor Climate Grilles (4 North window sill + 8 outer gallery walls!)
+  const grilleGeo = trackGeo(new THREE.BoxGeometry(1.8, 0.012, 0.28));
+  const grilleMat = trackMat(new THREE.MeshStandardMaterial({ map: drainTex, metalness: 0.65, roughness: 0.48, envMapIntensity: 0.32 }));
+  const grilleSpecs: Array<[number, number, number]> = [
+    [-8.0, -35.6, 0], [-4.8, -35.6, 0], [4.8, -35.6, 0], [8.0, -35.6, 0],
+    [-46.0, -27.0, 0], [-36.0, -27.0, 0], [-26.0, -27.0, 0], [-36.0, 13.0, 0],
+    [26.0, -27.0, 0], [36.0, -27.0, 0], [46.0, -27.0, 0], [36.0, 13.0, 0],
+  ];
+  const grilleInst = new THREE.InstancedMesh(grilleGeo, grilleMat, grilleSpecs.length);
+  grilleSpecs.forEach(([gx, gz, gr], i) => {
+    cDummy.position.set(gx, 0.007, gz);
+    cDummy.rotation.set(0, gr, 0);
+    cDummy.scale.setScalar(1.0);
+    cDummy.updateMatrix();
+    grilleInst.setMatrixAt(i, cDummy.matrix);
+  });
+  grilleInst.instanceMatrix.needsUpdate = true;
+  group.add(grilleInst);
+
+  // Helvetia Courtyard glass box charcoal-stone & brass inlaid floor border curb (clean butt-jointed corners, zero overshoot!)
+  const curbStoneMat = trackMat(new THREE.MeshStandardMaterial({ color: '#3b3934', roughness: 0.76, metalness: 0.04, envMapIntensity: 0.22 }));
+  for (const [bx, bz, bw, bd] of [[-36.0, -13.2, 12.58, 0.18], [-36.0, 1.2, 12.58, 0.18], [-42.2, -6.0, 0.18, 14.22], [-29.8, -6.0, 0.18, 14.22]]) {
+    addBox(bw, 0.012, bd, bx, 0.007, bz, curbStoneMat);
+  }
+  for (const [bx, bz, bw, bd] of [[-36.0, -13.2, 12.44, 0.04], [-36.0, 1.2, 12.44, 0.04], [-42.2, -6.0, 0.04, 14.36], [-29.8, -6.0, 0.04, 14.36]]) {
+    addBox(bw, 0.014, bd, bx, 0.008, bz, mats.brass);
+  }
+  for (const off of [0.85, 1.32]) {
+    const ox = 36.0;
+    const oz = -6.0;
+    const hw = 6.0 + off;
+    const hd = 7.0 + off;
+    addBox(hw * 2, 0.008, 0.045, ox, 0.013, oz - hd, mats.brass);
+    addBox(hw * 2, 0.008, 0.045, ox, 0.013, oz + hd, mats.brass);
+    addBox(0.045, 0.008, hd * 2, ox - hw, 0.013, oz, mats.brass);
+    addBox(0.045, 0.008, hd * 2, ox + hw, 0.013, oz, mats.brass);
+  }
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const dm = new THREE.Mesh(inlayDiamondGeo, mats.brass);
+    dm.position.set(36.0 + sx * 7.08, 0.013, -6.0 + sz * 8.08);
+    dm.rotation.y = Math.PI * 0.25;
+    group.add(dm);
+  }
+
+  // 3D Stepped Dark-Valser Baseboards & Brushed-Brass Dado Chair-Rail Moldings along Apse side walls
+  for (const sx of [-14.2, 14.2]) {
+    const sideIn = sx < 0 ? 0.06 : -0.06;
+    addBox(0.09, 0.24, 21.0, sx + sideIn, 0.12, -25.5, mats.valserMonolith);
+    addBox(0.10, 0.025, 21.0, sx + sideIn, 0.255, -25.5, mats.brass);
+    addBox(0.08, 0.075, 21.0, sx + sideIn, 1.28, -25.5, mats.travertineDark);
+    addBox(0.09, 0.022, 21.0, sx + sideIn, 1.23, -25.5, mats.brass);
+  }
+
+  // Engraved Architectural Bronze Room Wayfinding Plates with 4 tiny corner brass standoff bolts!
+  const makeWayfindingPlaque = (code: string, label: string, x: number, y: number, z: number, rotY: number) => {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 160;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#1b1916'; ctx.fillRect(0, 0, 512, 160);
+    ctx.strokeStyle = '#c4a46a'; ctx.lineWidth = 4; ctx.strokeRect(8, 8, 496, 144);
+    ctx.fillStyle = '#c4a46a'; ctx.font = '600 22px Inter, Arial, sans-serif';
+    ctx.fillText(code.toUpperCase(), 32, 58);
+    ctx.fillStyle = '#f4eee2'; ctx.font = '500 50px "Cormorant Garamond", Georgia, serif';
+    ctx.fillText(label, 32, 118);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    disposables.push(tex);
+    const pg = new THREE.Group();
+    pg.position.set(x, y, z);
+    pg.rotation.y = rotY;
+    const plate = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.92, 0.29)), trackMat(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.44, metalness: 0.35 })));
+    pg.add(plate);
+    const boltGeo = trackGeo(new THREE.CylinderGeometry(0.011, 0.011, 0.02, 8).rotateX(Math.PI / 2));
+    for (const [bx, by] of [[-0.42, 0.11], [0.42, 0.11], [-0.42, -0.11], [0.42, -0.11]]) {
+      const bolt = new THREE.Mesh(boltGeo, mats.brass);
+      bolt.position.set(bx, by, 0.006);
+      pg.add(bolt);
+    }
+    pg.userData.skipGTAO = true;
+    group.add(pg);
+  };
+  makeWayfindingPlaque('WESTFLÜGEL · EG', 'HELVETIA', -15.42, 1.85, 5.18, Math.PI / 2);
+  makeWayfindingPlaque('OSTFLÜGEL · EG', 'ONEIRIC', 15.42, 1.85, 5.18, -Math.PI / 2);
+  makeWayfindingPlaque('EMPORE · +5.6 M', 'GALERIE OG', -14.12, 1.85, DIMENSIONS.STAIR_Z_START + 0.15, Math.PI / 2);
+  makeWayfindingPlaque('EMPORE · +5.6 M', 'GALERIE OG', 14.12, 1.85, DIMENSIONS.STAIR_Z_START + 0.15, -Math.PI / 2);
+  makeWayfindingPlaque('NORDTERRASSE', 'ALPENSEE', -10.8, 1.85, DIMENSIONS.APSE_Z_MIN + 0.64, 0);
+
   addContactShadow(0, 0, 0, DIMENSIONS.ROTUNDA_POOL_CURB_R * 2.25, DIMENSIONS.ROTUNDA_POOL_CURB_R * 2.25);
 
   // Subtle wet dark-stone inner waterline ring hiding basin wall seam
@@ -1097,12 +1278,14 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   for (const sx of [-11.8, 11.8]) {
     addBox(4.8, DIMENSIONS.APSE_HEIGHT, 1.2, sx, DIMENSIONS.APSE_HEIGHT / 2, DIMENSIONS.APSE_Z_MIN, mats.travertineDark, true, true);
   }
+  // Dedicated deep anodized charcoal-black frame material for crisp North window & courtyard mullions (zero washout!)
+  const anodizedFrameMat = trackMat(new THREE.MeshStandardMaterial({ color: '#181a1e', metalness: 0.52, roughness: 0.46, envMapIntensity: 0.30 }));
   // Vertical mullions (depth 0.26) & Horizontal transoms (depth 0.21 -> ZERO intersection Z-fighting!)
   for (const mx of [-9.6, -6.4, -3.2, 3.2, 6.4, 9.6]) {
-    addBox(0.14, 13.2, 0.26, mx, 6.6, DIMENSIONS.APSE_Z_MIN, mats.bronzeDark, true, false);
+    addBox(0.14, 13.2, 0.26, mx, 6.6, DIMENSIONS.APSE_Z_MIN, anodizedFrameMat, true, false);
   }
   for (const my of [4.4, 8.8, 13.1]) {
-    addBox(20.4, 0.16, 0.21, 0, my, DIMENSIONS.APSE_Z_MIN, mats.bronzeDark, true, false);
+    addBox(20.4, 0.16, 0.21, 0, my, DIMENSIONS.APSE_Z_MIN, anodizedFrameMat, true, false);
   }
 
   // Twin Monumental Straight-Run Stone Staircases built as SINGLE clean extruded stepped profiles (56 -> 2 draw calls, ZERO Z-fighting!)
@@ -1160,6 +1343,12 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       const sy = (i + 1) * dy;
       const sz = DIMENSIONS.STAIR_Z_START - (i + 0.5) * dz;
       addBox(stairW - 0.12, 0.026, 0.068, cx, sy + 0.013, sz + dz * 0.41, stairNosingMat);
+      // Recessed bronze & warm-LED step-riser wall light every 3rd step along outer cheek wall!
+      if (i % 3 === 1) {
+        const lx = s * (DIMENSIONS.STAIR_X_OUTER + 0.16);
+        addBox(0.032, 0.075, 0.18, lx, sy + 0.24, sz, mats.bronzeDark);
+        addBox(0.036, 0.038, 0.13, lx, sy + 0.24, sz, warmCoveMat);
+      }
     }
 
     // Inner glass & blackened-bronze balustrade anchored flush to stair treads with slim stanchions
@@ -1293,11 +1482,15 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     addBox(3.2, 0.3, 9.8, s * 17.0, -0.158, 0, isDark ? mats.basaltFloor : mats.travertineFloor, false, true);
     addBox(3.2, 0.4, 9.8, s * 17.0, DIMENSIONS.MEZZ_Y - 0.208, 0, isDark ? mats.basaltFloor : mats.travertineFloor, false, true);
 
-    // Crisp recessed baseboards (shadow gap + brass line) around outer walls on both floors
+    // Crisp recessed baseboards (shadow gap + brass line) + continuous brushed-bronze picture-hanging rails (Galerieschiene)!
     for (const yB of [0, DIMENSIONS.MEZZ_Y]) {
       addBox(35.8, 0.14, 0.06, cx, yB + 0.07, DIMENSIONS.WING_Z_MIN + 0.26, trimMat);
       addBox(35.8, 0.14, 0.06, cx, yB + 0.07, DIMENSIONS.WING_Z_MAX - 0.26, trimMat);
       addBox(0.06, 0.14, 41.8, s * (DIMENSIONS.WING_X_OUTER - 0.26), yB + 0.07, -7.0, trimMat);
+      const yRail = yB + 4.65;
+      addBox(35.8, 0.042, 0.038, cx, yRail, DIMENSIONS.WING_Z_MIN + 0.26, mats.bronze);
+      addBox(35.8, 0.042, 0.038, cx, yRail, DIMENSIONS.WING_Z_MAX - 0.26, mats.bronze);
+      addBox(0.038, 0.042, 41.8, s * (DIMENSIONS.WING_X_OUTER - 0.26), yRail, -7.0, mats.bronze);
     }
 
     // Perimeter Ceiling Cove Light Strips (Oneiric recessed behind slim bronze baffle lip to kill razor wall glare!)
@@ -1427,21 +1620,23 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         } else {
           addBox(gs.w, H - 0.4, gs.d, gs.x, (H - 0.4) / 2, gs.z, mats.glassLowIron, false, false);
         }
-        // Horizontal transoms (thickness 0.14) vs Vertical mullions (thickness 0.18 -> ZERO intersection Z-fighting!)
+        // Horizontal transoms (thickness 0.14) vs Vertical mullions (thickness 0.18 -> ZERO intersection Z-fighting!) + corner spider clips
         for (const ty of [0.08, 3.6, 5.44, 8.8, H - 0.14]) {
           if (gs.skipDoor && ty === 0.08) continue;
           const th = ty === 5.44 ? 0.34 : 0.14;
-          if (gs.w > gs.d) addBox(gs.w, th, 0.14, gs.x, ty, gs.z, mats.bronzeDark, true, true);
-          else addBox(0.14, th, gs.d, gs.x, ty, gs.z, mats.bronzeDark, true, true);
+          if (gs.w > gs.d) addBox(gs.w, th, 0.14, gs.x, ty, gs.z, anodizedFrameMat, true, true);
+          else addBox(0.14, th, gs.d, gs.x, ty, gs.z, anodizedFrameMat, true, true);
         }
         if (gs.w > gs.d) {
           for (let mx = aX0; mx <= aX1 + 0.05; mx += 3.0) {
             if (gs.skipDoor && Math.abs(mx + 36.0) < 0.5) continue;
-            addBox(0.11, H, 0.18, mx, H / 2, gs.z, mats.bronzeDark, true, false);
+            addBox(0.11, H, 0.18, mx, H / 2, gs.z, anodizedFrameMat, true, false);
+            for (const ty of [3.6, 5.44, 8.8]) addBox(0.16, 0.16, 0.21, mx, ty, gs.z, mats.brass);
           }
         } else {
           for (let mz = aZ0; mz <= aZ1 + 0.05; mz += 3.5) {
-            addBox(0.18, H, 0.11, gs.x, H / 2, mz, mats.bronzeDark, true, false);
+            addBox(0.18, H, 0.11, gs.x, H / 2, mz, anodizedFrameMat, true, false);
+            for (const ty of [3.6, 5.44, 8.8]) addBox(0.21, 0.16, 0.16, gs.x, ty, mz, mats.brass);
           }
         }
       }
@@ -1588,29 +1783,50 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   buildWing('helvetia');
   buildWing('oneiric');
 
-  // Sculptural freestanding gallery partition walls + shadow gaps
+  // Sculptural freestanding gallery partition walls + shadow gaps + vertical bronze corner edge-guards & brass crown caps!
   for (const pw of PARTITION_WALLS) {
     const isDark = pw.wing === 'oneiric';
     const mat = isDark ? mats.plasterDark : mats.plasterWarm;
     addBox(pw.w, pw.height, pw.d, pw.x, pw.yBase + pw.height / 2, pw.z, mat, true, true);
     // Crisp recessed base plinth
     addBox(pw.w - 0.04, 0.12, pw.d - 0.04, pw.x, pw.yBase + 0.06, pw.z, mats.bronzeDark);
+    // Top slim brushed-brass crown reveal cap
+    addBox(pw.w + 0.03, 0.035, pw.d + 0.03, pw.x, pw.yBase + pw.height + 0.015, pw.z, mats.brass);
+    // 4 vertical bronze corner edge-guard strips
+    for (const ex of [-1, 1]) {
+      for (const ez of [-1, 1]) {
+        addBox(0.04, pw.height, 0.04, pw.x + ex * (pw.w / 2 - 0.01), pw.yBase + pw.height / 2, pw.z + ez * (pw.d / 2 - 0.01), mats.bronzeDark);
+      }
+    }
     addContactShadow(pw.x, pw.yBase, pw.z, pw.w + 1.3, pw.d + 1.3);
   }
 
-  // Architectural Museum Benches with soft contact shadows
+  // Architectural Museum Benches (multi-slat smoked-oak & dark-bronze with backrest on South Forecourt Plaza!)
   for (const b of BENCHES) {
-    const topMat = b.style === 'oak' ? mats.oakBench : b.style === 'basalt' ? mats.basaltWall : mats.travertineDark;
-    addBox(b.w, 0.14, b.d, b.x, b.y + 0.46, b.z, topMat, true, true);
-    const legOffset = (b.w > b.d ? b.w : b.d) * 0.34;
-    if (b.w > b.d) {
-      addBox(0.11, 0.40, b.d * 0.78, b.x - legOffset, b.y + 0.2, b.z, mats.bronzeDark, true, true);
-      addBox(0.11, 0.40, b.d * 0.78, b.x + legOffset, b.y + 0.2, b.z, mats.bronzeDark, true, true);
+    if (b.z > 30) {
+      // Multi-slat smoked-oak outdoor architectural bench with chamfered legs & backrest rail
+      for (let sl = -1; sl <= 1; sl++) {
+        addBox(b.w, 0.075, 0.22, b.x, b.y + 0.48, b.z + sl * 0.25, mats.oakBench, true, true);
+      }
+      addBox(b.w, 0.085, 0.09, b.x, b.y + 0.80, b.z + 0.34, mats.oakBench, true, true);
+      for (const lx of [-b.w * 0.34, b.w * 0.34]) {
+        addBox(0.11, 0.44, b.d * 0.88, b.x + lx, b.y + 0.22, b.z, mats.bronzeDark, true, true);
+        addBox(0.055, 0.36, 0.06, b.x + lx, b.y + 0.64, b.z + 0.34, mats.bronzeDark, true, true);
+      }
+      addContactShadow(b.x, b.y, b.z, b.w + 1.0, b.d + 1.0);
     } else {
-      addBox(b.w * 0.78, 0.40, 0.11, b.x, b.y + 0.2, b.z - legOffset, mats.bronzeDark, true, true);
-      addBox(b.w * 0.78, 0.40, 0.11, b.x, b.y + 0.2, b.z + legOffset, mats.bronzeDark, true, true);
+      const topMat = b.style === 'oak' ? mats.oakBench : b.style === 'basalt' ? mats.basaltWall : mats.travertineDark;
+      addBox(b.w, 0.14, b.d, b.x, b.y + 0.46, b.z, topMat, true, true);
+      const legOffset = (b.w > b.d ? b.w : b.d) * 0.34;
+      if (b.w > b.d) {
+        addBox(0.11, 0.40, b.d * 0.78, b.x - legOffset, b.y + 0.2, b.z, mats.bronzeDark, true, true);
+        addBox(0.11, 0.40, b.d * 0.78, b.x + legOffset, b.y + 0.2, b.z, mats.bronzeDark, true, true);
+      } else {
+        addBox(b.w * 0.78, 0.40, 0.11, b.x, b.y + 0.2, b.z - legOffset, mats.bronzeDark, true, true);
+        addBox(b.w * 0.78, 0.40, 0.11, b.x, b.y + 0.2, b.z + legOffset, mats.bronzeDark, true, true);
+      }
+      addContactShadow(b.x, b.y, b.z, b.w + 1.0, b.d + 1.0);
     }
-    addContactShadow(b.x, b.y, b.z, b.w + 1.0, b.d + 1.0);
   }
 
   // Engraved Typographic Salon Signage (transparent decal painted directly onto plaster cleanly above frames!)

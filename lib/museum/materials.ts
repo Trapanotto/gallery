@@ -848,19 +848,46 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     return tex;
   })());
 
-  // Safe multi-scale micro-detail injector: ONLY modifies after #include <normal_fragment_maps> (never touches faceDirection!)
-  const attachMicroDetail = (mat: THREE.MeshStandardMaterial, scale = 14.0, strength = 0.24) => {
+  // Safe multi-scale micro-detail + macro-patina + optional wall-base contact darkening (never touches faceDirection!)
+  const attachMicroDetail = (mat: THREE.MeshStandardMaterial, scale = 14.0, strength = 0.24, wallBasePatina = false) => {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uMicroNorm = { value: microNormTex };
       shader.uniforms.uMicroScale = { value: scale };
       shader.uniforms.uMicroStrength = { value: strength };
+      shader.uniforms.uWallBase = { value: wallBasePatina ? 1.0 : 0.0 };
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           varying vec3 vMicroWPos;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           #ifdef USE_INSTANCING
+             vMicroWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+           #else
+             vMicroWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+           #endif`,
+        );
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
           `#include <common>
            uniform sampler2D uMicroNorm;
            uniform float uMicroScale;
-           uniform float uMicroStrength;`,
+           uniform float uMicroStrength;
+           uniform float uWallBase;
+           varying vec3 vMicroWPos;`,
+        )
+        .replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+           if (uWallBase > 0.5) {
+             float localH = vMicroWPos.y > 5.4 ? (vMicroWPos.y - 5.6) : vMicroWPos.y;
+             float baseAO = mix(0.84, 1.0, smoothstep(0.0, 0.48, max(0.0, localH)));
+             diffuseColor.rgb *= baseAO;
+           }`,
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -868,7 +895,8 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
            #ifdef USE_MAP
              vec3 microN = texture2D(uMicroNorm, vMapUv * uMicroScale).xyz * 2.0 - 1.0;
              normal = normalize(normal + vec3(microN.xy, 0.0) * uMicroStrength);
-             roughnessFactor = clamp(roughnessFactor + microN.x * 0.08, 0.15, 0.98);
+             float macroP = sin(vMicroWPos.x * 0.65 + vMicroWPos.z * 0.55) * cos(vMicroWPos.y * 0.85 - vMicroWPos.x * 0.35);
+             roughnessFactor = clamp(roughnessFactor + microN.x * 0.09 + macroP * 0.06, 0.15, 0.98);
            #endif`,
         );
     };
@@ -1061,18 +1089,18 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     if (m.roughnessMap) track(m.roughnessMap);
   });
 
-  // Attach crisp multi-scale mineral micro-detail to opaque architectural materials!
-  attachMicroDetail(travertine, 14.0, 0.24);
-  attachMicroDetail(travertineDark, 14.0, 0.24);
-  attachMicroDetail(travertineSmooth, 12.0, 0.20);
-  attachMicroDetail(travertineFloor, 18.0, 0.18);
-  attachMicroDetail(valserQuartzite, 14.0, 0.28);
-  attachMicroDetail(valserMonolith, 12.0, 0.26);
-  attachMicroDetail(basaltFloor, 16.0, 0.22);
-  attachMicroDetail(basaltWall, 12.0, 0.26);
-  attachMicroDetail(plasterWarm, 16.0, 0.20);
-  attachMicroDetail(plasterDark, 16.0, 0.22);
-  attachMicroDetail(cofferedConcrete, 14.0, 0.26);
+  // Attach crisp multi-scale mineral micro-detail + macro-patina (+ wall-base contact patina on vertical walls!)
+  attachMicroDetail(travertine, 14.0, 0.24, true);
+  attachMicroDetail(travertineDark, 14.0, 0.24, true);
+  attachMicroDetail(travertineSmooth, 12.0, 0.20, false);
+  attachMicroDetail(travertineFloor, 18.0, 0.18, false);
+  attachMicroDetail(valserQuartzite, 14.0, 0.28, true);
+  attachMicroDetail(valserMonolith, 12.0, 0.26, false);
+  attachMicroDetail(basaltFloor, 16.0, 0.22, false);
+  attachMicroDetail(basaltWall, 12.0, 0.26, true);
+  attachMicroDetail(plasterWarm, 16.0, 0.20, true);
+  attachMicroDetail(plasterDark, 16.0, 0.22, true);
+  attachMicroDetail(cofferedConcrete, 14.0, 0.26, false);
 
   // Stream REAL CC0 Poly Haven 2K Photogrammetry PBR textures seamlessly in-place!
   const texLoader = new THREE.TextureLoader();

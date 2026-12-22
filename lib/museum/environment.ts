@@ -32,7 +32,7 @@ const MOOD_PRESETS: Record<
   }
 > = {
   morning: {
-    sunDir: [0.64, 0.44, -0.62],
+    sunDir: [0.58, 0.42, -0.70],
     sunColor: '#ffe9c4',
     skyZenith: '#215292',
     skyHorizon: '#bdd7ed',
@@ -41,7 +41,7 @@ const MOOD_PRESETS: Record<
     fogColor: '#bcd3e7',
   },
   golden: {
-    sunDir: [-0.68, 0.30, -0.66],
+    sunDir: [-0.64, 0.34, -0.68],
     sunColor: '#ffa95c',
     skyZenith: '#213a66',
     skyHorizon: '#e59962',
@@ -528,12 +528,13 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       const scallop = Math.sin(v * Math.PI * 2) * 0.075 + Math.cos(v * Math.PI * 4 + 1.2) * 0.048;
       const windEdge = (u < 0.5 ? edgeDist * 0.88 : edgeDist * 1.06) - scallop;
       const driftField = (1.0 - Math.max(0, windEdge) * 3.15) + (n - 0.5) * 0.62;
-      const edgeSnow = smoothstepJS(0.32, 0.68, driftField + (nC - 0.5) * 0.34);
+      const edgeSnow = smoothstepJS(0.22, 0.78, driftField + (nC - 0.5) * 0.24);
+      const frostHalo = smoothstepJS(0.12, 0.42, driftField) * 0.28 * (1 - edgeSnow);
       const seamFrost = smoothstepJS(0.068, 0.01, seamDist) * smoothstepJS(0.32, 0.62, nB) * 0.85 * (edgeSnow > 0.08 ? 1.0 : 0.25);
       const scatter = edgeSnow > 0.15 ? smoothstepJS(0.76, 0.86, nC * 0.6 + nB * 0.4) * 0.45 : 0.0;
       const bollardHalo = smoothstepJS(0.09, 0.02, Math.abs(u - 0.05) + Math.abs((v * 3) % 1 - 0.5) * 0.45) * 0.62
         + smoothstepJS(0.09, 0.02, Math.abs(u - 0.95) + Math.abs((v * 3) % 1 - 0.5) * 0.45) * 0.62;
-      const snow = Math.max(0, Math.min(1, Math.max(edgeSnow, seamFrost, bollardHalo) + scatter * 0.35));
+      const snow = Math.max(0, Math.min(1, Math.max(edgeSnow, seamFrost, bollardHalo, frostHalo) + scatter * 0.35));
       const wetBorder = smoothstepJS(0.28, 0.44, driftField) * (1.0 - snow);
       const idx = (py * 1024 + px) * 4;
       snowHeight[py * 1024 + px] = snow * 0.24 + nC * 0.14 * snow - (1.0 - snow) * smoothstepJS(0.045, 0.0, seamDist) * 0.45;
@@ -674,25 +675,49 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   southPlaza.position.set(0, -0.85, 38.4);
   southPlaza.receiveShadow = true;
   group.add(southPlaza);
-  // Crisp textured 512x512 multi-tone Alpine meadow grass extending behind plaza (zero blurry olive smear!)
+  // Rich multi-tone 1024×1024 Alpine meadow grass with dry straw flecks & subtle micro-bump normal map
   const lawnCan = document.createElement('canvas');
-  lawnCan.width = lawnCan.height = 512;
+  lawnCan.width = lawnCan.height = 1024;
   const lctx = lawnCan.getContext('2d')!;
-  lctx.fillStyle = '#2d3b27'; lctx.fillRect(0, 0, 512, 512);
-  for (let k = 0; k < 6500; k++) {
-    const gx = hash2D(k, 1, 11.3) * 512;
-    const gy = hash2D(k, 2, 27.9) * 512;
-    lctx.fillStyle = k % 4 === 0 ? 'rgba(66,86,48,0.48)' : k % 4 === 1 ? 'rgba(24,34,20,0.52)' : k % 4 === 2 ? 'rgba(92,108,62,0.34)' : 'rgba(52,48,36,0.28)';
-    lctx.fillRect(gx, gy, 2 + (k % 3), 5 + (k % 6));
+  lctx.fillStyle = '#283622'; lctx.fillRect(0, 0, 1024, 1024);
+  for (let k = 0; k < 24000; k++) {
+    const gx = hash2D(k, 1, 11.3) * 1024;
+    const gy = hash2D(k, 2, 27.9) * 1024;
+    const m = k % 5;
+    lctx.fillStyle = m === 0 ? 'rgba(68,92,48,0.52)' : m === 1 ? 'rgba(22,32,18,0.56)' : m === 2 ? 'rgba(98,118,62,0.38)' : m === 3 ? 'rgba(132,118,74,0.28)' : 'rgba(48,54,32,0.36)';
+    lctx.fillRect(gx, gy, 2 + (k % 3), 6 + (k % 8));
   }
+  const lawnImg = lctx.getImageData(0, 0, 1024, 1024).data;
+  const lawnNormCan = document.createElement('canvas');
+  lawnNormCan.width = lawnNormCan.height = 512;
+  const lnCtx = lawnNormCan.getContext('2d')!;
+  const lnImg = lnCtx.createImageData(512, 512);
+  const lnD = lnImg.data;
+  const sampLG = (x: number, y: number) => lawnImg[(((y & 511) * 2) * 1024 + ((x & 511) * 2)) * 4 + 1] / 255;
+  for (let y = 0; y < 512; y++) {
+    for (let x = 0; x < 512; x++) {
+      const gx = (sampLG(x + 1, y) - sampLG(x - 1, y)) * 2.6;
+      const gy = (sampLG(x, y + 1) - sampLG(x, y - 1)) * 2.6;
+      const inv = 1 / Math.hypot(gx, gy, 1);
+      const idx = (y * 512 + x) * 4;
+      lnD[idx] = Math.round((-gx * inv * 0.5 + 0.5) * 255);
+      lnD[idx + 1] = Math.round((-gy * inv * 0.5 + 0.5) * 255);
+      lnD[idx + 2] = Math.round((inv * 0.5 + 0.5) * 255);
+      lnD[idx + 3] = 255;
+    }
+  }
+  lnCtx.putImageData(lnImg, 0, 0);
+  const lawnNormTex = new THREE.CanvasTexture(lawnNormCan);
+  lawnNormTex.wrapS = lawnNormTex.wrapT = THREE.RepeatWrapping;
+  lawnNormTex.repeat.set(48, 24);
   const lawnTex = new THREE.CanvasTexture(lawnCan);
   lawnTex.colorSpace = THREE.SRGBColorSpace;
   lawnTex.wrapS = lawnTex.wrapT = THREE.RepeatWrapping;
   lawnTex.repeat.set(48, 24);
-  lawnTex.anisotropy = 8;
+  lawnTex.anisotropy = 16;
   const outerLawn = new THREE.Mesh(
     new THREE.PlaneGeometry(520, 260),
-    new THREE.MeshStandardMaterial({ map: lawnTex, roughness: 0.96, metalness: 0.0 }),
+    new THREE.MeshStandardMaterial({ map: lawnTex, normalMap: lawnNormTex, normalScale: new THREE.Vector2(0.55, 0.55), roughness: 0.94, metalness: 0.0 }),
   );
   outerLawn.rotation.x = -Math.PI / 2;
   outerLawn.position.set(0, -1.12, 85.0);
@@ -727,26 +752,71 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   facMap.wrapS = facMap.wrapT = THREE.RepeatWrapping; facMap.repeat.set(3.5, 1.5); facMap.colorSpace = THREE.SRGBColorSpace; facMap.anisotropy = 16;
   const facNorm = fTexLoader.load(assetUrl('/pbr/travertine_normal.webp'));
   facNorm.wrapS = facNorm.wrapT = THREE.RepeatWrapping; facNorm.repeat.set(3.5, 1.5); facNorm.anisotropy = 16;
+  // Dark-granite ceremonial walkway border inlay + recessed linear slotted bronze stair drainage channel!
+  const plazaInlayMat = new THREE.MeshStandardMaterial({ color: '#383a3e', roughness: 0.72, metalness: 0.06 });
+  for (const sx of [-4.2, 4.2]) {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.014, 15.6), plazaInlayMat);
+    strip.position.set(sx, -0.594, 38.4);
+    strip.receiveShadow = true;
+    group.add(strip);
+  }
+  const stairDrainGeo = new THREE.BoxGeometry(22.0, 0.016, 0.24);
+  const stairDrain = new THREE.Mesh(stairDrainGeo, bronzeRailMat);
+  stairDrain.position.set(0, -0.593, 30.85);
+  stairDrain.receiveShadow = true;
+  group.add(stairDrain);
   const facadeMat = new THREE.MeshStandardMaterial({ map: facMap, normalMap: facNorm, normalScale: new THREE.Vector2(0.68, 0.68), color: '#dfd5c4', roughness: 0.78, metalness: 0.02 });
-  const facadeTrimMat = new THREE.MeshStandardMaterial({ color: '#aba08e', roughness: 0.72, metalness: 0.04 });
+  const facadeTrimMat = new THREE.MeshStandardMaterial({ map: facMap, normalMap: facNorm, normalScale: new THREE.Vector2(0.50, 0.50), color: '#b6aa96', roughness: 0.80, metalness: 0.02 });
+  const fluteGrooveMat = new THREE.MeshStandardMaterial({ color: '#635a4d', roughness: 0.92, metalness: 0.0, envMapIntensity: 0.14 });
   for (const sx of [-11.5, -5.2, 5.2, 11.5]) {
     const fPier = new THREE.Mesh(new THREE.BoxGeometry(1.1, 6.2, 1.1), facadeMat);
     fPier.position.set(sx, 2.8, 26.2);
     fPier.castShadow = true;
     fPier.receiveShadow = true;
+    // Recessed fluted relief grooves framing South Portico piers
+    for (const fx of [-0.30, 0.0, 0.30]) {
+      const flute = new THREE.Mesh(new THREE.BoxGeometry(0.075, 4.9, 0.008), fluteGrooveMat);
+      flute.position.set(sx + fx, 2.8, 26.754);
+      flute.receiveShadow = true;
+      group.add(flute);
+    }
     const fCap = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.18, 1.26), facadeTrimMat);
     fCap.position.set(sx, 5.75, 26.2);
+    fCap.castShadow = true;
+    fCap.receiveShadow = true;
     const fBase = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.24, 1.28), copingMat);
     fBase.position.set(sx, -0.04, 26.2);
+    fBase.receiveShadow = true;
     group.add(fPier, fCap, fBase);
   }
+  // Engraved brushed-bronze welcome plaque mounted beside the main portal
+  const welCan = document.createElement('canvas');
+  welCan.width = 256; welCan.height = 160;
+  const wCtx = welCan.getContext('2d')!;
+  wCtx.fillStyle = '#23201b'; wCtx.fillRect(0, 0, 256, 160);
+  wCtx.strokeStyle = '#c4a46a'; wCtx.lineWidth = 4; wCtx.strokeRect(8, 8, 240, 144);
+  wCtx.fillStyle = '#c4a46a'; wCtx.font = '600 18px Inter, Arial, sans-serif'; wCtx.textAlign = 'center';
+  wCtx.fillText('EINGANG · ENTRY', 128, 52);
+  wCtx.fillStyle = '#f2e8d4'; wCtx.font = '600 28px Georgia, serif';
+  wCtx.fillText('TRAPANOTTO', 128, 96);
+  wCtx.fillStyle = '#b6a88c'; wCtx.font = '14px Inter, Arial, sans-serif';
+  wCtx.fillText('10:00 — 20:00', 128, 128);
+  const welTex = new THREE.CanvasTexture(welCan);
+  welTex.colorSpace = THREE.SRGBColorSpace;
+  const welPlaque = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.42), new THREE.MeshStandardMaterial({ map: welTex, roughness: 0.45, metalness: 0.35 }));
+  welPlaque.position.set(-3.35, 1.65, 25.62);
+  group.add(welPlaque);
   const facadeLintel = new THREE.Mesh(new THREE.BoxGeometry(24.8, 1.28, 1.68), facadeMat);
   facadeLintel.position.set(0, 6.1, 26.0);
+  facadeLintel.castShadow = true;
+  facadeLintel.receiveShadow = true;
   const facadeCornice = new THREE.Mesh(new THREE.BoxGeometry(25.4, 0.26, 2.02), facadeTrimMat);
   facadeCornice.position.set(0, 6.82, 26.05);
+  facadeCornice.castShadow = true;
+  facadeCornice.receiveShadow = true;
   group.add(facadeLintel, facadeCornice);
 
-  // Warm Jura-limestone cladding covering ENTIRE West AND East exterior wing facades (ZERO pitch-black slab!)
+  // Warm Jura-limestone cladding covering ENTIRE West AND East exterior wing facades + carved horizontal belt-course string moldings!
   for (const [sx, w] of [[-34.0, 40.0], [34.0, 40.0]]) {
     const wingFacade = new THREE.Mesh(new THREE.BoxGeometry(w, 11.8, 0.56), facadeMat);
     wingFacade.position.set(sx, 5.1, 14.34);
@@ -754,10 +824,36 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     wingFacade.castShadow = true;
     const wingCornice = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, 0.34, 0.86), copingMat);
     wingCornice.position.set(sx, 11.06, 14.42);
+    wingCornice.castShadow = true;
+    wingCornice.receiveShadow = true;
     const wingPlinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 0.55, 0.72), copingMat);
     wingPlinth.position.set(sx, -0.25, 14.40);
+    wingPlinth.receiveShadow = true;
+    for (const by of [3.8, 7.4]) {
+      const belt = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, 0.16, 0.68), facadeTrimMat);
+      belt.position.set(sx, by, 14.40);
+      belt.castShadow = true;
+      belt.receiveShadow = true;
+      group.add(belt);
+    }
     group.add(wingFacade, wingCornice, wingPlinth);
   }
+  // Subtle scattered pebbles/needles along South Plaza stone curb borders
+  const curbDebrisGeo = new THREE.PlaneGeometry(0.10, 0.06);
+  curbDebrisGeo.rotateX(-Math.PI / 2);
+  const curbDebrisMat = new THREE.MeshLambertMaterial({ color: '#4c493e', side: THREE.DoubleSide });
+  const curbDebrisInst = new THREE.InstancedMesh(curbDebrisGeo, curbDebrisMat, 64);
+  const cdDummy = new THREE.Object3D();
+  for (let i = 0; i < 64; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    cdDummy.position.set(side * (20.9 + hash2D(i, 1, 19.3) * 0.65), -0.592, 31.2 + (i / 64) * 14.4);
+    cdDummy.rotation.set(0, hash2D(i, 2, 47.1) * Math.PI * 2, 0);
+    cdDummy.scale.setScalar(0.7 + hash2D(i, 3, 83.2) * 0.9);
+    cdDummy.updateMatrix();
+    curbDebrisInst.setMatrixAt(i, cdDummy.matrix);
+  }
+  curbDebrisInst.instanceMatrix.needsUpdate = true;
+  group.add(curbDebrisInst);
   // Architectural Jura-limestone perimeter terrace wall & return walls sealing portico light leaks!
   const perimMat = copingMat;
   for (const side of [-1, 1]) {
@@ -888,10 +984,23 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   fRing.position.set(0, 0, 38.5);
   fRing.castShadow = true;
   fRing.receiveShadow = true;
-  // Recessed slotted dark-bronze perimeter overflow drain grate around South Plaza fountain base!
-  const fDrainRingGeo = new THREE.RingGeometry(3.59, 3.74, 72);
+  // Recessed radial slotted dark-bronze overflow drain grate around South Plaza fountain base!
+  const fGrateCan = document.createElement('canvas');
+  fGrateCan.width = 256; fGrateCan.height = 64;
+  const fgCtx = fGrateCan.getContext('2d')!;
+  fgCtx.fillStyle = '#12100f'; fgCtx.fillRect(0, 0, 256, 64);
+  fgCtx.fillStyle = '#4e4333';
+  fgCtx.fillRect(0, 0, 256, 8);
+  fgCtx.fillRect(0, 56, 256, 8);
+  for (let gx = 0; gx < 256; gx += 16) fgCtx.fillRect(gx, 8, 6, 48);
+  const fGrateTex = new THREE.CanvasTexture(fGrateCan);
+  fGrateTex.wrapS = fGrateTex.wrapT = THREE.RepeatWrapping;
+  fGrateTex.repeat.set(28, 1);
+  fGrateTex.anisotropy = 8;
+  fGrateTex.colorSpace = THREE.SRGBColorSpace;
+  const fDrainRingGeo = new THREE.RingGeometry(3.58, 3.84, 72);
   fDrainRingGeo.rotateX(-Math.PI / 2);
-  const fDrainRingMat = new THREE.MeshStandardMaterial({ color: '#1b1917', metalness: 0.45, roughness: 0.65, envMapIntensity: 0.22 });
+  const fDrainRingMat = new THREE.MeshStandardMaterial({ map: fGrateTex, metalness: 0.58, roughness: 0.52, envMapIntensity: 0.32 });
   const fDrainRing = new THREE.Mesh(fDrainRingGeo, fDrainRingMat);
   fDrainRing.position.set(0, -0.594, 38.5);
   group.add(fDrainRing);
@@ -991,7 +1100,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     roughness: 0.08,
     metalness: 0.0,
     transparent: true,
-    opacity: 0.44,
+    opacity: 0.52,
     depthWrite: false,
   });
   const fStreamGroup = new THREE.Group();
@@ -1021,7 +1130,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       new THREE.Vector3(ca * 0.52 * rJit, 1.07 + 0.55 * hJit, sa * 0.52 * rJit),
       new THREE.Vector3(ca * 0.78 * rJit, 0.52, sa * 0.78 * rJit),
     ]);
-    const jetGeo = new THREE.TubeGeometry(jetCurve, 18, 0.0085, 6, false);
+    const jetGeo = new THREE.TubeGeometry(jetCurve, 18, 0.0125, 6, false);
     fExtraGeos.push(jetGeo);
     const jetMesh = new THREE.Mesh(jetGeo, fStreamMat);
     jetMesh.userData.skipGTAO = true;
@@ -1034,12 +1143,12 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   fPlumeCore.userData.skipGTAO = true;
   fStreamGroup.add(fPlumeCore);
 
-  // Sparkling animated arcing water-droplet fountain spray (240 upper jet droplets + 100 overflow cascade droplets!)
-  const fDropCount = 340;
+  // Fine mist-like animated arcing water-droplet fountain spray (320 upper jet droplets + 140 overflow cascade droplets!)
+  const fDropCount = 460;
   const fDropPos = new Float32Array(fDropCount * 3);
   const fDropSeeds = new Float32Array(fDropCount * 2);
   for (let i = 0; i < fDropCount; i++) {
-    fDropSeeds[i * 2] = (i % 10) * (Math.PI * 2 / 10) + (hash2D(i, 1, 9.7) - 0.5) * (i < 240 ? 0.16 : 0.28);
+    fDropSeeds[i * 2] = (i % 10) * (Math.PI * 2 / 10) + (hash2D(i, 1, 9.7) - 0.5) * (i < 320 ? 0.14 : 0.26);
     fDropSeeds[i * 2 + 1] = hash2D(i, 2, 33.1);
   }
   const fDropGeo = new THREE.BufferGeometry();
@@ -1054,7 +1163,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   fCtx.fillStyle = fg;
   fCtx.fillRect(0, 0, 32, 32);
   const fDropTex = new THREE.CanvasTexture(fDropCan);
-  const fDropMat = new THREE.PointsMaterial({ color: '#f4fbff', map: fDropTex, size: 0.068, transparent: true, opacity: 0.76, depthWrite: false });
+  const fDropMat = new THREE.PointsMaterial({ color: '#f4fbff', map: fDropTex, size: 0.052, transparent: true, opacity: 0.72, depthWrite: false });
   const fDrops = new THREE.Points(fDropGeo, fDropMat);
   fDrops.userData.skipGTAO = true;
   const fSpray = new THREE.Mesh(
@@ -1351,9 +1460,9 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   // Per-vertex height gradient: dark wet granite base (#0f1318) -> craggy Alpine slate-granite (#363c44 -> #4c545e)
   const srPos = shoreRockGeo.attributes.position as THREE.BufferAttribute;
   const srColors = new Float32Array(srPos.count * 3);
-  const cWet = new THREE.Color('#0f1318');
-  const cDry = new THREE.Color('#363c44');
-  const cCap = new THREE.Color('#4c545e');
+  const cWet = new THREE.Color('#1a2028');
+  const cDry = new THREE.Color('#424b56');
+  const cCap = new THREE.Color('#5c6672');
   const tmpC = new THREE.Color();
   for (let i = 0; i < srPos.count; i++) {
     const y = srPos.getY(i);
@@ -1608,8 +1717,8 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       const fArr = fAttr.array as Float32Array;
       for (let i = 0; i < fDropCount; i++) {
         const ang = fDropSeeds[i * 2];
-        const phase = (fDropSeeds[i * 2 + 1] + time * (i < 240 ? 1.15 : 1.05)) % 1.0;
-        if (i < 240) {
+        const phase = (fDropSeeds[i * 2 + 1] + time * (i < 320 ? 1.15 : 1.05)) % 1.0;
+        if (i < 320) {
           const rad = 0.03 + phase * (0.75 + (i % 5) * 0.03);
           const yArc = 1.07 + phase * 3.10 - phase * phase * 3.65;
           fArr[i * 3] = Math.cos(ang) * rad;
@@ -1651,8 +1760,16 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       fImpactRingMat.dispose();
       fBowlFoamMat.dispose();
       fRingMat.dispose();
+      fGrateTex.dispose();
       fDrainRingMat.dispose();
       fDrainRingGeo.dispose();
+      lawnNormTex.dispose();
+      plazaInlayMat.dispose();
+      fluteGrooveMat.dispose();
+      stairDrainGeo.dispose();
+      welTex.dispose();
+      curbDebrisGeo.dispose();
+      curbDebrisMat.dispose();
       fExtraGeos.forEach((g) => g.dispose());
       postGeo.dispose();
       terraceMat.dispose();

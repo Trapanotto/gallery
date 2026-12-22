@@ -356,7 +356,7 @@ function buildSculpturalTree(opts: TreeOptions) {
 
   // Compute crown bounding center for realistic sun-top vs interior AO shading
   const crownCenter = new THREE.Vector3(0, height * 0.62, 0);
-  const sprigsPerTip = species === 'olive' ? 28 : 34;
+  const sprigsPerTip = species === 'olive' ? 36 : 42;
   const totalInstances = canopyTips.length * sprigsPerTip;
   const leafInst = new THREE.InstancedMesh(cardGeo, leafMat, totalInstances);
   leafInst.castShadow = true;
@@ -471,6 +471,90 @@ export function createCourtyardFoliage(
   s2.position.set(-38.5, 0.015, -3.9);
   s2.userData.skipGTAO = true;
   group.add(s1, s2);
+
+  // Soft organic dappled-canopy shadow gobo over courtyard gravel (authentic sunlit leaf-dapple feel!)
+  const dapCan = document.createElement('canvas');
+  dapCan.width = dapCan.height = 256;
+  const dCtx = dapCan.getContext('2d')!;
+  dCtx.clearRect(0, 0, 256, 256);
+  const dRand = mulberry32(409);
+  for (let i = 0; i < 95; i++) {
+    const dx = 18 + dRand() * 220;
+    const dy = 18 + dRand() * 220;
+    const rx = 12 + dRand() * 22;
+    const ry = 8 + dRand() * 16;
+    const a = dRand() * Math.PI;
+    const grad = dCtx.createRadialGradient(dx, dy, 1, dx, dy, Math.max(rx, ry));
+    grad.addColorStop(0.0, 'rgba(12,16,10,0.42)');
+    grad.addColorStop(0.65, 'rgba(12,16,10,0.22)');
+    grad.addColorStop(1.0, 'rgba(12,16,10,0.0)');
+    dCtx.save();
+    dCtx.translate(dx, dy);
+    dCtx.rotate(a);
+    dCtx.scale(rx / Math.max(rx, ry), ry / Math.max(rx, ry));
+    dCtx.translate(-dx, -dy);
+    dCtx.fillStyle = grad;
+    dCtx.beginPath();
+    dCtx.arc(dx, dy, Math.max(rx, ry), 0, Math.PI * 2);
+    dCtx.fill();
+    dCtx.restore();
+  }
+  const dapTex = new THREE.CanvasTexture(dapCan);
+  dapTex.colorSpace = THREE.SRGBColorSpace;
+  const dapMat = new THREE.MeshBasicMaterial({ map: dapTex, transparent: true, depthWrite: false });
+  const dapGeo = new THREE.PlaneGeometry(11.4, 13.4);
+  dapGeo.rotateX(-Math.PI / 2);
+  const dapMesh = new THREE.Mesh(dapGeo, dapMat);
+  dapMesh.position.set(-36.0, 0.011, -6.0);
+  dapMesh.userData.skipGTAO = true;
+  group.add(dapMesh);
+
+  // Scattered fallen golden-olive & birch leaves + mossy pebbles nestled on courtyard gravel (260 instances!)
+  const leafLitterGeo = new THREE.PlaneGeometry(0.11, 0.068);
+  leafLitterGeo.rotateX(-Math.PI / 2);
+  const leafLitterMat = new THREE.MeshLambertMaterial({ color: '#b49e68', side: THREE.DoubleSide });
+  const leafLitterCount = 260;
+  const leafLitterInst = new THREE.InstancedMesh(leafLitterGeo, leafLitterMat, leafLitterCount);
+  const llDummy = new THREE.Object3D();
+  const llColor = new THREE.Color();
+  const llRand = mulberry32(913);
+  for (let i = 0; i < leafLitterCount; i++) {
+    const aroundOlive = i % 3 === 0;
+    const aroundBirch = i % 3 === 1;
+    let lx: number;
+    let lz: number;
+    if (aroundOlive) {
+      const a = llRand() * Math.PI * 2;
+      const r = 0.65 + llRand() * 2.8;
+      lx = -34.8 + Math.cos(a) * r;
+      lz = -7.2 + Math.sin(a) * r;
+    } else if (aroundBirch) {
+      const a = llRand() * Math.PI * 2;
+      const r = 0.55 + llRand() * 2.6;
+      lx = -38.5 + Math.cos(a) * r;
+      lz = -3.9 + Math.sin(a) * r;
+    } else {
+      lx = -41.4 + llRand() * 10.8;
+      lz = -12.4 + llRand() * 12.8;
+    }
+    lx = THREE.MathUtils.clamp(lx, -41.6, -30.4);
+    lz = THREE.MathUtils.clamp(lz, -12.6, 0.6);
+    llDummy.position.set(lx, 0.013 + llRand() * 0.007, lz);
+    llDummy.rotation.set((llRand() - 0.5) * 0.25, llRand() * Math.PI * 2, (llRand() - 0.5) * 0.25);
+    llDummy.scale.set(0.65 + llRand() * 0.85, 1.0, 0.65 + llRand() * 0.85);
+    llDummy.updateMatrix();
+    leafLitterInst.setMatrixAt(i, llDummy.matrix);
+    const pick = i % 4;
+    if (pick === 0) llColor.setRGB(0.64, 0.56, 0.34);
+    else if (pick === 1) llColor.setRGB(0.50, 0.52, 0.32);
+    else if (pick === 2) llColor.setRGB(0.46, 0.38, 0.26);
+    else llColor.setRGB(0.42, 0.44, 0.40);
+    leafLitterInst.setColorAt(i, llColor);
+  }
+  leafLitterInst.instanceMatrix.needsUpdate = true;
+  if (leafLitterInst.instanceColor) leafLitterInst.instanceColor.needsUpdate = true;
+  leafLitterInst.userData.skipGTAO = true;
+  group.add(leafLitterInst);
 
   // Soft radial dark gravel contact-shadow decal grounding boulders & shrubs solidly!
   const csCan = document.createElement('canvas');
@@ -648,6 +732,11 @@ export function createCourtyardFoliage(
       grassMat.dispose();
       stepGeo.dispose();
       stepMat.dispose();
+      dapTex.dispose();
+      dapMat.dispose();
+      dapGeo.dispose();
+      leafLitterGeo.dispose();
+      leafLitterMat.dispose();
     },
   };
 }

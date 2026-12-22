@@ -117,6 +117,7 @@ export async function buildArtworksAndSculptures(
   const frameTopBotGeo = new THREE.BoxGeometry(fw + 0.22, 0.065, 0.105);
   // Side bars butt cleanly between top/bottom bars (zero corner Z-fighting!)
   const frameSideGeo = new THREE.BoxGeometry(0.065, fh + 0.03, 0.105);
+  const cableGeo = new THREE.BoxGeometry(0.011, 1.45, 0.011);
   const frameShadowGeo = new THREE.PlaneGeometry(fw + 0.26, fh + 0.26);
   const iesGeo = new THREE.PlaneGeometry(fw + 1.15, fh + 2.05);
   const placardProtoGeo = new THREE.PlaneGeometry(0.48, 0.14);
@@ -142,7 +143,7 @@ export async function buildArtworksAndSculptures(
     polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
   });
   disposables.push(
-    canvasGeo, backingGeo, frameTopBotGeo, frameSideGeo, frameShadowGeo, iesGeo, placardProtoGeo,
+    canvasGeo, backingGeo, frameTopBotGeo, frameSideGeo, cableGeo, frameShadowGeo, iesGeo, placardProtoGeo,
     revealMat, darkRevealMat, shadowLightMat, shadowDarkMat, iesLightMat, iesDarkMat,
   );
 
@@ -189,10 +190,15 @@ export async function buildArtworksAndSculptures(
     tmpQuat.setFromAxisAngle(yAxis, Math.atan2(slot.normal[0], slot.normal[2]));
     holderMat.compose(tmpPos, tmpQuat, tmpScale);
 
-    // 1. Backing panel (front face sits at z = 0.0)
+    // 1. Backing panel (front face sits at z = 0.0) + twin ultra-fine vertical picture-hanging cables!
     localMat.makeTranslation(0, 0, -0.0275);
     worldMat.multiplyMatrices(holderMat, localMat);
     (isDark ? backingDarkGeos : backingLightGeos).push(bakeGeo(backingGeo, worldMat));
+    for (const cx of [-fw * 0.34, fw * 0.34]) {
+      localMat.makeTranslation(cx, fh / 2 + 0.78, -0.028);
+      worldMat.multiplyMatrices(holderMat, localMat);
+      (isDark ? backingDarkGeos : backingLightGeos).push(bakeGeo(cableGeo, worldMat));
+    }
 
     // 2. Soft rabbet shadow decal on wall (zero Z-fighting via offset + polygonOffset)
     localMat.makeTranslation(0, 0, -0.044);

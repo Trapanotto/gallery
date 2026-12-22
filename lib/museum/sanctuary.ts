@@ -89,9 +89,9 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
       emissiveIntensity: 0.05,
       roughness: 0.14,
       metalness: 0.02,
-      clearcoat: 0.08,
-      clearcoatRoughness: 0.12,
-      envMapIntensity: 0.28,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.10,
+      envMapIntensity: 0.48,
     }),
   );
 
@@ -510,14 +510,20 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   const bezelR = new THREE.Mesh(track(new THREE.BoxGeometry(0.06, 2.44, 0.08)), mats.bronzeDark);
   bezelR.position.set(12.80, 2.55, 24.54);
   group.add(bezelTop, bezelBot, bezelL, bezelR);
-  // Twin warm frosted-glass architectural brass wall sconces flanking mirror
+  // Twin warm frosted-glass architectural brass wall sconces flanking mirror + warm grazing IES wall-wash cones
   const sconceGlassMat = track(new THREE.MeshStandardMaterial({ color: '#fff2d8', emissive: '#ffcf8a', emissiveIntensity: 1.25, roughness: 0.35 }));
+  const sconceWashMat = track(new THREE.MeshBasicMaterial({ map: mats.iesLightWashTex, color: '#ffd494', transparent: true, opacity: 0.44, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+  const sconceWashGeo = track(new THREE.PlaneGeometry(0.95, 1.85));
   for (const sx of [10.48, 13.12]) {
     const sBack = new THREE.Mesh(track(new THREE.BoxGeometry(0.07, 0.62, 0.06)), mats.brass);
     sBack.position.set(sx, 2.55, 24.57);
     const sTube = new THREE.Mesh(track(new THREE.CylinderGeometry(0.036, 0.036, 0.48, 14)), sconceGlassMat);
     sTube.position.set(sx, 2.55, 24.50);
-    group.add(sBack, sTube);
+    const sWash = new THREE.Mesh(sconceWashGeo, sconceWashMat);
+    sWash.position.set(sx, 2.55, 24.585);
+    sWash.rotation.y = Math.PI;
+    sWash.userData.skipGTAO = true;
+    group.add(sBack, sTube, sWash);
   }
   const mirrorGeo = track(new THREE.PlaneGeometry(1.94, 2.34));
   const mirrorPane = new Reflector(mirrorGeo, {
@@ -561,6 +567,35 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   const soapPump = new THREE.Mesh(track(new THREE.CylinderGeometry(0.011, 0.011, 0.055, 10)), mats.brass);
   soapPump.position.set(11.02, 1.03, 24.22);
   group.add(soapBottle, soapPump);
+  // WC luxury hardware: recessed brushed-brass wall niche shelf + twin dark-glass spa bottles, TP holder, towel rail & linear floor drain!
+  addBox(0.06, 0.04, 1.15, 17.24, 1.48, 22.8, mats.brass);
+  addBox(0.14, 0.025, 1.10, 17.19, 1.49, 22.8, mats.valserMonolith);
+  const spaBottleMat = track(new THREE.MeshPhysicalMaterial({ color: '#1b2620', roughness: 0.12, metalness: 0.06, clearcoat: 0.9, transparent: true, opacity: 0.90 }));
+  for (const bz of [22.52, 22.74]) {
+    const sb = new THREE.Mesh(track(new THREE.CylinderGeometry(0.036, 0.038, 0.18, 16)), spaBottleMat);
+    sb.position.set(17.16, 1.59, bz);
+    const sp = new THREE.Mesh(track(new THREE.CylinderGeometry(0.011, 0.011, 0.045, 10)), mats.brass);
+    sp.position.set(17.16, 1.70, bz);
+    group.add(sb, sp);
+  }
+  // Brushed-brass TP holder mounted cleanly beside cistern on Dais
+  const tpStem = new THREE.Mesh(track(new THREE.BoxGeometry(0.04, 0.04, 0.14)), mats.brass);
+  tpStem.position.set(0.49, 0.66, -0.32);
+  const tpBar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 12)), mats.brass);
+  tpBar.rotation.z = Math.PI / 2;
+  tpBar.position.set(0.56, 0.66, -0.26);
+  const tpRoll = new THREE.Mesh(track(new THREE.CylinderGeometry(0.056, 0.056, 0.10, 20)), towelMat);
+  tpRoll.rotation.z = Math.PI / 2;
+  tpRoll.position.set(0.56, 0.66, -0.26);
+  throne.add(tpStem, tpBar, tpRoll);
+  // Wall-mounted brushed-brass towel rail beside vanity
+  addBox(0.05, 0.05, 0.08, 10.18, 1.16, 24.58, mats.brass);
+  addBox(0.05, 0.05, 0.08, 10.18, 1.16, 24.08, mats.brass);
+  addBox(0.025, 0.025, 0.56, 10.18, 1.16, 24.33, mats.brass);
+  // Flush recessed linear bronze floor drain strip beneath vanity
+  addBox(1.5, 0.012, 0.14, 11.8, 0.006, 23.62, mats.bronzeDark);
+  addBox(1.48, 0.014, 0.022, 11.8, 0.007, 23.56, mats.brass);
+  addBox(1.48, 0.014, 0.022, 11.8, 0.007, 23.68, mats.brass);
   // Dark-bronze architectural planter sleeve wrapping the spa plant pot cleanly!
   const sleeve = new THREE.Mesh(track(new THREE.CylinderGeometry(0.24, 0.20, 0.42, 24)), mats.bronzeDark);
   sleeve.position.set(15.9, 0.21, 23.6);
@@ -716,6 +751,15 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   vaultAltarCs.position.set(vaultCenter.x, 0.012, vaultCenter.z);
   vaultAltarCs.userData.skipGTAO = true;
   group.add(altar, altarRim, stem, stemCollar, vaultHalo, vaultShaft, vaultAltarCs);
+  // Secret Vault architectural brass wall panel battens & floor curb inlay framing the gilded horse pedestal
+  for (let vz = 17.8; vz <= 24.0; vz += 1.55) {
+    addBox(0.032, H - 0.5, 0.04, -17.34, H / 2, vz, mats.brass);
+  }
+  const vaultCurbGeo = track(new THREE.RingGeometry(1.42, 1.50, 64));
+  vaultCurbGeo.rotateX(-Math.PI / 2);
+  const vaultCurb = new THREE.Mesh(vaultCurbGeo, mats.brass);
+  vaultCurb.position.set(vaultCenter.x, 0.010, vaultCenter.z);
+  group.add(vaultCurb);
 
   const prismGroup = new THREE.Group();
   prismGroup.position.set(vaultCenter.x, 2.15, vaultCenter.z);

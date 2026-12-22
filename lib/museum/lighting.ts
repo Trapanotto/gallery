@@ -273,12 +273,14 @@ export function createLightingSystem(
   // Secondary soft vault flank bounce so Secret Vault walls show rich stone depth (no harsh orb!)
   addPoint('#ffdfa8', 14, 16, -11.2, 3.6, 20.9, 1.5);
 
-  // Subtle warm-neutral uplight fills under Oneiric GF perimeter + gentle lateral partition flank bounce (lifts #000 crush!)
+  // Subtle warm-neutral uplight fills under Oneiric GF perimeter + rebalanced lateral partition flank bounce!
   for (const [ox, oz] of [[24, 5], [48, 5], [24, -17], [48, -17]]) {
     addPoint('#d4c6b2', 11, 24, ox, 4.4, oz, 1.5);
   }
-  addPoint('#d8ccb8', 8, 18, 28, 3.2, -6, 1.6);
-  addPoint('#d8ccb8', 8, 18, 44, 3.2, -6, 1.6);
+  addPoint('#d8cbb8', 9, 18, 27.2, 3.0, -4.5, 1.6);
+  addPoint('#d8cbb8', 5, 18, 43.2, 3.0, -7.5, 1.6);
+  // Subtle warm upper-back corner fill lifting Secret Vault dark slate corners out of #030201 crush
+  addPoint('#cbbda8', 9, 14, -13.2, 4.4, 20.9, 1.5);
 
   // Dedicated Museum Pin-Spot on the Oneiric Corner Vitrine so sculpted vessel & neighboring paintings gleam!
   const vitrinePinSpot = new THREE.SpotLight('#fff0d2', 110, 14, Math.PI * 0.20, 0.65, 1.8);
@@ -462,10 +464,10 @@ export function createLightingSystem(
       oneiricArea.color.set('#ffe2be'); oneiricArea.intensity = 3.2;
       porticoArea.intensity = 1.4;
       wcMirrorArea.intensity = 2.6;
-      vaultArea.intensity = 2.4;
+      vaultArea.intensity = 3.0;
       vitrinePinSpot.intensity = 95;
       arch.godRayMat.uniforms.uColor.value.set('#fff0d2');
-      arch.godRayMat.uniforms.uOpacity.value = 0.13;
+      arch.godRayMat.uniforms.uOpacity.value = 0.095;
       arch.skylightGlowMat.emissiveIntensity = 0.52;
       entryLight.intensity = 32;
       wcLight.intensity = 34;
@@ -499,10 +501,10 @@ export function createLightingSystem(
       oneiricArea.color.set('#ffca8c'); oneiricArea.intensity = 3.2;
       porticoArea.intensity = 1.6;
       wcMirrorArea.intensity = 2.6;
-      vaultArea.intensity = 2.8;
+      vaultArea.intensity = 3.4;
       vitrinePinSpot.intensity = 115;
       arch.godRayMat.uniforms.uColor.value.set('#ffb466');
-      arch.godRayMat.uniforms.uOpacity.value = 0.185;
+      arch.godRayMat.uniforms.uOpacity.value = 0.135;
       arch.skylightGlowMat.emissiveIntensity = 0.34;
       entryLight.intensity = 38;
       wcLight.intensity = 36;
@@ -536,10 +538,10 @@ export function createLightingSystem(
       oneiricArea.color.set('#ffc88a'); oneiricArea.intensity = 3.6;
       porticoArea.intensity = 1.9;
       wcMirrorArea.intensity = 2.8;
-      vaultArea.intensity = 3.0;
+      vaultArea.intensity = 3.6;
       vitrinePinSpot.intensity = 145;
       arch.godRayMat.uniforms.uColor.value.set('#84a8d9');
-      arch.godRayMat.uniforms.uOpacity.value = 0.048;
+      arch.godRayMat.uniforms.uOpacity.value = 0.040;
       arch.skylightGlowMat.emissiveIntensity = 0.12;
       entryLight.intensity = 46;
       wcLight.intensity = 40;
