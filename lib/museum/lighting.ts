@@ -53,6 +53,8 @@ const CinematicGradeShader = {
     uCA: { value: 0.0004 },
     uWarmTint: { value: new THREE.Vector3(1.02, 1.00, 0.96) },
     uCoolShadow: { value: new THREE.Vector3(0.97, 0.99, 1.03) },
+    uResolution: { value: new THREE.Vector2(1280, 720) },
+    uSharpness: { value: 0.58 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -69,6 +71,8 @@ const CinematicGradeShader = {
     uniform float uCA;
     uniform vec3 uWarmTint;
     uniform vec3 uCoolShadow;
+    uniform vec2 uResolution;
+    uniform float uSharpness;
     varying vec2 vUv;
 
     void main() {
@@ -81,6 +85,23 @@ const CinematicGradeShader = {
       vec4 base = texture2D(tDiffuse, vUv);
       float cb = texture2D(tDiffuse, clamp(vUv - offset, vec2(0.002), vec2(0.998))).b;
       vec3 col = uCA > 0.00001 ? vec3(cr, base.g, cb) : base.rgb;
+
+      // AMD FidelityFX Contrast-Adaptive Sharpening (CAS) cross filter for razor-crisp stone, grout & mullions!
+      if (uSharpness > 0.001) {
+        vec2 texel = 1.0 / max(uResolution, vec2(1.0));
+        vec3 nCol = texture2D(tDiffuse, clamp(vUv + vec2(0.0, texel.y), vec2(0.001), vec2(0.999))).rgb;
+        vec3 sCol = texture2D(tDiffuse, clamp(vUv - vec2(0.0, texel.y), vec2(0.001), vec2(0.999))).rgb;
+        vec3 eCol = texture2D(tDiffuse, clamp(vUv + vec2(texel.x, 0.0), vec2(0.001), vec2(0.999))).rgb;
+        vec3 wCol = texture2D(tDiffuse, clamp(vUv - vec2(texel.x, 0.0), vec2(0.001), vec2(0.999))).rgb;
+        vec3 mn = min(col, min(min(nCol, sCol), min(eCol, wCol)));
+        vec3 mx = max(col, max(max(nCol, sCol), max(eCol, wCol)));
+        vec3 amp = clamp(min(mn, vec3(2.0) - mx) / max(mx, vec3(0.0001)), vec3(0.0), vec3(1.0));
+        amp = sqrt(amp);
+        float peak = mix(-0.125, -0.20, clamp(uSharpness, 0.0, 1.0));
+        vec3 wt = amp * peak * uSharpness;
+        vec3 rcpW = 1.0 / max(vec3(1.0) + 4.0 * wt, vec3(0.0001));
+        col = clamp((col + (nCol + sCol + eCol + wCol) * wt) * rcpW, mn, mx);
+      }
 
       // Subtle split toning (cool architectural shadows, warm sunlit highlights)
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -171,9 +192,9 @@ export function createLightingSystem(
   scene.environment = envRT.texture;
   scene.environmentIntensity = 0.48;
 
-  // Stream REAL CC0 Alpine HDRI for physically accurate reflections across metals, glass, ceramic & stone!
+  // Stream REAL CC0 2K Alpine HDRI for physically accurate reflections across metals, glass, ceramic & stone!
   new RGBELoader().load(
-    assetUrl('/pbr/alps_1k.hdr'),
+    assetUrl('/pbr/alps_2k.hdr'),
     (hdrTex) => {
       hdrTex.mapping = THREE.EquirectangularReflectionMapping;
       hdriRT = pmrem.fromEquirectangular(hdrTex);
@@ -191,19 +212,19 @@ export function createLightingSystem(
   const hemi = new THREE.HemisphereLight('#c8dcef', '#5e4f3c', 0.34);
   scene.add(hemi);
 
-  const sunLight = new THREE.DirectionalLight('#fff1d6', 1.85);
+  const sunLight = new THREE.DirectionalLight('#fff1d6', 3.45);
   sunLight.position.set(28, 36, -28);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.mapSize.set(4096, 4096);
   sunLight.shadow.camera.near = 2;
-  sunLight.shadow.camera.far = 130;
-  const d = 56;
+  sunLight.shadow.camera.far = 140;
+  const d = 66;
   sunLight.shadow.camera.left = -d;
   sunLight.shadow.camera.right = d;
   sunLight.shadow.camera.top = d;
   sunLight.shadow.camera.bottom = -d;
-  sunLight.shadow.bias = -0.0005;
-  sunLight.shadow.normalBias = 0.032;
+  sunLight.shadow.bias = -0.00028;
+  sunLight.shadow.normalBias = 0.022;
   scene.add(sunLight);
 
   const addPoint = (col: string, intensity: number, dist: number, x: number, y: number, z: number, decay = 2.0) => {
@@ -252,10 +273,12 @@ export function createLightingSystem(
   // Secondary soft vault flank bounce so Secret Vault walls show rich stone depth (no harsh orb!)
   addPoint('#ffdfa8', 14, 16, -11.2, 3.6, 20.9, 1.5);
 
-  // Subtle warm-neutral uplight fills under Oneiric GF perimeter (zero cool-blue glow band or #020202 blackout!)
+  // Subtle warm-neutral uplight fills under Oneiric GF perimeter + gentle lateral partition flank bounce (lifts #000 crush!)
   for (const [ox, oz] of [[24, 5], [48, 5], [24, -17], [48, -17]]) {
     addPoint('#d4c6b2', 11, 24, ox, 4.4, oz, 1.5);
   }
+  addPoint('#d8ccb8', 8, 18, 28, 3.2, -6, 1.6);
+  addPoint('#d8ccb8', 8, 18, 44, 3.2, -6, 1.6);
 
   // Dedicated Museum Pin-Spot on the Oneiric Corner Vitrine so sculpted vessel & neighboring paintings gleam!
   const vitrinePinSpot = new THREE.SpotLight('#fff0d2', 110, 14, Math.PI * 0.20, 0.65, 1.8);
@@ -299,12 +322,12 @@ export function createLightingSystem(
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
 
-  // Half-res real-time GTAO with pre-cached skipGTAO array (4× faster, zero per-frame traverse!)
-  const gtaoPass = new GTAOPass(scene, camera, Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+  // High-res real-time GTAO with pre-cached skipGTAO array (crisp architectural crevices & contact AO!)
+  const gtaoPass = new GTAOPass(scene, camera, Math.max(1, Math.floor(w * 0.62)), Math.max(1, Math.floor(h * 0.62)));
   gtaoPass.output = GTAOPass.OUTPUT.Default;
-  gtaoPass.blendIntensity = 0.58;
+  gtaoPass.blendIntensity = 0.66;
   gtaoPass.updateGtaoMaterial({
-    radius: 0.44,
+    radius: 0.50,
     distanceExponent: 1.8,
     thickness: 0.9,
     scale: 1.15,
@@ -345,7 +368,7 @@ export function createLightingSystem(
   refreshGtaoCache();
   composer.addPass(gtaoPass);
 
-  const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.06, 0.26, 1.65);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.085, 0.36, 1.40);
   composer.addPass(bloom);
 
   const bokehPass = new BokehPass(scene, camera, {
@@ -357,6 +380,7 @@ export function createLightingSystem(
   composer.addPass(bokehPass);
 
   const gradePass = new ShaderPass(CinematicGradeShader);
+  gradePass.uniforms.uResolution.value.set(w, h);
   composer.addPass(gradePass);
 
   const smaaPass = new SMAAPass();
@@ -372,17 +396,17 @@ export function createLightingSystem(
   const setQuality = (preset: QualityPreset) => {
     currentPreset = preset;
     if (preset === 'ultra') {
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.0));
       gtaoPass.enabled = true;
-      gtaoPass.blendIntensity = 0.66;
+      gtaoPass.blendIntensity = 0.72;
       gtaoPass.updateGtaoMaterial({ samples: 12 });
       smaaPass.enabled = true;
       gradePass.uniforms.uCA.value = 0.00035;
       arch.setFloorReflectionsVisible?.(true);
     } else if (preset === 'high') {
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       gtaoPass.enabled = true;
-      gtaoPass.blendIntensity = 0.56;
+      gtaoPass.blendIntensity = 0.66;
       gtaoPass.updateGtaoMaterial({ samples: 12 });
       smaaPass.enabled = true;
       gradePass.uniforms.uCA.value = 0.0;
@@ -428,11 +452,11 @@ export function createLightingSystem(
     if (mood === 'morning') {
       moodBaseExposure = 0.96;
       renderer.toneMappingExposure = moodBaseExposure;
-      sunLight.intensity = 2.45;
-      hemi.color.set('#cfe2f6');
-      hemi.groundColor.set('#6b5b47');
-      hemi.intensity = 0.42;
-      scene.environmentIntensity = 0.52;
+      sunLight.intensity = 3.45;
+      hemi.color.set('#a8c8ee');
+      hemi.groundColor.set('#7a5d3e');
+      hemi.intensity = 0.32;
+      scene.environmentIntensity = 0.42;
       oculusArea.color.set('#eef6ff'); oculusArea.intensity = 1.9;
       helvArea.color.set('#fff8ec'); helvArea.intensity = 1.2;
       oneiricArea.color.set('#ffe2be'); oneiricArea.intensity = 3.2;
@@ -441,7 +465,7 @@ export function createLightingSystem(
       vaultArea.intensity = 2.4;
       vitrinePinSpot.intensity = 95;
       arch.godRayMat.uniforms.uColor.value.set('#fff0d2');
-      arch.godRayMat.uniforms.uOpacity.value = 0.052;
+      arch.godRayMat.uniforms.uOpacity.value = 0.13;
       arch.skylightGlowMat.emissiveIntensity = 0.52;
       entryLight.intensity = 32;
       wcLight.intensity = 34;
@@ -457,18 +481,19 @@ export function createLightingSystem(
       gradePass.uniforms.uCoolShadow.value.set(0.97, 0.99, 1.02);
       gradePass.uniforms.uContrast.value = 1.05;
       gradePass.uniforms.uSaturation.value = 1.06;
-      bloom.strength = 0.055;
-      bloom.threshold = 1.65;
+      bloom.strength = 0.085;
+      bloom.radius = 0.36;
+      bloom.threshold = 1.40;
     } else if (mood === 'golden') {
       moodBaseExposure = 0.94;
       renderer.toneMappingExposure = moodBaseExposure;
-      sunLight.intensity = 2.95;
-      sunLight.color.set('#ff9e42');
+      sunLight.intensity = 4.25;
+      sunLight.color.set('#ff9b40');
       // Rich cool north-sky blue shadow fill creating true warm-amber vs cool-slate chiaroscuro!
-      hemi.color.set('#7398cc');
-      hemi.groundColor.set('#4a3c2d');
-      hemi.intensity = 0.44;
-      scene.environmentIntensity = 0.46;
+      hemi.color.set('#5e85c4');
+      hemi.groundColor.set('#6a4728');
+      hemi.intensity = 0.34;
+      scene.environmentIntensity = 0.38;
       oculusArea.color.set('#ffd0a2'); oculusArea.intensity = 1.6;
       helvArea.color.set('#ffe0b8'); helvArea.intensity = 1.1;
       oneiricArea.color.set('#ffca8c'); oneiricArea.intensity = 3.2;
@@ -477,7 +502,7 @@ export function createLightingSystem(
       vaultArea.intensity = 2.8;
       vitrinePinSpot.intensity = 115;
       arch.godRayMat.uniforms.uColor.value.set('#ffb466');
-      arch.godRayMat.uniforms.uOpacity.value = 0.082;
+      arch.godRayMat.uniforms.uOpacity.value = 0.185;
       arch.skylightGlowMat.emissiveIntensity = 0.34;
       entryLight.intensity = 38;
       wcLight.intensity = 36;
@@ -494,8 +519,9 @@ export function createLightingSystem(
       gradePass.uniforms.uCoolShadow.value.set(0.90, 0.96, 1.09);
       gradePass.uniforms.uContrast.value = 1.06;
       gradePass.uniforms.uSaturation.value = 1.09;
-      bloom.strength = 0.065;
-      bloom.threshold = 1.60;
+      bloom.strength = 0.105;
+      bloom.radius = 0.36;
+      bloom.threshold = 1.35;
     } else {
       // Lifted Evening Vernissage: velvety rich twilight gala — ZERO dead #000000 crushed black!
       moodBaseExposure = 1.02;
@@ -513,7 +539,7 @@ export function createLightingSystem(
       vaultArea.intensity = 3.0;
       vitrinePinSpot.intensity = 145;
       arch.godRayMat.uniforms.uColor.value.set('#84a8d9');
-      arch.godRayMat.uniforms.uOpacity.value = 0.030;
+      arch.godRayMat.uniforms.uOpacity.value = 0.048;
       arch.skylightGlowMat.emissiveIntensity = 0.12;
       entryLight.intensity = 46;
       wcLight.intensity = 40;
@@ -530,8 +556,9 @@ export function createLightingSystem(
       gradePass.uniforms.uCoolShadow.value.set(0.94, 0.98, 1.06);
       gradePass.uniforms.uContrast.value = 1.04;
       gradePass.uniforms.uSaturation.value = 1.08;
-      bloom.strength = 0.075;
-      bloom.threshold = 1.60;
+      bloom.strength = 0.095;
+      bloom.radius = 0.36;
+      bloom.threshold = 1.42;
     }
 
     renderer.shadowMap.needsUpdate = true;
@@ -557,10 +584,12 @@ export function createLightingSystem(
     const safeW = Math.max(1, Math.round(rw));
     const safeH = Math.max(1, Math.round(rh));
     const dpr = renderer.getPixelRatio();
+    const gtaoScale = currentPreset === 'ultra' ? 0.75 : 0.62;
     composer.setSize(safeW, safeH);
-    gtaoPass.setSize(Math.max(1, Math.floor(safeW * dpr * 0.5)), Math.max(1, Math.floor(safeH * dpr * 0.5)));
+    gtaoPass.setSize(Math.max(1, Math.floor(safeW * dpr * gtaoScale)), Math.max(1, Math.floor(safeH * dpr * gtaoScale)));
     bloom.setSize(Math.max(1, Math.floor(safeW * 0.5)), Math.max(1, Math.floor(safeH * 0.5)));
     smaaPass.setSize(safeW * dpr, safeH * dpr);
+    gradePass.uniforms.uResolution.value.set(safeW * dpr, safeH * dpr);
   };
 
   void currentPreset;

@@ -304,8 +304,8 @@ function createBasaltMaps(size: number, aniso: number, tiled: boolean, seed = 20
       colorData[idx + 2] = Math.min(255, Math.max(0, Math.round((base * 1.12 + vGlow * 0.85) * jDark)));
       colorData[idx + 3] = 255;
 
-      const baseRough = tiled ? 0.82 + n * 0.10 : 0.48 + n * 0.14;
-      const rough = Math.min(255, Math.max(70, Math.round((joint > 0.5 && tiled ? 0.96 : baseRough - vein * 0.04) * 255)));
+      const baseRough = tiled ? 0.74 + n * 0.14 + (sp - 0.5) * 0.12 : 0.44 + n * 0.18 + (sp - 0.5) * 0.10;
+      const rough = Math.min(255, Math.max(60, Math.round((joint > 0.5 && tiled ? 0.96 : baseRough - vein * 0.08) * 255)));
       roughData[idx] = roughData[idx + 1] = roughData[idx + 2] = rough;
       roughData[idx + 3] = 255;
     }
@@ -496,18 +496,18 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     return x;
   };
 
-  // Shared lean procedural PBR map sets (~10× faster load than 14 separate 768×768 CPU passes!)
-  const trav = createTravertineMaps(384, aniso, 11, [212, 204, 190], 3, 2);
-  const oak = createOakParquetMaps(384, aniso, [168, 130, 88], 91);
-  const basaltTile = createBasaltMaps(384, aniso, true, 203);
-  const basaltSolid = createBasaltMaps(384, aniso, false, 241);
+  // Upgraded crisp high-res procedural PBR map sets (instant sharp surface relief before & alongside 2K Poly Haven streams!)
+  const trav = createTravertineMaps(512, aniso, 11, [212, 204, 190], 3, 2);
+  const oak = createOakParquetMaps(512, aniso, [168, 130, 88], 91);
+  const basaltTile = createBasaltMaps(1024, aniso, true, 203);
+  const basaltSolid = createBasaltMaps(1024, aniso, false, 241);
   const plasterShared = createPlasterMaps(256, aniso, [228, 224, 218], 71, false);
 
   // Authentic Peter-Zumthor Therme Vals Quartzite: cool silver-blue-green horizontal sedimentary strata
   // Variant A: large-format architectural wall slabs (3 courses x 2 wide slabs, ZERO brick look or repeating W-vein)
   // Variant B: 100% seamless joint-free monolithic honed stone for plinths, curbs, altars & vanities
   const buildValserMaps = (slabbed: boolean, seed: number) => {
-    const sz = 512;
+    const sz = 1024;
     const fbm = makeTileNoise(24, seed);
     const fine = makeTileNoise(32, seed + 17);
     const h = new Float32Array(sz * sz);
@@ -568,12 +568,12 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   track(valserMonolithMaps.roughnessMap);
 
   const barkOl = createBarkMaps(256, aniso, 'olive');
-  const barkBi = createBarkMaps(256, aniso, 'birch');
+  const barkBi = createBarkMaps(1024, aniso, 'birch');
   const gravelMaps = createGravelAndPebbleMaps(256, aniso, false, 501);
   const pebbleMaps = createGravelAndPebbleMaps(256, aniso, true, 607);
   // Mossy Alpine granite boulder maps (layered mineral speckling + olive-moss patina)
   const boulderMaps = (() => {
-    const sz = 256;
+    const sz = 512;
     const fbm = makeTileNoise(24, 701);
     const mossN = makeTileNoise(16, 733);
     const h = new Float32Array(sz * sz);
@@ -830,7 +830,52 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
       envMapIntensity: 0.48,
     }),
   );
-  // Weathered Smoked-Larch Timber Deck (1024x1024 grain + plank joints + stainless bolts) for North Lake Pier!
+  // Shared seamless 512×512 high-frequency mineral micro-grain normal map for close-up razor sharpness!
+  const microNormTex = track((() => {
+    const mSz = 512;
+    const mNoise = makeTileNoise(32, 919);
+    const mFine = makeTileNoise(64, 977);
+    const mh = new Float32Array(mSz * mSz);
+    for (let y = 0; y < mSz; y++) {
+      const v = y / mSz;
+      for (let x = 0; x < mSz; x++) {
+        const u = x / mSz;
+        mh[y * mSz + x] = mNoise(u, v, 3, 12) * 0.55 + mFine(u, v, 2, 24) * 0.45;
+      }
+    }
+    const tex = buildNormalFromHeight(mh, mSz, 1.85);
+    tex.anisotropy = aniso;
+    return tex;
+  })());
+
+  // Safe multi-scale micro-detail injector: ONLY modifies after #include <normal_fragment_maps> (never touches faceDirection!)
+  const attachMicroDetail = (mat: THREE.MeshStandardMaterial, scale = 14.0, strength = 0.24) => {
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uMicroNorm = { value: microNormTex };
+      shader.uniforms.uMicroScale = { value: scale };
+      shader.uniforms.uMicroStrength = { value: strength };
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform sampler2D uMicroNorm;
+           uniform float uMicroScale;
+           uniform float uMicroStrength;`,
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+           #ifdef USE_MAP
+             vec3 microN = texture2D(uMicroNorm, vMapUv * uMicroScale).xyz * 2.0 - 1.0;
+             normal = normalize(normal + vec3(microN.xy, 0.0) * uMicroStrength);
+             roughnessFactor = clamp(roughnessFactor + microN.x * 0.08, 0.15, 0.98);
+           #endif`,
+        );
+    };
+  };
+
+  // Weathered Smoked-Larch Timber Deck (1024x1024 grain + matching normal map + plank joints + stainless bolts) for North Lake Pier!
+  const pierDeckHeight = new Float32Array(1024 * 1024);
   const pierDeckMap = track(
     makeCanvasTex(1024, (ctx, sz) => {
       ctx.fillStyle = '#241a12';
@@ -861,11 +906,19 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
           ctx.beginPath(); ctx.arc(jx + dx, y0 + ph * fy, 2.8, 0, Math.PI * 2); ctx.fill();
         }
       }
+      const pImg = ctx.getImageData(0, 0, sz, sz).data;
+      for (let i = 0; i < pierDeckHeight.length; i++) {
+        pierDeckHeight[i] = pImg[i * 4] / 255;
+      }
     }, true),
   );
+  const pierDeckNormalMap = track(buildNormalFromHeight(pierDeckHeight, 1024, 3.8));
+  pierDeckNormalMap.anisotropy = aniso;
   const pierDeck = track(
     new THREE.MeshPhysicalMaterial({
       map: configTex(pierDeckMap, 2.2, 2.8, aniso),
+      normalMap: configTex(pierDeckNormalMap, 2.2, 2.8, aniso),
+      normalScale: new THREE.Vector2(0.55, 0.55),
       color: '#e6d8c8',
       roughness: 0.62,
       metalness: 0.02,
@@ -1008,7 +1061,20 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     if (m.roughnessMap) track(m.roughnessMap);
   });
 
-  // Stream REAL CC0 Poly Haven 1K Photogrammetry PBR textures seamlessly in-place!
+  // Attach crisp multi-scale mineral micro-detail to opaque architectural materials!
+  attachMicroDetail(travertine, 14.0, 0.24);
+  attachMicroDetail(travertineDark, 14.0, 0.24);
+  attachMicroDetail(travertineSmooth, 12.0, 0.20);
+  attachMicroDetail(travertineFloor, 18.0, 0.18);
+  attachMicroDetail(valserQuartzite, 14.0, 0.28);
+  attachMicroDetail(valserMonolith, 12.0, 0.26);
+  attachMicroDetail(basaltFloor, 16.0, 0.22);
+  attachMicroDetail(basaltWall, 12.0, 0.26);
+  attachMicroDetail(plasterWarm, 16.0, 0.20);
+  attachMicroDetail(plasterDark, 16.0, 0.22);
+  attachMicroDetail(cofferedConcrete, 14.0, 0.26);
+
+  // Stream REAL CC0 Poly Haven 2K Photogrammetry PBR textures seamlessly in-place!
   const texLoader = new THREE.TextureLoader();
   const applyPolyHavenSet = (
     name: string,
@@ -1054,28 +1120,28 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   };
 
   applyPolyHavenSet('travertine', [
-    { mat: travertine, rx: 1.4, ry: 1.4, normScale: 0.55, rough: 0.80 },
-    { mat: travertineDark, rx: 1.4, ry: 1.4, normScale: 0.55, rough: 0.74 },
-    { mat: travertineFloor, rx: 4.5, ry: 4.5, normScale: 0.24, rough: 0.58 },
+    { mat: travertine, rx: 1.4, ry: 1.4, normScale: 0.72, rough: 0.80 },
+    { mat: travertineDark, rx: 1.4, ry: 1.4, normScale: 0.72, rough: 0.74 },
+    { mat: travertineFloor, rx: 4.5, ry: 4.5, normScale: 0.34, rough: 0.56 },
   ]);
   applyPolyHavenSet('concrete', [
-    { mat: cofferedConcrete, rx: 3.5, ry: 2.0, normScale: 0.65, rough: 0.88 },
+    { mat: cofferedConcrete, rx: 3.5, ry: 2.0, normScale: 0.78, rough: 0.88 },
   ]);
-  // Note: Keep crisp procedural horizontal Valser Quarzit, dark honed basaltWall & seamless herringbone oak!
+  // Note: Keep crisp 1K procedural horizontal Valser Quarzit, dark honed basaltWall/basaltFloor & seamless herringbone oak!
   applyPolyHavenSet('plaster', [
-    { mat: plasterWarm, rx: 3.2, ry: 2.2, normScale: 0.30, rough: 0.92 },
-    { mat: plasterDark, rx: 3.2, ry: 2.2, normScale: 0.32, rough: 0.86 },
-    { mat: travertineSmooth, rx: 2.0, ry: 2.0, normScale: 0.20, rough: 0.74 },
+    { mat: plasterWarm, rx: 3.2, ry: 2.2, normScale: 0.42, rough: 0.92 },
+    { mat: plasterDark, rx: 3.2, ry: 2.2, normScale: 0.44, rough: 0.86 },
+    { mat: travertineSmooth, rx: 2.0, ry: 2.0, normScale: 0.28, rough: 0.74 },
   ]);
   applyPolyHavenSet('pebbles', [
-    { mat: gravel, rx: 5.5, ry: 6.5, normScale: 0.95, rough: 0.94 },
-    { mat: pebbleBed, rx: 3.5, ry: 3.5, normScale: 0.95, rough: 0.62 },
+    { mat: gravel, rx: 5.5, ry: 6.5, normScale: 1.05, rough: 0.94 },
+    { mat: pebbleBed, rx: 3.5, ry: 3.5, normScale: 1.05, rough: 0.62 },
   ]);
   applyPolyHavenSet('bark', [
-    { mat: barkOlive, rx: 2.0, ry: 4.0, normScale: 1.05, rough: 0.92 },
+    { mat: barkOlive, rx: 2.0, ry: 4.0, normScale: 1.15, rough: 0.92 },
   ]);
   applyPolyHavenSet('parquet', [
-    { mat: oakParquet, rx: 5.0, ry: 6.0, normScale: 0.42, skipArm: true },
+    { mat: oakParquet, rx: 5.0, ry: 6.0, normScale: 0.56, skipArm: true },
   ]);
   applyPolyHavenSet('basalt', [
     { mat: boulderStone, rx: 2.2, ry: 2.2, normScale: 1.25, rough: 0.88 },

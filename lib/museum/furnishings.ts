@@ -124,8 +124,8 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
   );
 
   const darkPlinthMat = track(mats.travertineSmooth.clone());
-  darkPlinthMat.color.set('#565f6d');
-  darkPlinthMat.roughness = 0.56;
+  darkPlinthMat.color.set('#5e6776');
+  darkPlinthMat.roughness = 0.54;
   darkPlinthMat.envMapIntensity = 0.72;
   if (darkPlinthMat.map) {
     darkPlinthMat.map = darkPlinthMat.map.clone();
@@ -145,7 +145,11 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
     darkPlinthMat.roughnessMap.needsUpdate = true;
     track(darkPlinthMat.roughnessMap);
   }
-  darkPlinthMat.normalScale.set(0.42, 0.42);
+  darkPlinthMat.normalScale.set(0.58, 0.58);
+  const vitrineCapMat = track(mats.bronzeDark.clone());
+  vitrineCapMat.color.set('#383b42');
+  vitrineCapMat.emissive.set('#14151a');
+  vitrineCapMat.emissiveIntensity = 0.48;
 
   // 1. Illuminated Low-Iron Glass Display Vitrines
   for (const v of VITRINES) {
@@ -214,7 +218,7 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
       }
     }
     const capGeo = track(new THREE.BoxGeometry(v.w, 0.075, v.d));
-    const cap = new THREE.Mesh(capGeo, mats.bronzeDark);
+    const cap = new THREE.Mesh(capGeo, vitrineCapMat);
     cap.position.y = v.plinthH + 0.03 + v.glassH + 0.035;
     cap.castShadow = true;
     g.add(cap);

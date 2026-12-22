@@ -151,13 +151,16 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
         ruv.xy += n.xz * uRippleStrength * distFade * 4.5;
         vec3 reflCol = clamp(texture2DProj(tDiffuse, ruv).rgb, vec3(0.0), vec3(1.8));
 
-        // Soft organic underwater shimmer (low-frequency to eliminate moire/rainbow under DoF!)
-        float c1 = wFbm(vWorldPos.xz * 0.85 + vec2(uTime * 0.14, -uTime * 0.11) + n.xz * 1.1);
-        float c2 = wFbm(vWorldPos.xz * 1.35 + vec2(-uTime * 0.11, uTime * 0.15) - n.xz * 1.0);
-        float caustic = pow(clamp(1.0 - abs(c1 - c2) * 2.8, 0.0, 1.0), 4.0) * (uCaustic * 0.25);
+        // Crisp dual-layer interference caustic web (luminosity inspired by Afterlight Bassin des Iris, HDR-clamped!)
+        float c1 = wFbm(vWorldPos.xz * 0.95 + vec2(uTime * 0.16, -uTime * 0.12) + n.xz * 1.35);
+        float c2 = wFbm(vWorldPos.xz * 1.52 + vec2(-uTime * 0.13, uTime * 0.17) - n.xz * 1.15);
+        float causticA = pow(clamp(1.0 - abs(c1 - c2) * 3.2, 0.0, 1.0), 5.0) * (uCaustic * 0.55);
+        float c3 = wFbm(vWorldPos.xz * 2.15 + vec2(uTime * 0.09, uTime * 0.14) + n.zx * 0.8);
+        float causticB = pow(clamp(1.0 - abs(c2 - c3) * 3.6, 0.0, 1.0), 6.0) * (uCaustic * 0.28);
+        float caustic = clamp(causticA + causticB, 0.0, 0.65);
 
         vec3 baseWater = mix(uDeepColor, uShallowColor, clamp((1.0 - fresnel) * 0.65, 0.0, 1.0));
-        baseWater += vec3(0.65, 0.82, 0.92) * caustic;
+        baseWater += mix(vec3(0.55, 0.84, 0.96), vec3(0.96, 0.88, 0.72), 0.35) * caustic;
 
         vec3 col = clamp(mix(baseWater, reflCol, clamp(fresnel * uReflectivity + 0.30, 0.0, 0.97)), vec3(0.0), vec3(2.2));
 
@@ -380,10 +383,13 @@ export function createAlpineLakeSurface(width = 640, depth = 340): AnimatedWater
         float hCross = waterHeight(mat2(0.54, -0.84, 0.84, 0.54) * vWorldPos.xz, uTime * 1.12, 0.14, 0.10);
         float hCrossX = waterHeight(mat2(0.54, -0.84, 0.84, 0.54) * (vWorldPos.xz + vec2(eps, 0.0)), uTime * 1.12, 0.14, 0.10);
         float hCrossZ = waterHeight(mat2(0.54, -0.84, 0.84, 0.54) * (vWorldPos.xz + vec2(0.0, eps)), uTime * 1.12, 0.14, 0.10);
+        float hCap = waterHeight(mat2(0.28, 0.96, -0.96, 0.28) * vWorldPos.xz, uTime * 1.45, 0.42, 0.14);
+        float hCapX = waterHeight(mat2(0.28, 0.96, -0.96, 0.28) * (vWorldPos.xz + vec2(eps * 0.5, 0.0)), uTime * 1.45, 0.42, 0.14);
+        float hCapZ = waterHeight(mat2(0.28, 0.96, -0.96, 0.28) * (vWorldPos.xz + vec2(0.0, eps * 0.5)), uTime * 1.45, 0.42, 0.14);
         vec3 n = normalize(vec3(
-          ((hC - hX) * 0.55 + (hCross - hCrossX) * 0.28),
+          ((hC - hX) * 0.58 + (hCross - hCrossX) * 0.30 + (hCap - hCapX) * 0.22),
           1.0,
-          ((hC - hZ) * 0.55 + (hCross - hCrossZ) * 0.28)
+          ((hC - hZ) * 0.58 + (hCross - hCrossZ) * 0.30 + (hCap - hCapZ) * 0.22)
         ));
 
         vec3 V = normalize(cameraPosition - vWorldPos);

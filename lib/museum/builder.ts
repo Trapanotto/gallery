@@ -630,12 +630,68 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     group.add(new THREE.Mesh(mergedRibs, mats.travertineDark));
   }
 
-  // Bronze Oculus Compression Ring & delicate radial skylight mullions
+  // Deep Recessed Classical Pantheon Dome Coffers (hollow 4-bar stepped frames + dark recessed shadow backing + gilded rosettes!)
+  const makeHollowCofferGeo = () => {
+    const parts: THREE.BufferGeometry[] = [];
+    const barT = 0.16;
+    const barD = 0.24;
+    const span = 1.62;
+    const topBar = new THREE.BoxGeometry(span, barT, barD); topBar.translate(0, span * 0.5 - barT * 0.5, 0); parts.push(topBar);
+    const botBar = new THREE.BoxGeometry(span, barT, barD); botBar.translate(0, -span * 0.5 + barT * 0.5, 0); parts.push(botBar);
+    const leftBar = new THREE.BoxGeometry(barT, span - barT * 2, barD); leftBar.translate(-span * 0.5 + barT * 0.5, 0, 0); parts.push(leftBar);
+    const rightBar = new THREE.BoxGeometry(barT, span - barT * 2, barD); rightBar.translate(span * 0.5 - barT * 0.5, 0, 0); parts.push(rightBar);
+    const merged = mergeGeometries(parts, false)!;
+    parts.forEach((p) => p.dispose());
+    return merged;
+  };
+  const cofferFrameGeo = trackGeo(makeHollowCofferGeo());
+  const cofferBackGeo = trackGeo(new THREE.PlaneGeometry(1.30, 1.30));
+  const cofferBackMat = trackMat(new THREE.MeshStandardMaterial({ color: '#473f33', roughness: 0.94, metalness: 0.0, envMapIntensity: 0.12 }));
+  const cofferRosGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.17, 0.09, 12));
+  cofferRosGeo.rotateX(Math.PI / 2);
+  const cofferCount = domeRings * domeMeridians;
+  const cofferFrameInst = new THREE.InstancedMesh(cofferFrameGeo, mats.travertineDark, cofferCount);
+  const cofferBackInst = new THREE.InstancedMesh(cofferBackGeo, cofferBackMat, cofferCount);
+  const cofferRosInst = new THREE.InstancedMesh(cofferRosGeo, mats.brass, cofferCount);
+  const cDummy = new THREE.Object3D();
+  const cPos = new THREE.Vector3();
+  const cCenter = new THREE.Vector3(0, DIMENSIONS.ROTUNDA_SPRING_Y * 0.6, 0);
+  let cIdx = 0;
+  for (let r = 0; r < domeRings; r++) {
+    const tMid = (r + 0.5) / domeRings;
+    const radMid = THREE.MathUtils.lerp(DIMENSIONS.ROTUNDA_OUTER_R - 0.08, DIMENSIONS.ROTUNDA_OCULUS_R + 0.08, tMid * 0.9 + tMid * tMid * 0.1);
+    const yMid = DIMENSIONS.ROTUNDA_SPRING_Y + Math.sin(tMid * Math.PI * 0.5) * DIMENSIONS.ROTUNDA_DOME_HEIGHT;
+    const bayScale = THREE.MathUtils.lerp(1.42, 0.62, tMid);
+    for (let m = 0; m < domeMeridians; m++) {
+      const a = ((m + 0.5) / domeMeridians) * Math.PI * 2;
+      cPos.set(Math.cos(a) * radMid, yMid, Math.sin(a) * radMid);
+      cDummy.position.copy(cPos);
+      cDummy.lookAt(cCenter);
+      cDummy.scale.set(bayScale, bayScale * 0.92, 1.0);
+      cDummy.updateMatrix();
+      cofferFrameInst.setMatrixAt(cIdx, cDummy.matrix);
+      cDummy.translateZ(0.02);
+      cDummy.updateMatrix();
+      cofferBackInst.setMatrixAt(cIdx, cDummy.matrix);
+      cDummy.scale.set(bayScale * 0.72, bayScale * 0.72, 1.0);
+      cDummy.translateZ(0.08);
+      cDummy.updateMatrix();
+      cofferRosInst.setMatrixAt(cIdx, cDummy.matrix);
+      cIdx++;
+    }
+  }
+  cofferFrameInst.instanceMatrix.needsUpdate = true;
+  cofferBackInst.instanceMatrix.needsUpdate = true;
+  cofferRosInst.instanceMatrix.needsUpdate = true;
+  group.add(cofferFrameInst, cofferBackInst, cofferRosInst);
+
+  // Bronze Oculus Compression Ring & delicate radial skylight mullions (casting real architectural shadows!)
   const oculusY = DIMENSIONS.ROTUNDA_SPRING_Y + DIMENSIONS.ROTUNDA_DOME_HEIGHT;
   const oculusRingGeo = trackGeo(new THREE.TorusGeometry(DIMENSIONS.ROTUNDA_OCULUS_R, 0.34, 14, 48));
   oculusRingGeo.rotateX(Math.PI / 2);
   const oculusRing = new THREE.Mesh(oculusRingGeo, mats.bronzeDark);
   oculusRing.position.y = oculusY;
+  oculusRing.castShadow = true;
   group.add(oculusRing);
 
   const oculusBrassGeo = trackGeo(new THREE.TorusGeometry(DIMENSIONS.ROTUNDA_OCULUS_R - 0.18, 0.06, 8, 48));
@@ -644,14 +700,65 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   oculusBrass.position.y = oculusY - 0.24;
   group.add(oculusBrass);
 
-  // Subtle architectural glass louver spokes across Oculus (lets sky shine crisply through!)
+  // Subtle architectural glass louver spokes across Oculus (casts crisp sunlit shadow bars!)
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI;
-    const sp = addBoxMesh(DIMENSIONS.ROTUNDA_OCULUS_R * 2, 0.16, 0.07, 0, oculusY + 0.1, 0, mats.bronzeDark);
+    const sp = addBoxMesh(DIMENSIONS.ROTUNDA_OCULUS_R * 2, 0.16, 0.07, 0, oculusY + 0.1, 0, mats.bronzeDark, true, false);
     sp.rotation.y = a;
   }
 
-  // Volumetric God-Ray Shaft descending from the Oculus onto the Reflecting Pool
+  // Sculptural Brushed-Brass & Frosted-Alabaster Museum Wall Sconces (Rotunda piers + Oneiric wall piers — 2 InstancedMeshes!)
+  const sconceBracketGeo = trackGeo(new THREE.BoxGeometry(0.11, 0.56, 0.10));
+  const sconceDiffGeo = trackGeo(new THREE.CylinderGeometry(0.045, 0.045, 0.44, 12));
+  const sconceDiffMat = trackMat(new THREE.MeshStandardMaterial({ color: '#fff2d8', emissive: '#ffcf8a', emissiveIntensity: 1.35, roughness: 0.32 }));
+  const sconcePositions: Array<{ x: number; y: number; z: number; rotY: number }> = [];
+  // 8 Rotunda drum sconces (skip South/North/Wing openings)
+  for (let i = 0; i < 8; i++) {
+    const ang = ((i + 0.5) / 8) * Math.PI * 2;
+    const r = DIMENSIONS.ROTUNDA_OUTER_R - 0.42;
+    const sx = Math.cos(ang) * r;
+    const sz = Math.sin(ang) * r;
+    if (Math.abs(sx) < 6.2 && sz > 8) continue;
+    if (Math.abs(sx) < 12.5 && sz < -8) continue;
+    if (Math.abs(sx) > 12 && Math.abs(sz) < 5.5) continue;
+    sconcePositions.push({ x: sx, y: 3.1, z: sz, rotY: -ang - Math.PI / 2 });
+  }
+  // Fill Rotunda piers + Oneiric wing piers up to 16 crisp museum sconces
+  const extraSconces: Array<[number, number, number, number]> = [
+    [-12.2, 3.1, 11.2, Math.PI * 0.25],
+    [12.2, 3.1, 11.2, -Math.PI * 0.25],
+    [-12.2, 3.1, -11.2, Math.PI * 0.75],
+    [12.2, 3.1, -11.2, -Math.PI * 0.75],
+    [22.5, 2.7, -27.55, 0],
+    [36.0, 2.7, -27.55, 0],
+    [49.5, 2.7, -27.55, 0],
+    [22.5, 2.7, 13.55, Math.PI],
+    [36.0, 2.7, 13.55, Math.PI],
+    [49.5, 2.7, 13.55, Math.PI],
+    [53.55, 2.7, -14.0, -Math.PI / 2],
+    [53.55, 2.7, 2.0, -Math.PI / 2],
+  ];
+  for (const [ex, ey, ez, er] of extraSconces) {
+    if (sconcePositions.length >= 16) break;
+    sconcePositions.push({ x: ex, y: ey, z: ez, rotY: er });
+  }
+  const sconceBracketInst = new THREE.InstancedMesh(sconceBracketGeo, mats.brass, sconcePositions.length);
+  const sconceDiffInst = new THREE.InstancedMesh(sconceDiffGeo, sconceDiffMat, sconcePositions.length);
+  sconcePositions.forEach((sp, i) => {
+    cDummy.position.set(sp.x, sp.y, sp.z);
+    cDummy.rotation.set(0, sp.rotY, 0);
+    cDummy.scale.setScalar(1.0);
+    cDummy.updateMatrix();
+    sconceBracketInst.setMatrixAt(i, cDummy.matrix);
+    cDummy.translateZ(0.085);
+    cDummy.updateMatrix();
+    sconceDiffInst.setMatrixAt(i, cDummy.matrix);
+  });
+  sconceBracketInst.instanceMatrix.needsUpdate = true;
+  sconceDiffInst.instanceMatrix.needsUpdate = true;
+  group.add(sconceBracketInst, sconceDiffInst);
+
+  // Volumetric God-Ray Shaft descending from the Oculus onto the Reflecting Pool (with streaky beam modulation!)
   const godRayGeo = trackGeo(new THREE.CylinderGeometry(DIMENSIONS.ROTUNDA_OCULUS_R - 0.35, 6.4, oculusY + 1.0, 48, 1, true));
   const godRayMat = trackMat(
     new THREE.ShaderMaterial({
@@ -661,7 +768,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       side: THREE.DoubleSide,
       uniforms: {
         uColor: { value: new THREE.Color('#fff1d4') },
-        uOpacity: { value: 0.075 },
+        uOpacity: { value: 0.13 },
+        uTime: { value: 0 },
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
@@ -678,13 +786,15 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       fragmentShader: /* glsl */ `
         uniform vec3 uColor;
         uniform float uOpacity;
+        uniform float uTime;
         varying vec2 vUv;
         varying vec3 vNormalV;
         varying vec3 vViewDir;
         void main() {
-          float edgeFade = pow(abs(dot(vNormalV, vViewDir)), 1.75);
+          float edgeFade = pow(abs(dot(vNormalV, vViewDir)), 1.9);
           float vertFade = smoothstep(0.0, 0.32, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
-          float alpha = edgeFade * vertFade * uOpacity;
+          float streak = 0.70 + 0.30 * sin(vUv.x * 25.1327 + uTime * 0.14) * sin(vUv.x * 12.566 - uTime * 0.09 + 1.4);
+          float alpha = edgeFade * vertFade * streak * uOpacity;
           gl_FragColor = vec4(uColor, alpha);
         }
       `,
@@ -706,27 +816,36 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   ctShaft.userData.skipGTAO = true;
   group.add(ctShaft);
 
-  // Subtle North Alpine Belvedere window sunbeam shaft (gentle high angle so it never looks like a gold rectangle!)
+  // Subtle North Alpine Belvedere window sunbeam shaft angled softly through mullions
   const winShaftGeo = trackGeo(new THREE.CylinderGeometry(4.2, 6.4, 13.5, 24, 1, true));
   const winShaft = new THREE.Mesh(winShaftGeo, godRayMat);
   winShaft.position.set(-2.4, 8.2, -31.8);
   winShaft.rotation.x = 0.72;
   winShaft.rotation.z = -0.22;
   winShaft.userData.skipGTAO = true;
-  winShaft.visible = false;
+  winShaft.visible = true;
   group.add(winShaft);
 
-  // Ultra-subtle sunlit drifting dust motes (delicate feathered sprites — zero dead-pixel noise!)
+  // Sunlit drifting dust motes across Rotunda Oculus & Helvetia Courtyard (160 delicate feathered sprites!)
   const dustTex = makeSoftDotTexture();
   disposables.push(dustTex);
-  const dustCount = 48;
+  const dustCount = 160;
   const dustPos = new Float32Array(dustCount * 3);
   for (let i = 0; i < dustCount; i++) {
-    const a = (i * 2.3999) % (Math.PI * 2);
-    const r = Math.sqrt((i % 23) / 23) * 4.4;
-    dustPos[i * 3] = Math.cos(a) * r;
-    dustPos[i * 3 + 1] = 2.6 + ((i * 0.87) % 12.5);
-    dustPos[i * 3 + 2] = Math.sin(a) * r;
+    if (i < 104) {
+      const a = (i * 2.3999) % (Math.PI * 2);
+      const r = Math.sqrt(((i * 7) % 53) / 53) * 5.2;
+      dustPos[i * 3] = Math.cos(a) * r;
+      dustPos[i * 3 + 1] = 2.0 + ((i * 0.73) % 13.5);
+      dustPos[i * 3 + 2] = Math.sin(a) * r;
+    } else {
+      const j = i - 104;
+      const a = (j * 2.3999) % (Math.PI * 2);
+      const r = Math.sqrt(((j * 5) % 29) / 29) * 4.5;
+      dustPos[i * 3] = -36.0 + Math.cos(a) * r;
+      dustPos[i * 3 + 1] = 1.6 + ((j * 0.61) % 8.5);
+      dustPos[i * 3 + 2] = -6.0 + Math.sin(a) * r;
+    }
   }
   const dustGeo = trackGeo(new THREE.BufferGeometry());
   dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
@@ -736,7 +855,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       map: dustTex,
       size: 0.08,
       transparent: true,
-      opacity: 0.11,
+      opacity: 0.14,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     }),
@@ -775,6 +894,31 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   const curbBrass = new THREE.Mesh(curbBrassGeo, mats.brass);
   curbBrass.position.y = 0.283;
   group.add(curbBrass);
+  // Recessed slotted dark-bronze perimeter overflow drain grate ring (inspired by Afterlight pool coping detail!)
+  const drainCan = document.createElement('canvas');
+  drainCan.width = 256;
+  drainCan.height = 64;
+  const dCtx = drainCan.getContext('2d')!;
+  dCtx.fillStyle = '#101012';
+  dCtx.fillRect(0, 0, 256, 64);
+  dCtx.fillStyle = '#473e30';
+  dCtx.fillRect(0, 0, 256, 7);
+  dCtx.fillRect(0, 57, 256, 7);
+  for (let gx = 0; gx < 256; gx += 16) {
+    dCtx.fillRect(gx, 7, 7, 50);
+  }
+  const drainTex = new THREE.CanvasTexture(drainCan);
+  drainTex.wrapS = drainTex.wrapT = THREE.RepeatWrapping;
+  drainTex.repeat.set(36, 1);
+  drainTex.colorSpace = THREE.SRGBColorSpace;
+  disposables.push(drainTex);
+  const drainRingGeo = trackGeo(new THREE.RingGeometry(DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.14, DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.38, 96));
+  drainRingGeo.rotateX(-Math.PI / 2);
+  const drainRingMat = trackMat(new THREE.MeshStandardMaterial({ map: drainTex, metalness: 0.72, roughness: 0.42, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+  const drainRing = new THREE.Mesh(drainRingGeo, drainRingMat);
+  drainRing.position.y = 0.008;
+  drainRing.receiveShadow = true;
+  group.add(drainRing);
   addContactShadow(0, 0, 0, DIMENSIONS.ROTUNDA_POOL_CURB_R * 2.25, DIMENSIONS.ROTUNDA_POOL_CURB_R * 2.25);
 
   // Subtle wet dark-stone inner waterline ring hiding basin wall seam
@@ -801,15 +945,15 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   const rotWaterGeo = new THREE.CircleGeometry(DIMENSIONS.ROTUNDA_POOL_R + 0.08, 48);
   const rotWater = createReflectivePool({
     geometry: rotWaterGeo,
-    textureSize: 512,
+    textureSize: 768,
     deepColor: '#09151c',
     shallowColor: '#11222b',
-    rippleStrength: 0.002,
+    rippleStrength: 0.0025,
     rippleFreq: 0.48,
     rippleSpeed: 0.12,
     reflectivity: 0.96,
     opacity: 0.96,
-    causticIntensity: 0.0,
+    causticIntensity: 0.22,
     updateInterval: 2,
     phaseOffset: 0,
   });
@@ -1183,7 +1327,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
           sk.position.set(lx, H - 0.02, lz);
           group.add(sk);
           for (let b = -3; b <= 3; b++) {
-            addBox(7.2, 0.24, 0.06, lx, H - 0.18, lz + b * 0.9, mats.louverOak);
+            addBox(7.2, 0.24, 0.06, lx, H - 0.18, lz + b * 0.9, mats.louverOak, true, false);
           }
         }
       }
@@ -1194,12 +1338,12 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         sk.position.set(lx, H - 0.02, -6.0);
         group.add(sk);
         for (let b = -6; b <= 6; b++) {
-          addBox(6.8, 0.22, 0.06, lx, H - 0.18, -6.0 + b * 0.92, mats.louverOak);
+          addBox(6.8, 0.22, 0.06, lx, H - 0.18, -6.0 + b * 0.92, mats.louverOak, true, false);
         }
       }
     } else {
-      // Oneiric Nocturnal Cathedral: lifted dark-slate acoustic ceiling (zero #000000 crush!) + ribbed arches + brass rings
-      addBox(36.2, 0.5, 42.8, 36.1, H + 0.25, -7.0, oneiricSoffitMat);
+      // Oneiric Nocturnal Cathedral: lifted dark-slate acoustic ceiling (casts shadows to seal sun!) + ribbed arches + brass rings
+      addBox(36.2, 0.5, 42.8, 36.1, H + 0.25, -7.0, oneiricSoffitMat, true, true);
       for (let z = -24; z <= 10; z += 6.8) {
         addBox(35.8, 0.45, 0.38, cx, H - 0.22, z, mats.bronzeDark);
         addBox(35.8, 0.055, 0.12, cx, H - 0.46, z, warmCoveMat);
@@ -1323,7 +1467,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         rippleSpeed: 0.22,
         reflectivity: 0.84,
         opacity: 0.78,
-        causticIntensity: 0.32,
+        causticIntensity: 0.48,
         updateInterval: 2,
         phaseOffset: 1,
       });
@@ -1372,7 +1516,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
 
       const mirrorWater = createReflectivePool({
         geometry: new THREE.PlaneGeometry(aW - 0.28, aD - 0.28),
-        textureSize: 512,
+        textureSize: 768,
         deepColor: '#03060c',
         shallowColor: '#08101c',
         rippleStrength: 0.005,
@@ -1707,10 +1851,11 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       courtyardDoorPivot.rotation.y = courtyardAngle;
 
       for (const p of pools) p.update(time, sunDir, sunColor);
+      godRayMat.uniforms.uTime.value = time;
       foliage.update(time);
       furnishings.update(time);
       sanctuary.update(dt, time, playerPos);
-      dustPoints.rotation.y = time * 0.012;
+      dustPoints.rotation.y = time * 0.008;
       dustPoints.position.y = Math.sin(time * 0.35) * 0.14;
     },
     dispose: () => {

@@ -32,7 +32,7 @@ const MOOD_PRESETS: Record<
   }
 > = {
   morning: {
-    sunDir: [0.74, 0.30, -0.60],
+    sunDir: [0.64, 0.44, -0.62],
     sunColor: '#ffe9c4',
     skyZenith: '#215292',
     skyHorizon: '#bdd7ed',
@@ -41,7 +41,7 @@ const MOOD_PRESETS: Record<
     fogColor: '#bcd3e7',
   },
   golden: {
-    sunDir: [-0.72, 0.24, -0.65],
+    sunDir: [-0.68, 0.30, -0.66],
     sunColor: '#ffa95c',
     skyZenith: '#213a66',
     skyHorizon: '#e59962',
@@ -360,14 +360,15 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     ridgeMesh(520, 96, 128, 32, -138, 34, 9.2, true),
   ];
 
-  // Near exterior stone terrace extending smoothly beyond the Belvedere panoramic window (large-format honed limestone pavers!)
+  // Near exterior stone terrace extending smoothly beyond the Belvedere panoramic window (1024x1024 limestone pavers + normal map!)
   const pCan = document.createElement('canvas');
-  pCan.width = pCan.height = 512;
+  pCan.width = pCan.height = 1024;
   const pCtx = pCan.getContext('2d')!;
+  const pHgt = new Float32Array(1024 * 1024);
   const tiles = 4;
-  const tileSz = 512 / tiles;
-  pCtx.fillStyle = '#5c5750';
-  pCtx.fillRect(0, 0, 512, 512);
+  const tileSz = 1024 / tiles;
+  pCtx.fillStyle = '#4c4740';
+  pCtx.fillRect(0, 0, 1024, 1024);
   for (let ty = 0; ty < tiles; ty++) {
     for (let tx = 0; tx < tiles; tx++) {
       const hVal = hash2D(tx, ty, 31.4);
@@ -376,27 +377,52 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       const g = Math.round(135 * tone);
       const b = Math.round(124 * tone);
       pCtx.fillStyle = `rgb(${r},${g},${b})`;
-      pCtx.fillRect(tx * tileSz + 2, ty * tileSz + 2, tileSz - 4, tileSz - 4);
+      pCtx.fillRect(tx * tileSz + 3, ty * tileSz + 3, tileSz - 6, tileSz - 6);
       // Subtle mineral flecks & limestone variation inside each slab
-      for (let k = 0; k < 55; k++) {
-        const fx = tx * tileSz + 4 + hash2D(tx * 17 + k, ty * 13, 5.1) * (tileSz - 8);
-        const fy = ty * tileSz + 4 + hash2D(tx * 11, ty * 23 + k, 8.7) * (tileSz - 8);
+      for (let k = 0; k < 160; k++) {
+        const fx = tx * tileSz + 6 + hash2D(tx * 17 + k, ty * 13, 5.1) * (tileSz - 12);
+        const fy = ty * tileSz + 6 + hash2D(tx * 11, ty * 23 + k, 8.7) * (tileSz - 12);
         const dark = k % 2 === 0;
-        pCtx.fillStyle = dark ? 'rgba(62,56,48,0.08)' : 'rgba(232,226,216,0.09)';
-        pCtx.fillRect(fx, fy, 4 + (k % 9), 2 + (k % 4));
+        pCtx.fillStyle = dark ? 'rgba(62,56,48,0.09)' : 'rgba(232,226,216,0.10)';
+        pCtx.fillRect(fx, fy, 4 + (k % 12), 2 + (k % 6));
       }
-      // Whisper-subtle inner chamfer highlight
-      pCtx.strokeStyle = 'rgba(232,226,216,0.16)';
-      pCtx.lineWidth = 1;
-      pCtx.strokeRect(tx * tileSz + 2.5, ty * tileSz + 2.5, tileSz - 5, tileSz - 5);
+      // Crisp inner chamfer highlight
+      pCtx.strokeStyle = 'rgba(232,226,216,0.18)';
+      pCtx.lineWidth = 1.5;
+      pCtx.strokeRect(tx * tileSz + 4, ty * tileSz + 4, tileSz - 8, tileSz - 8);
     }
   }
+  const pImgD = pCtx.getImageData(0, 0, 1024, 1024).data;
+  for (let i = 0; i < pHgt.length; i++) pHgt[i] = pImgD[i * 4] / 255;
+  const pNormCan = document.createElement('canvas');
+  pNormCan.width = pNormCan.height = 1024;
+  const pNCtx = pNormCan.getContext('2d')!;
+  const pNImg = pNCtx.createImageData(1024, 1024);
+  const pND = pNImg.data;
+  const sampPH = (x: number, y: number) => pHgt[((y + 1024) & 1023) * 1024 + ((x + 1024) & 1023)];
+  for (let y = 0; y < 1024; y++) {
+    for (let x = 0; x < 1024; x++) {
+      const gx = (sampPH(x + 1, y) - sampPH(x - 1, y)) * 4.2;
+      const gy = (sampPH(x, y + 1) - sampPH(x, y - 1)) * 4.2;
+      const inv = 1 / Math.hypot(gx, gy, 1);
+      const idx = (y * 1024 + x) * 4;
+      pND[idx] = Math.round((-gx * inv * 0.5 + 0.5) * 255);
+      pND[idx + 1] = Math.round((-gy * inv * 0.5 + 0.5) * 255);
+      pND[idx + 2] = Math.round((inv * 0.5 + 0.5) * 255);
+      pND[idx + 3] = 255;
+    }
+  }
+  pNCtx.putImageData(pNImg, 0, 0);
+  const pNormTex = new THREE.CanvasTexture(pNormCan);
+  pNormTex.wrapS = pNormTex.wrapT = THREE.RepeatWrapping;
+  pNormTex.repeat.set(7.5, 2.5);
+  pNormTex.anisotropy = 16;
   const pTex = new THREE.CanvasTexture(pCan);
   pTex.colorSpace = THREE.SRGBColorSpace;
   pTex.wrapS = pTex.wrapT = THREE.RepeatWrapping;
   pTex.repeat.set(7.5, 2.5);
-  pTex.anisotropy = 8;
-  const terraceMat = new THREE.MeshStandardMaterial({ map: pTex, roughness: 0.86, metalness: 0.02 });
+  pTex.anisotropy = 16;
+  const terraceMat = new THREE.MeshStandardMaterial({ map: pTex, normalMap: pNormTex, normalScale: new THREE.Vector2(0.55, 0.55), roughness: 0.84, metalness: 0.02 });
   const copingMat = new THREE.MeshStandardMaterial({ color: '#3b3935', roughness: 0.68, metalness: 0.08 });
   const bronzeRailMat = new THREE.MeshStandardMaterial({ color: '#32302d', metalness: 0.84, roughness: 0.32, envMapIntensity: 0.95 });
 
@@ -436,82 +462,82 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     group.add(post);
   }
 
-  // Stone descending steps onto Weathered Smoked-Larch Wooden Alpine Pier (Holzsteg, z in [-64.0, -50.8], y = -0.85)
+  // Stone descending steps onto 1024×1024 Weathered Smoked-Larch Wooden Alpine Pier (Holzsteg, z in [-64.0, -50.8], y = -0.85)
   const pierCan = document.createElement('canvas');
-  pierCan.width = pierCan.height = 512;
+  pierCan.width = pierCan.height = 1024;
   const pCtx2 = pierCan.getContext('2d')!;
   pCtx2.fillStyle = '#1f160f';
-  pCtx2.fillRect(0, 0, 512, 512);
+  pCtx2.fillRect(0, 0, 1024, 1024);
   const plankCount = 10;
-  const plankH = 512 / plankCount;
+  const plankH = 1024 / plankCount;
   for (let p = 0; p < plankCount; p++) {
     const y0 = p * plankH;
     const tone = 0.84 + (hash2D(p, 3, 19.1) - 0.5) * 0.24;
     pCtx2.fillStyle = `rgb(${Math.round(96 * tone)},${Math.round(72 * tone)},${Math.round(50 * tone)})`;
-    pCtx2.fillRect(0, y0 + 2, 512, plankH - 3.5);
-    for (let g = 0; g < 22; g++) {
-      pCtx2.strokeStyle = g % 2 === 0 ? 'rgba(24,16,10,0.16)' : 'rgba(154,122,90,0.10)';
-      pCtx2.lineWidth = 1 + (g % 2) * 0.6;
+    pCtx2.fillRect(0, y0 + 3, 1024, plankH - 6);
+    for (let g = 0; g < 36; g++) {
+      pCtx2.strokeStyle = g % 2 === 0 ? 'rgba(24,16,10,0.18)' : 'rgba(154,122,90,0.12)';
+      pCtx2.lineWidth = 1.6 + (g % 2) * 0.9;
       pCtx2.beginPath();
-      const gy = y0 + 4 + hash2D(p, g, 7.3) * (plankH - 9);
+      const gy = y0 + 8 + hash2D(p, g, 7.3) * (plankH - 18);
       pCtx2.moveTo(0, gy);
-      pCtx2.bezierCurveTo(170, gy + Math.sin(g + p) * 2.2, 340, gy - Math.cos(g * 1.3 + p) * 2.2, 512, gy);
+      pCtx2.bezierCurveTo(340, gy + Math.sin(g + p) * 4.4, 680, gy - Math.cos(g * 1.3 + p) * 4.4, 1024, gy);
       pCtx2.stroke();
     }
-    // Subtle dark stainless plank fasteners near outer deck edges
-    pCtx2.fillStyle = 'rgba(42,38,34,0.65)';
-    for (const bx of [26, 486]) {
-      for (const by of [y0 + 13, y0 + plankH - 13]) {
-        pCtx2.beginPath(); pCtx2.arc(bx, by, 2.2, 0, Math.PI * 2); pCtx2.fill();
+    // Crisp dark stainless plank fasteners near outer deck edges
+    pCtx2.fillStyle = 'rgba(42,38,34,0.72)';
+    for (const bx of [52, 972]) {
+      for (const by of [y0 + 26, y0 + plankH - 26]) {
+        pCtx2.beginPath(); pCtx2.arc(bx, by, 4.2, 0, Math.PI * 2); pCtx2.fill();
       }
     }
     pCtx2.fillStyle = '#120d08';
-    pCtx2.fillRect(0, y0, 512, 2.5);
+    pCtx2.fillRect(0, y0, 1024, 4.5);
   }
   const pierTex = new THREE.CanvasTexture(pierCan);
   pierTex.wrapS = pierTex.wrapT = THREE.RepeatWrapping;
   pierTex.repeat.set(1.0, 3.0);
   pierTex.colorSpace = THREE.SRGBColorSpace;
-  pierTex.anisotropy = 8;
+  pierTex.anisotropy = 16;
 
-  // Crisp height/crevice-masked crystalline wind-blown snow drifts + roughness map (repeat.x = 1.0 -> ZERO airbrush fog or seam!)
+  // Crisp height/crevice-masked 1024×1024 crystalline wind-blown snow drifts + roughness + clear normal map
   const pierSnowCan = document.createElement('canvas');
-  pierSnowCan.width = pierSnowCan.height = 512;
+  pierSnowCan.width = pierSnowCan.height = 1024;
   const psCtx = pierSnowCan.getContext('2d')!;
   psCtx.drawImage(pierCan, 0, 0);
-  const psImg = psCtx.getImageData(0, 0, 512, 512);
+  const psImg = psCtx.getImageData(0, 0, 1024, 1024);
   const psData = psImg.data;
   const pierRoughCan = document.createElement('canvas');
-  pierRoughCan.width = pierRoughCan.height = 512;
+  pierRoughCan.width = pierRoughCan.height = 1024;
   const prCtx = pierRoughCan.getContext('2d')!;
-  const prImg = prCtx.createImageData(512, 512);
+  const prImg = prCtx.createImageData(1024, 1024);
   const prData = prImg.data;
-  const snowHeight = new Float32Array(512 * 512);
-  for (let py = 0; py < 512; py++) {
-    const v = py / 512;
+  const snowHeight = new Float32Array(1024 * 1024);
+  const clearHeight = new Float32Array(1024 * 1024);
+  for (let py = 0; py < 1024; py++) {
+    const v = py / 1024;
     const pv = (v * plankCount) % 1;
     const seamDist = Math.min(pv, 1 - pv);
-    for (let px = 0; px < 512; px++) {
-      const u = px / 512;
+    for (let px = 0; px < 1024; px++) {
+      const u = px / 1024;
       const edgeDist = Math.min(u, 1.0 - u);
       const nA = noise2D(u * 6.5, Math.sin(v * Math.PI * 2) * 1.5 + 2.5, 41.2);
       const nB = noise2D(u * 16.0, Math.cos(v * Math.PI * 2) * 2.5 + 4.1, 77.7);
       const nC = noise2D(u * 38.0, v * 38.0, 113.5);
       const n = nA * 0.48 + nB * 0.30 + nC * 0.22;
-      // Strongly scalloped organic wind-blown snow-drift lip + wet-timber dampening border!
       const scallop = Math.sin(v * Math.PI * 2) * 0.075 + Math.cos(v * Math.PI * 4 + 1.2) * 0.048;
       const windEdge = (u < 0.5 ? edgeDist * 0.88 : edgeDist * 1.06) - scallop;
       const driftField = (1.0 - Math.max(0, windEdge) * 3.15) + (n - 0.5) * 0.62;
       const edgeSnow = smoothstepJS(0.32, 0.68, driftField + (nC - 0.5) * 0.34);
       const seamFrost = smoothstepJS(0.068, 0.01, seamDist) * smoothstepJS(0.32, 0.62, nB) * 0.85 * (edgeSnow > 0.08 ? 1.0 : 0.25);
       const scatter = edgeSnow > 0.15 ? smoothstepJS(0.76, 0.86, nC * 0.6 + nB * 0.4) * 0.45 : 0.0;
-      // Subtle drifted snow halos right around bollard UV margins (u near 0.06 or 0.94)
       const bollardHalo = smoothstepJS(0.09, 0.02, Math.abs(u - 0.05) + Math.abs((v * 3) % 1 - 0.5) * 0.45) * 0.62
         + smoothstepJS(0.09, 0.02, Math.abs(u - 0.95) + Math.abs((v * 3) % 1 - 0.5) * 0.45) * 0.62;
       const snow = Math.max(0, Math.min(1, Math.max(edgeSnow, seamFrost, bollardHalo) + scatter * 0.35));
       const wetBorder = smoothstepJS(0.28, 0.44, driftField) * (1.0 - snow);
-      snowHeight[py * 512 + px] = snow * 0.24 + nC * 0.14 * snow - (1.0 - snow) * smoothstepJS(0.045, 0.0, seamDist) * 0.45;
-      const idx = (py * 512 + px) * 4;
+      const idx = (py * 1024 + px) * 4;
+      snowHeight[py * 1024 + px] = snow * 0.24 + nC * 0.14 * snow - (1.0 - snow) * smoothstepJS(0.045, 0.0, seamDist) * 0.45;
+      clearHeight[py * 1024 + px] = psData[idx] / 255;
       const sCol = 204 + nC * 20;
       const dryScale = 1.0 - wetBorder * 0.22;
       psData[idx] = Math.round(psData[idx] * dryScale * (1 - snow) + (sCol - 10) * snow);
@@ -525,44 +551,43 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   }
   psCtx.putImageData(psImg, 0, 0);
   prCtx.putImageData(prImg, 0, 0);
-  // Crisp Sobel normal map capturing sculpted drift edges & recessed plank crevices!
-  const pierNormCan = document.createElement('canvas');
-  pierNormCan.width = pierNormCan.height = 512;
-  const pnCtx = pierNormCan.getContext('2d')!;
-  const pnImg = pnCtx.createImageData(512, 512);
-  const pnData = pnImg.data;
-  const sampleH = (x: number, y: number) => snowHeight[((y + 512) & 511) * 512 + ((x + 512) & 511)];
-  for (let py = 0; py < 512; py++) {
-    for (let px = 0; px < 512; px++) {
-      const gx = (sampleH(px + 1, py - 1) + 2 * sampleH(px + 1, py) + sampleH(px + 1, py + 1))
-        - (sampleH(px - 1, py - 1) + 2 * sampleH(px - 1, py) + sampleH(px - 1, py + 1));
-      const gy = (sampleH(px - 1, py + 1) + 2 * sampleH(px, py + 1) + sampleH(px + 1, py + 1))
-        - (sampleH(px - 1, py - 1) + 2 * sampleH(px, py - 1) + sampleH(px + 1, py - 1));
-      const nx = -gx * 2.2;
-      const ny = -gy * 2.2;
-      const nz = 1.0;
-      const invLen = 1.0 / Math.hypot(nx, ny, nz);
-      const idx = (py * 512 + px) * 4;
-      pnData[idx] = Math.round((nx * invLen * 0.5 + 0.5) * 255);
-      pnData[idx + 1] = Math.round((ny * invLen * 0.5 + 0.5) * 255);
-      pnData[idx + 2] = Math.round((nz * invLen * 0.5 + 0.5) * 255);
-      pnData[idx + 3] = 255;
+  const buildPierNorm = (hArr: Float32Array, scale: number) => {
+    const nc = document.createElement('canvas');
+    nc.width = nc.height = 1024;
+    const nctx = nc.getContext('2d')!;
+    const nimg = nctx.createImageData(1024, 1024);
+    const nd = nimg.data;
+    const sh = (x: number, y: number) => hArr[((y + 1024) & 1023) * 1024 + ((x + 1024) & 1023)];
+    for (let py = 0; py < 1024; py++) {
+      for (let px = 0; px < 1024; px++) {
+        const gx = (sh(px + 1, py - 1) + 2 * sh(px + 1, py) + sh(px + 1, py + 1)) - (sh(px - 1, py - 1) + 2 * sh(px - 1, py) + sh(px - 1, py + 1));
+        const gy = (sh(px - 1, py + 1) + 2 * sh(px, py + 1) + sh(px + 1, py + 1)) - (sh(px - 1, py - 1) + 2 * sh(px, py - 1) + sh(px + 1, py - 1));
+        const invLen = 1.0 / Math.hypot(-gx * scale, -gy * scale, 1.0);
+        const idx = (py * 1024 + px) * 4;
+        nd[idx] = Math.round((-gx * scale * invLen * 0.5 + 0.5) * 255);
+        nd[idx + 1] = Math.round((-gy * scale * invLen * 0.5 + 0.5) * 255);
+        nd[idx + 2] = Math.round((invLen * 0.5 + 0.5) * 255);
+        nd[idx + 3] = 255;
+      }
     }
-  }
-  pnCtx.putImageData(pnImg, 0, 0);
-  const pierSnowNormalTex = new THREE.CanvasTexture(pierNormCan);
-  pierSnowNormalTex.wrapS = pierSnowNormalTex.wrapT = THREE.RepeatWrapping;
-  pierSnowNormalTex.repeat.set(1.0, 3.0);
-  pierSnowNormalTex.anisotropy = 4;
+    nctx.putImageData(nimg, 0, 0);
+    const t = new THREE.CanvasTexture(nc);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(1.0, 3.0);
+    t.anisotropy = 8;
+    return t;
+  };
+  const pierSnowNormalTex = buildPierNorm(snowHeight, 2.4);
+  const pierClearNormalTex = buildPierNorm(clearHeight, 3.2);
   const pierSnowTex = new THREE.CanvasTexture(pierSnowCan);
   pierSnowTex.wrapS = pierSnowTex.wrapT = THREE.RepeatWrapping;
   pierSnowTex.repeat.set(1.0, 3.0);
   pierSnowTex.colorSpace = THREE.SRGBColorSpace;
-  pierSnowTex.anisotropy = 8;
+  pierSnowTex.anisotropy = 16;
   const pierSnowRoughTex = new THREE.CanvasTexture(pierRoughCan);
   pierSnowRoughTex.wrapS = pierSnowRoughTex.wrapT = THREE.RepeatWrapping;
   pierSnowRoughTex.repeat.set(1.0, 3.0);
-  pierSnowRoughTex.anisotropy = 4;
+  pierSnowRoughTex.anisotropy = 8;
   const pierWoodMat = new THREE.MeshPhysicalMaterial({ map: pierTex, color: '#eadbc8', roughness: 0.66, metalness: 0.02, clearcoat: 0.14, clearcoatRoughness: 0.45 });
   const pilingMat = new THREE.MeshStandardMaterial({ color: '#24211e', roughness: 0.92, metalness: 0.0 });
   const bollardGlowMat = new THREE.MeshStandardMaterial({ color: '#ffdfaa', emissive: '#ffbc6b', emissiveIntensity: 1.5, roughness: 0.3 });
@@ -699,10 +724,10 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   // Exterior Museum Facade Framing Piers & Real Poly Haven Jura-Limestone Wing Cladding!
   const fTexLoader = new THREE.TextureLoader();
   const facMap = fTexLoader.load(assetUrl('/pbr/travertine_albedo.webp'));
-  facMap.wrapS = facMap.wrapT = THREE.RepeatWrapping; facMap.repeat.set(3.5, 1.5); facMap.colorSpace = THREE.SRGBColorSpace; facMap.anisotropy = 8;
+  facMap.wrapS = facMap.wrapT = THREE.RepeatWrapping; facMap.repeat.set(3.5, 1.5); facMap.colorSpace = THREE.SRGBColorSpace; facMap.anisotropy = 16;
   const facNorm = fTexLoader.load(assetUrl('/pbr/travertine_normal.webp'));
-  facNorm.wrapS = facNorm.wrapT = THREE.RepeatWrapping; facNorm.repeat.set(3.5, 1.5); facNorm.anisotropy = 8;
-  const facadeMat = new THREE.MeshStandardMaterial({ map: facMap, normalMap: facNorm, normalScale: new THREE.Vector2(0.42, 0.42), color: '#dfd5c4', roughness: 0.78, metalness: 0.02 });
+  facNorm.wrapS = facNorm.wrapT = THREE.RepeatWrapping; facNorm.repeat.set(3.5, 1.5); facNorm.anisotropy = 16;
+  const facadeMat = new THREE.MeshStandardMaterial({ map: facMap, normalMap: facNorm, normalScale: new THREE.Vector2(0.68, 0.68), color: '#dfd5c4', roughness: 0.78, metalness: 0.02 });
   const facadeTrimMat = new THREE.MeshStandardMaterial({ color: '#aba08e', roughness: 0.72, metalness: 0.04 });
   for (const sx of [-11.5, -5.2, 5.2, 11.5]) {
     const fPier = new THREE.Mesh(new THREE.BoxGeometry(1.1, 6.2, 1.1), facadeMat);
@@ -839,21 +864,38 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   extSign.position.set(0, 6.1, 26.86);
   group.add(extSign);
 
-  // Multi-Tier Sculpted Exterior Forecourt Plaza Fountain with chamfered honed-limestone coping (no rubber torus!)
+  // Multi-Tier Sculpted Exterior Forecourt Plaza Fountain with crisp stepped carved stone coping + 2K Jura limestone!
   const fRingPts = [
-    new THREE.Vector2(2.90, -0.60),
-    new THREE.Vector2(3.52, -0.60),
-    new THREE.Vector2(3.52, -0.22),
+    new THREE.Vector2(2.88, -0.60),
+    new THREE.Vector2(3.58, -0.60),
+    new THREE.Vector2(3.58, -0.44),
+    new THREE.Vector2(3.48, -0.42),
+    new THREE.Vector2(3.48, -0.18),
     new THREE.Vector2(3.40, -0.10),
-    new THREE.Vector2(3.00, -0.10),
-    new THREE.Vector2(2.90, -0.22),
-    new THREE.Vector2(2.90, -0.60),
+    new THREE.Vector2(2.98, -0.10),
+    new THREE.Vector2(2.90, -0.18),
+    new THREE.Vector2(2.88, -0.60),
   ];
-  const fRing = new THREE.Mesh(new THREE.LatheGeometry(fRingPts, 64), facadeTrimMat);
+  const fRingMat = new THREE.MeshStandardMaterial({
+    map: facMap,
+    normalMap: facNorm,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    color: '#c4baaa',
+    roughness: 0.74,
+    metalness: 0.02,
+  });
+  const fRing = new THREE.Mesh(new THREE.LatheGeometry(fRingPts, 96), fRingMat);
   fRing.position.set(0, 0, 38.5);
   fRing.castShadow = true;
   fRing.receiveShadow = true;
-  // Procedural 256×256 concentric ripple normal map for lower basin & upper saucer water (NO clearcoat -> zero solar glare slab!)
+  // Recessed slotted dark-bronze perimeter overflow drain grate around South Plaza fountain base!
+  const fDrainRingGeo = new THREE.RingGeometry(3.59, 3.74, 72);
+  fDrainRingGeo.rotateX(-Math.PI / 2);
+  const fDrainRingMat = new THREE.MeshStandardMaterial({ color: '#1b1917', metalness: 0.45, roughness: 0.65, envMapIntensity: 0.22 });
+  const fDrainRing = new THREE.Mesh(fDrainRingGeo, fDrainRingMat);
+  fDrainRing.position.set(0, -0.594, 38.5);
+  group.add(fDrainRing);
+  // Procedural 256×256 organic ripple normal map (radial FBM wave interference + decay toward rim — NO bull's-eye!)
   const fNormCan = document.createElement('canvas');
   fNormCan.width = fNormCan.height = 256;
   const fNormCtx = fNormCan.getContext('2d')!;
@@ -865,8 +907,10 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       const dy = (py / 255) * 2 - 1;
       const r = Math.hypot(dx, dy);
       const a = Math.atan2(dy, dx);
-      const atten = Math.max(0, 1 - smoothstepJS(0.75, 1.0, r) * 0.65);
-      fHeight[py * 256 + px] = (Math.sin(r * 44) * 0.42 + Math.sin(r * 21 + a * 3) * 0.24 + Math.sin(r * 78 - a * 5) * 0.14) * atten;
+      const nW = noise2D(dx * 5.2 + 4.0, dy * 5.2 + 4.0, 29.7);
+      const rWarp = r + (nW - 0.5) * 0.095;
+      const atten = Math.max(0, 1 - smoothstepJS(0.32, 0.96, r) * 0.85);
+      fHeight[py * 256 + px] = (Math.sin(rWarp * 36) * 0.34 + Math.sin(rWarp * 19 + a * 3 + nW * 3.0) * 0.24 + (nW - 0.5) * 0.42 + Math.sin(r * 62 - a * 5) * 0.10) * atten;
     }
   }
   const fnd = fNormImg.data;
@@ -953,7 +997,10 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   const fStreamGroup = new THREE.Group();
   fStreamGroup.position.set(0, 0, 38.5);
   for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
+    const aJit = (hash2D(i, 3, 41.2) - 0.5) * 0.18;
+    const hJit = 0.90 + hash2D(i, 7, 17.8) * 0.22;
+    const rJit = 0.92 + hash2D(i, 9, 63.1) * 0.16;
+    const a = (i / 10) * Math.PI * 2 + aJit;
     const ca = Math.cos(a);
     const sa = Math.sin(a);
     const ovCurve = new THREE.CatmullRomCurve3([
@@ -970,20 +1017,20 @@ export function createAlpineEnvironment(): EnvironmentSystem {
 
     const jetCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(ca * 0.03, 1.07, sa * 0.03),
-      new THREE.Vector3(ca * 0.22, 1.72, sa * 0.22),
-      new THREE.Vector3(ca * 0.52, 1.62, sa * 0.52),
-      new THREE.Vector3(ca * 0.78, 0.52, sa * 0.78),
+      new THREE.Vector3(ca * 0.22 * rJit, 1.07 + 0.65 * hJit, sa * 0.22 * rJit),
+      new THREE.Vector3(ca * 0.52 * rJit, 1.07 + 0.55 * hJit, sa * 0.52 * rJit),
+      new THREE.Vector3(ca * 0.78 * rJit, 0.52, sa * 0.78 * rJit),
     ]);
-    const jetGeo = new THREE.TubeGeometry(jetCurve, 18, 0.009, 6, false);
+    const jetGeo = new THREE.TubeGeometry(jetCurve, 18, 0.0085, 6, false);
     fExtraGeos.push(jetGeo);
     const jetMesh = new THREE.Mesh(jetGeo, fStreamMat);
     jetMesh.userData.skipGTAO = true;
     fStreamGroup.add(jetMesh);
   }
-  const fPlumeCoreGeo = new THREE.CylinderGeometry(0.008, 0.018, 0.92, 10);
+  const fPlumeCoreGeo = new THREE.CylinderGeometry(0.005, 0.013, 0.86, 10);
   fExtraGeos.push(fPlumeCoreGeo);
   const fPlumeCore = new THREE.Mesh(fPlumeCoreGeo, fStreamMat);
-  fPlumeCore.position.set(0, 1.52, 0);
+  fPlumeCore.position.set(0, 1.48, 0);
   fPlumeCore.userData.skipGTAO = true;
   fStreamGroup.add(fPlumeCore);
 
@@ -1038,7 +1085,9 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     c.width = 512; c.height = 384;
     const ctx = c.getContext('2d')!;
     ctx.clearRect(0, 0, 512, 384);
-    const palette = ['#142b1c', '#1d3c25', '#264d2f', '#315f39', '#3d7144'];
+    const palette = snowy
+      ? ['#1a2e26', '#1f352b', '#264035', '#2d493d', '#324d40']
+      : ['#142b1c', '#1d3c25', '#264d2f', '#315f39', '#3d7144'];
     // Central woody branch spine fading out near tip
     ctx.strokeStyle = '#241a12';
     ctx.lineWidth = 10;
@@ -1074,15 +1123,16 @@ export function createAlpineEnvironment(): EnvironmentSystem {
             ctx.stroke();
           }
         }
-        if (snowy && side < 0 && f > 0.10 && f < 0.90) {
-          for (let k = 2; k <= 6; k += 2) {
+        if (snowy && f > 0.08 && f < 0.92) {
+          for (let k = 1; k <= 6; k++) {
             const t = k / 7;
             const nx = bx + (tipX - bx) * t;
             const ny = by + (tipY - by) * t;
-            const sr = (8 + hash2D(i + k, 7, 71.5) * 9) * env;
-            ctx.fillStyle = `rgba(202,216,232,${0.24 + hash2D(i, k, 83.2) * 0.18})`;
+            const sr = (11 + hash2D(i + k, 7, 71.5) * 12) * env;
+            const alpha = (side < 0 ? 0.52 : 0.30) + hash2D(i, k, 83.2) * 0.26;
+            ctx.fillStyle = `rgba(224,234,246,${alpha})`;
             ctx.beginPath();
-            ctx.ellipse(nx + 3, ny - 2, sr * 0.85, sr * 0.42, -0.25 + (hash2D(i, k, 17.9) - 0.5) * 0.4, 0, Math.PI * 2);
+            ctx.ellipse(nx + 2, ny - 2, sr * 0.92, sr * 0.48, -0.25 + (hash2D(i, k, 17.9) - 0.5) * 0.4, 0, Math.PI * 2);
             ctx.fill();
           }
         }
@@ -1179,9 +1229,9 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     fog: true,
   });
   const spruceSnowMat = new THREE.MeshLambertMaterial({
-    color: '#a8bcc8',
-    emissive: '#162820',
-    emissiveIntensity: 0.28,
+    color: '#b8cad8',
+    emissive: '#1a2d28',
+    emissiveIntensity: 0.30,
     map: spruceBoughSnowTex,
     alphaTest: 0.34,
     side: THREE.DoubleSide,
@@ -1507,7 +1557,8 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     } else {
       pierWoodMat.map = pierTex;
       pierWoodMat.roughnessMap = null;
-      pierWoodMat.normalMap = null;
+      pierWoodMat.normalMap = pierClearNormalTex;
+      pierWoodMat.normalScale.set(0.48, 0.48);
       pierWoodMat.clearcoat = 0.14;
       pierWoodMat.needsUpdate = true;
     }
@@ -1599,15 +1650,20 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       fRippleOuterMat.dispose();
       fImpactRingMat.dispose();
       fBowlFoamMat.dispose();
+      fRingMat.dispose();
+      fDrainRingMat.dispose();
+      fDrainRingGeo.dispose();
       fExtraGeos.forEach((g) => g.dispose());
       postGeo.dispose();
       terraceMat.dispose();
+      pNormTex.dispose();
       copingMat.dispose();
       bronzeRailMat.dispose();
       planterGeo.dispose();
       spruceBoughGreenTex.dispose();
       spruceBoughSnowTex.dispose();
       pierSnowNormalTex.dispose();
+      pierClearNormalTex.dispose();
       shoreRockMap.dispose();
       shoreRockNorm.dispose();
       spruceTrunkMat.dispose();

@@ -114,10 +114,11 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   if (wcFloorMat.map) { wcFloorMat.map = wcFloorMat.map.clone(); wcFloorMat.map.repeat.set(2.2, 2.2); wcFloorMat.map.needsUpdate = true; track(wcFloorMat.map); }
   if (wcFloorMat.normalMap) { wcFloorMat.normalMap = wcFloorMat.normalMap.clone(); wcFloorMat.normalMap.repeat.set(2.2, 2.2); wcFloorMat.normalMap.needsUpdate = true; track(wcFloorMat.normalMap); }
   if (wcFloorMat.roughnessMap) { wcFloorMat.roughnessMap = wcFloorMat.roughnessMap.clone(); wcFloorMat.roughnessMap.repeat.set(2.2, 2.2); wcFloorMat.roughnessMap.needsUpdate = true; track(wcFloorMat.roughnessMap); }
-  wcFloorMat.color.set('#1c232b');
-  wcFloorMat.roughness = 0.70;
-  wcFloorMat.clearcoat = 0.06;
-  wcFloorMat.envMapIntensity = 0.22;
+  wcFloorMat.color.set('#222a34');
+  wcFloorMat.normalScale.set(0.55, 0.55);
+  wcFloorMat.roughness = 0.78;
+  wcFloorMat.clearcoat = 0.0;
+  wcFloorMat.envMapIntensity = 0.14;
   // Matte honed slate specifically for Secret Vault floor (kills bright lower-right specular hotspot!)
   const vaultFloorMat = track(mats.basaltFloor.clone());
   if (vaultFloorMat.map) { vaultFloorMat.map = vaultFloorMat.map.clone(); vaultFloorMat.map.repeat.set(2.2, 2.2); vaultFloorMat.map.needsUpdate = true; track(vaultFloorMat.map); }
@@ -309,12 +310,26 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   const throne = new THREE.Group();
   throne.position.set(-0.16, 0, 0);
   throne.rotation.y = -Math.PI / 2; // faces West toward entering visitor!
-  // Contact-shadow decal right beneath toilet foot killing olive-green bounce rim
+  // Tight high-opacity grounding contact-shadow texture so WC fixtures sit unmistakably solid on stone!
+  const wcShadowCan = document.createElement('canvas');
+  wcShadowCan.width = wcShadowCan.height = 128;
+  const wsCtx = wcShadowCan.getContext('2d')!;
+  const wsGrad = wsCtx.createRadialGradient(64, 64, 8, 64, 64, 64);
+  wsGrad.addColorStop(0.0, 'rgba(0,0,0,0.92)');
+  wsGrad.addColorStop(0.55, 'rgba(0,0,0,0.84)');
+  wsGrad.addColorStop(0.84, 'rgba(0,0,0,0.38)');
+  wsGrad.addColorStop(1.0, 'rgba(0,0,0,0.0)');
+  wsCtx.fillStyle = wsGrad;
+  wsCtx.fillRect(0, 0, 128, 128);
+  const wcShadowTex = track(new THREE.CanvasTexture(wcShadowCan));
+  wcShadowTex.wrapS = wcShadowTex.wrapT = THREE.ClampToEdgeWrapping;
+  // Grounding contact-shadow disc beneath toilet foot on marble dais
   const wcFootCs = new THREE.Mesh(
-    track(new THREE.PlaneGeometry(0.88, 1.15).rotateX(-Math.PI / 2)),
-    track(new THREE.MeshBasicMaterial({ map: mats.contactShadowTex, transparent: true, depthWrite: false, opacity: 0.78 })),
+    track(new THREE.PlaneGeometry(0.92, 1.18).rotateX(-Math.PI / 2)),
+    track(new THREE.MeshBasicMaterial({ map: wcShadowTex, transparent: true, depthWrite: false, opacity: 0.78, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })),
   );
-  wcFootCs.position.set(0, 0.008, 0.06);
+  wcFootCs.position.set(0, 0.012, 0.08);
+  wcFootCs.renderOrder = 2;
   wcFootCs.userData.skipGTAO = true;
   throne.add(wcFootCs);
 
@@ -550,10 +565,11 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   const sleeve = new THREE.Mesh(track(new THREE.CylinderGeometry(0.24, 0.20, 0.42, 24)), mats.bronzeDark);
   sleeve.position.set(15.9, 0.21, 23.6);
   const plantCs = new THREE.Mesh(
-    track(new THREE.PlaneGeometry(1.26, 1.26).rotateX(-Math.PI / 2)),
-    track(new THREE.MeshBasicMaterial({ map: mats.contactShadowTex, transparent: true, depthWrite: false, opacity: 0.85 })),
+    track(new THREE.PlaneGeometry(0.95, 0.95).rotateX(-Math.PI / 2)),
+    track(new THREE.MeshBasicMaterial({ map: wcShadowTex, transparent: true, depthWrite: false, opacity: 0.88, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })),
   );
-  plantCs.position.set(15.9, 0.014, 23.6);
+  plantCs.position.set(15.9, 0.018, 23.6);
+  plantCs.renderOrder = 2;
   plantCs.userData.skipGTAO = true;
   group.add(sleeve, plantCs);
   loadPHModel('potted_plant_04', { targetHeight: 1.05, castShadow: true, doubleSideFoliage: true })

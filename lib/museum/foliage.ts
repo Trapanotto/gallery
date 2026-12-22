@@ -24,7 +24,7 @@ function mulberry32(seed: number) {
  * individual veined lanceolate leaves, natural tonal diversity, and clean alpha silhouette.
  */
 function createBotanicalSprigTexture(species: 'olive' | 'birch'): THREE.CanvasTexture {
-  const size = 512;
+  const size = 768;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d')!;
@@ -53,16 +53,16 @@ function createBotanicalSprigTexture(species: 'olive' | 'birch'): THREE.CanvasTe
     ctx.translate(cx, cy);
     ctx.rotate(angle);
 
-    // Leaf gradient: rich natural olive sage or sunlit alpine birch green
+    // Leaf gradient: rich deep conservatory olive sage or saturated sunlit alpine birch green (zero pale pastel!)
     const grad = ctx.createLinearGradient(0, 0, 0, -length);
     if (species === 'olive') {
-      const base = shadeMix > 0.55 ? '#6e7e5d' : shadeMix > 0.3 ? '#4d5d43' : '#3a4834';
-      const tip = shadeMix > 0.55 ? '#96a584' : '#738262';
+      const base = shadeMix > 0.55 ? '#485b3c' : shadeMix > 0.3 ? '#303f29' : '#202b1b';
+      const tip = shadeMix > 0.55 ? '#758863' : '#526344';
       grad.addColorStop(0, base);
       grad.addColorStop(1, tip);
     } else {
-      const base = shadeMix > 0.55 ? '#446c29' : shadeMix > 0.3 ? '#345622' : '#2d4e1e';
-      const tip = shadeMix > 0.55 ? '#668d36' : '#4f732d';
+      const base = shadeMix > 0.55 ? '#2d531a' : shadeMix > 0.3 ? '#1e3c14' : '#162d0f';
+      const tip = shadeMix > 0.55 ? '#527e28' : '#3a6120';
       grad.addColorStop(0, base);
       grad.addColorStop(1, tip);
     }
@@ -99,14 +99,14 @@ function createBotanicalSprigTexture(species: 'olive' | 'birch'): THREE.CanvasTe
     const t = 0.16 + (i / (nodes - 1)) * 0.66;
     const stemX = size * (0.5 - Math.sin(t * Math.PI) * 0.025 + (t - 0.5) * 0.02);
     const stemY = size * (0.9 - t * 0.72);
-    const lenBase = species === 'olive' ? 105 - Math.abs(t - 0.45) * 45 : 92 - Math.abs(t - 0.4) * 38;
-    const widBase = species === 'olive' ? lenBase * 0.24 : lenBase * 0.44;
+    const lenBase = species === 'olive' ? 158 - Math.abs(t - 0.45) * 66 : 138 - Math.abs(t - 0.4) * 56;
+    const widBase = species === 'olive' ? lenBase * 0.25 : lenBase * 0.45;
 
     for (const side of [-1, 1]) {
       const ang = side * (0.68 + rand() * 0.48) + (t - 0.5) * 0.15;
       drawLeaf(
-        stemX + side * 4,
-        stemY + (rand() - 0.5) * 14,
+        stemX + side * 6,
+        stemY + (rand() - 0.5) * 20,
         lenBase * (0.85 + rand() * 0.3),
         widBase * (0.88 + rand() * 0.24),
         ang,
@@ -115,13 +115,13 @@ function createBotanicalSprigTexture(species: 'olive' | 'birch'): THREE.CanvasTe
     }
   }
   // Terminal apex leaf
-  drawLeaf(size * 0.515, size * 0.18, species === 'olive' ? 92 : 76, species === 'olive' ? 22 : 34, (rand() - 0.5) * 0.22, 0.85);
+  drawLeaf(size * 0.515, size * 0.18, species === 'olive' ? 138 : 114, species === 'olive' ? 33 : 51, (rand() - 0.5) * 0.22, 0.85);
 
   // Add subtle cross sub-twig pairs so silhouette looks full from side angles
-  for (let i = 0; i < 4; i++) {
-    const cx = size * (0.34 + rand() * 0.32);
-    const cy = size * (0.30 + rand() * 0.40);
-    drawLeaf(cx, cy, 78 + rand() * 24, species === 'olive' ? 19 : 29, (rand() - 0.5) * 1.9, rand());
+  for (let i = 0; i < 6; i++) {
+    const cx = size * (0.30 + rand() * 0.40);
+    const cy = size * (0.26 + rand() * 0.46);
+    drawLeaf(cx, cy, 118 + rand() * 36, species === 'olive' ? 29 : 44, (rand() - 0.5) * 1.9, rand());
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -356,7 +356,7 @@ function buildSculpturalTree(opts: TreeOptions) {
 
   // Compute crown bounding center for realistic sun-top vs interior AO shading
   const crownCenter = new THREE.Vector3(0, height * 0.62, 0);
-  const sprigsPerTip = species === 'olive' ? 22 : 26;
+  const sprigsPerTip = species === 'olive' ? 28 : 34;
   const totalInstances = canopyTips.length * sprigsPerTip;
   const leafInst = new THREE.InstancedMesh(cardGeo, leafMat, totalInstances);
   leafInst.castShadow = true;
@@ -390,11 +390,11 @@ function buildSculpturalTree(opts: TreeOptions) {
       // Rich natural botanical color contrast: deep cool-shaded interior, warm sunlit crown
       const distOut = dummy.position.distanceTo(crownCenter) / (height * 0.52);
       const sunLift = THREE.MathUtils.clamp((dummy.position.y - height * 0.4) / (height * 0.45), 0, 1);
-      const ao = THREE.MathUtils.clamp(0.28 + distOut * 0.44 + sunLift * 0.28 + (rand() - 0.5) * 0.12, 0.28, 0.98);
+      const ao = THREE.MathUtils.clamp(0.24 + distOut * 0.46 + sunLift * 0.30 + (rand() - 0.5) * 0.14, 0.24, 0.96);
       if (species === 'olive') {
-        color.setRGB(0.66 * ao, 0.74 * ao, 0.56 * ao);
+        color.setRGB(0.58 * ao, 0.68 * ao, 0.48 * ao);
       } else {
-        color.setRGB(0.58 * ao, 0.82 * ao, 0.44 * ao);
+        color.setRGB(0.48 * ao, 0.78 * ao, 0.36 * ao);
       }
       leafInst.setColorAt(idx, color);
       idx++;
