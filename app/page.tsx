@@ -1360,35 +1360,40 @@ export default function Museum() {
                 </button>
               ))}
             </div>
-            <div className="kh-search-grid">
-              {orderedArt
-                .filter((art) => {
-                  const cat = CATEGORIES.find((c) => c.id === art.category);
-                  if (searchWing !== 'all' && cat?.wing !== searchWing) return false;
-                  const q = searchQuery.trim().toLowerCase();
-                  if (!q) return true;
-                  return art.title.toLowerCase().includes(q) || (cat?.name.toLowerCase().includes(q) ?? false);
-                })
-                .slice(0, 60)
-                .map((art) => {
-                  const cat = CATEGORIES.find((c) => c.id === art.category);
-                  const slot = PAINTING_SLOTS.find((s) => s.id === art.id);
-                  return (
-                    <button
-                      key={art.id}
-                      className="kh-search-item"
-                      onClick={() => {
-                        if (slot) actionsRef.current.teleport?.(slot.standPos, slot.inspectionPoint);
-                        stateRef.current.search = false;
-                        setSearchOpen(false);
-                      }}
-                    >
-                      <img src={assetUrl(art.thumb ?? art.src)} alt={art.title} loading="lazy" />
-                      <strong>{art.title}</strong>
-                      <span>{cat?.name} · {slot?.floor === 1 ? 'OG' : 'EG'}</span>
-                    </button>
-                  );
-                })}
+            <div className="kh-search-grid-wrap">
+              <div className="kh-search-grid">
+                {orderedArt
+                  .filter((art) => {
+                    const cat = CATEGORIES.find((c) => c.id === art.category);
+                    if (searchWing !== 'all' && cat?.wing !== searchWing) return false;
+                    const q = searchQuery.trim().toLowerCase();
+                    if (!q) return true;
+                    return art.title.toLowerCase().includes(q) || (cat?.name.toLowerCase().includes(q) ?? false);
+                  })
+                  .slice(0, 60)
+                  .map((art) => {
+                    const cat = CATEGORIES.find((c) => c.id === art.category);
+                    const slot = PAINTING_SLOTS.find((s) => s.id === art.id);
+                    return (
+                      <button
+                        key={art.id}
+                        className="kh-search-item"
+                        onClick={() => {
+                          if (slot) actionsRef.current.teleport?.(slot.standPos, slot.inspectionPoint);
+                          stateRef.current.search = false;
+                          setSearchOpen(false);
+                        }}
+                      >
+                        <img src={assetUrl(art.thumb ?? art.src)} alt={art.title} loading="lazy" />
+                        <strong>{art.title}</strong>
+                        <span>{cat?.name} · {slot?.floor === 1 ? 'OG' : 'EG'}</span>
+                      </button>
+                    );
+                  })}
+              </div>
+              <div className="kh-search-scroll-rail" aria-hidden="true">
+                <div className="kh-search-scroll-thumb" />
+              </div>
             </div>
           </div>
         </div>

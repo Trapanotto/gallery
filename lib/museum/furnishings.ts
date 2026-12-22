@@ -14,7 +14,7 @@ function makeLecternPageTexture(title: string, subtitle: string, dark: boolean):
   c.width = 512;
   c.height = 384;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = dark ? '#1c2027' : '#f4efe6';
+  ctx.fillStyle = dark ? '#1c2027' : '#e2dacb';
   ctx.fillRect(0, 0, c.width, c.height);
 
   // Elegant spread spine crease
@@ -123,26 +123,29 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
     }),
   );
 
-  const darkPlinthMat = track(mats.valserMonolith.clone());
+  const darkPlinthMat = track(mats.travertineSmooth.clone());
+  darkPlinthMat.color.set('#565f6d');
+  darkPlinthMat.roughness = 0.56;
+  darkPlinthMat.envMapIntensity = 0.72;
   if (darkPlinthMat.map) {
     darkPlinthMat.map = darkPlinthMat.map.clone();
-    darkPlinthMat.map.repeat.set(1.8, 1.4);
+    darkPlinthMat.map.repeat.set(1.6, 1.2);
     darkPlinthMat.map.needsUpdate = true;
     track(darkPlinthMat.map);
   }
   if (darkPlinthMat.normalMap) {
     darkPlinthMat.normalMap = darkPlinthMat.normalMap.clone();
-    darkPlinthMat.normalMap.repeat.set(1.8, 1.4);
+    darkPlinthMat.normalMap.repeat.set(1.6, 1.2);
     darkPlinthMat.normalMap.needsUpdate = true;
     track(darkPlinthMat.normalMap);
   }
   if (darkPlinthMat.roughnessMap) {
     darkPlinthMat.roughnessMap = darkPlinthMat.roughnessMap.clone();
-    darkPlinthMat.roughnessMap.repeat.set(1.8, 1.4);
+    darkPlinthMat.roughnessMap.repeat.set(1.6, 1.2);
     darkPlinthMat.roughnessMap.needsUpdate = true;
     track(darkPlinthMat.roughnessMap);
   }
-  darkPlinthMat.normalScale.set(0.68, 0.68);
+  darkPlinthMat.normalScale.set(0.42, 0.42);
 
   // 1. Illuminated Low-Iron Glass Display Vitrines
   for (const v of VITRINES) {
@@ -156,10 +159,10 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
     toe.position.y = 0.04;
     g.add(toe);
 
-    // Slim brushed-brass recessed kickplate reveal & Valser Quartzite stone plinth
-    const kickGeo = track(new THREE.BoxGeometry(v.w - 0.06, 0.018, v.d - 0.06));
+    // Slim brushed-brass proud floor kickplate collar & seamless slate-marble plinth
+    const kickGeo = track(new THREE.BoxGeometry(v.w + 0.015, 0.045, v.d + 0.015));
     const kick = new THREE.Mesh(kickGeo, mats.brass);
-    kick.position.y = 0.085;
+    kick.position.y = 0.025;
     g.add(kick);
 
     const plinthGeo = track(new THREE.BoxGeometry(v.w, v.plinthH - 0.095, v.d));

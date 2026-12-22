@@ -293,18 +293,19 @@ function createBasaltMaps(size: number, aniso: number, tiled: boolean, seed = 20
         bevel = 1;
       }
 
-      height[y * size + x] = 0.5 + n * 0.04 + vein * 0.02;
+      height[y * size + x] = 0.5 + n * 0.04 + vein * 0.02 - (joint > 0.5 ? 0.14 : 0.0);
 
       const base = 24 + n * 14 + sp * 5 + tileVar * 255;
       const vGlow = vein * (tiled ? 12 : 26);
-      const jDark = joint > 0.5 ? (tiled ? 0.72 : 0.65) : 1.0;
+      const jDark = joint > 0.5 ? (tiled ? 0.38 : 0.65) : 1.0;
       const idx = (y * size + x) * 4;
       colorData[idx] = Math.min(255, Math.max(0, Math.round((base * 0.96 + vGlow * 0.95) * jDark)));
       colorData[idx + 1] = Math.min(255, Math.max(0, Math.round((base * 1.0 + vGlow * 0.94) * jDark)));
       colorData[idx + 2] = Math.min(255, Math.max(0, Math.round((base * 1.12 + vGlow * 0.85) * jDark)));
       colorData[idx + 3] = 255;
 
-      const rough = Math.min(255, Math.max(70, Math.round((joint > 0.5 && tiled ? 0.94 : 0.48 + n * 0.14 - vein * 0.04) * 255)));
+      const baseRough = tiled ? 0.82 + n * 0.10 : 0.48 + n * 0.14;
+      const rough = Math.min(255, Math.max(70, Math.round((joint > 0.5 && tiled ? 0.96 : baseRough - vein * 0.04) * 255)));
       roughData[idx] = roughData[idx + 1] = roughData[idx + 2] = rough;
       roughData[idx + 3] = 255;
     }
@@ -783,14 +784,13 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     new THREE.MeshPhysicalMaterial({
       map: configTex(oak.map.clone(), 5.5, 6.5, aniso),
       normalMap: configTex(oak.normalMap.clone(), 5.5, 6.5, aniso),
-      roughnessMap: configTex(oak.roughnessMap.clone(), 5.5, 6.5, aniso),
+      roughnessMap: null,
       color: '#e8dcc8',
       normalScale: new THREE.Vector2(0.28, 0.28),
-      roughness: 0.76,
+      roughness: 0.90,
       metalness: 0.0,
       clearcoat: 0.0,
-      clearcoatRoughness: 0.65,
-      envMapIntensity: 0.16,
+      envMapIntensity: 0.12,
     }),
   );
   const oakBench = track(
@@ -811,11 +811,11 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
       normalMap: configTex(basaltTile.normalMap.clone(), 6, 7, aniso),
       roughnessMap: configTex(basaltTile.roughnessMap.clone(), 6, 7, aniso),
       color: '#525a68',
-      normalScale: new THREE.Vector2(0.07, 0.07),
-      roughness: 0.76,
+      normalScale: new THREE.Vector2(0.14, 0.14),
+      roughness: 0.94,
       metalness: 0.02,
       clearcoat: 0.0,
-      envMapIntensity: 0.18,
+      envMapIntensity: 0.10,
     }),
   );
   const basaltWall = track(
@@ -909,13 +909,13 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     new THREE.MeshPhysicalMaterial({
       color: '#d8ecef',
       transparent: true,
-      opacity: 0.022,
-      roughness: 0.015,
+      opacity: 0.018,
+      roughness: 0.008,
       metalness: 0.0,
       clearcoat: 0.0,
-      reflectivity: 0.14,
+      reflectivity: 0.08,
       depthWrite: false,
-      envMapIntensity: 0.10,
+      envMapIntensity: 0.06,
       side: THREE.DoubleSide,
     }),
   );
@@ -1012,7 +1012,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   const texLoader = new THREE.TextureLoader();
   const applyPolyHavenSet = (
     name: string,
-    targets: Array<{ mat: THREE.MeshStandardMaterial; rx: number; ry: number; normScale: number; rough?: number }>,
+    targets: Array<{ mat: THREE.MeshStandardMaterial; rx: number; ry: number; normScale: number; rough?: number; skipArm?: boolean }>,
   ) => {
     const loadMap = (suffix: string, srgb: boolean, cb: (t: THREE.Texture) => void) => {
       texLoader.load(
@@ -1040,14 +1040,17 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
         mat.normalMap = c; mat.normalScale.set(normScale, normScale); mat.needsUpdate = true;
       }
     });
-    loadMap('arm', false, (base) => {
-      for (const { mat, rx, ry, rough } of targets) {
-        const c = base.clone(); c.repeat.set(rx, ry); c.needsUpdate = true; track(c);
-        mat.roughnessMap = c;
-        if (rough !== undefined) mat.roughness = rough;
-        mat.needsUpdate = true;
-      }
-    });
+    if (targets.some((t) => !t.skipArm)) {
+      loadMap('arm', false, (base) => {
+        for (const { mat, rx, ry, rough, skipArm } of targets) {
+          if (skipArm) continue;
+          const c = base.clone(); c.repeat.set(rx, ry); c.needsUpdate = true; track(c);
+          mat.roughnessMap = c;
+          if (rough !== undefined) mat.roughness = rough;
+          mat.needsUpdate = true;
+        }
+      });
+    }
   };
 
   applyPolyHavenSet('travertine', [
@@ -1072,7 +1075,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     { mat: barkOlive, rx: 2.0, ry: 4.0, normScale: 1.05, rough: 0.92 },
   ]);
   applyPolyHavenSet('parquet', [
-    { mat: oakParquet, rx: 5.0, ry: 6.0, normScale: 0.42, rough: 0.76 },
+    { mat: oakParquet, rx: 5.0, ry: 6.0, normScale: 0.42, skipArm: true },
   ]);
   applyPolyHavenSet('basalt', [
     { mat: boulderStone, rx: 2.2, ry: 2.2, normScale: 1.25, rough: 0.88 },

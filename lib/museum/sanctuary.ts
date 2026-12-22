@@ -87,11 +87,11 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
       color: '#f8fafc',
       emissive: '#e6ecf2',
       emissiveIntensity: 0.05,
-      roughness: 0.08,
+      roughness: 0.14,
       metalness: 0.02,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.05,
-      envMapIntensity: 0.95,
+      clearcoat: 0.08,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 0.28,
     }),
   );
 
@@ -114,10 +114,10 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   if (wcFloorMat.map) { wcFloorMat.map = wcFloorMat.map.clone(); wcFloorMat.map.repeat.set(2.2, 2.2); wcFloorMat.map.needsUpdate = true; track(wcFloorMat.map); }
   if (wcFloorMat.normalMap) { wcFloorMat.normalMap = wcFloorMat.normalMap.clone(); wcFloorMat.normalMap.repeat.set(2.2, 2.2); wcFloorMat.normalMap.needsUpdate = true; track(wcFloorMat.normalMap); }
   if (wcFloorMat.roughnessMap) { wcFloorMat.roughnessMap = wcFloorMat.roughnessMap.clone(); wcFloorMat.roughnessMap.repeat.set(2.2, 2.2); wcFloorMat.roughnessMap.needsUpdate = true; track(wcFloorMat.roughnessMap); }
-  wcFloorMat.color.set('#2c323b');
-  wcFloorMat.roughness = 0.56;
-  wcFloorMat.clearcoat = 0.08;
-  wcFloorMat.envMapIntensity = 0.34;
+  wcFloorMat.color.set('#1c232b');
+  wcFloorMat.roughness = 0.70;
+  wcFloorMat.clearcoat = 0.06;
+  wcFloorMat.envMapIntensity = 0.22;
   // Matte honed slate specifically for Secret Vault floor (kills bright lower-right specular hotspot!)
   const vaultFloorMat = track(mats.basaltFloor.clone());
   if (vaultFloorMat.map) { vaultFloorMat.map = vaultFloorMat.map.clone(); vaultFloorMat.map.repeat.set(2.2, 2.2); vaultFloorMat.map.needsUpdate = true; track(vaultFloorMat.map); }
@@ -135,7 +135,7 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
     new THREE.MeshStandardMaterial({
       color: '#ffe2ad',
       emissive: '#ffc973',
-      emissiveIntensity: 0.65,
+      emissiveIntensity: 0.35,
       roughness: 0.4,
     }),
   );
@@ -309,10 +309,10 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   const throne = new THREE.Group();
   throne.position.set(-0.16, 0, 0);
   throne.rotation.y = -Math.PI / 2; // faces West toward entering visitor!
-  // Contact-shadow decal right beneath toilet foot killing green bounce bleed
+  // Contact-shadow decal right beneath toilet foot killing olive-green bounce rim
   const wcFootCs = new THREE.Mesh(
     track(new THREE.PlaneGeometry(0.88, 1.15).rotateX(-Math.PI / 2)),
-    track(new THREE.MeshBasicMaterial({ map: mats.contactShadowTex, transparent: true, depthWrite: false, opacity: 0.48 })),
+    track(new THREE.MeshBasicMaterial({ map: mats.contactShadowTex, transparent: true, depthWrite: false, opacity: 0.78 })),
   );
   wcFootCs.position.set(0, 0.008, 0.06);
   wcFootCs.userData.skipGTAO = true;
@@ -320,8 +320,8 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
 
   const bowlProfile = [
     new THREE.Vector2(0.0, 0.0),
-    new THREE.Vector2(0.18, 0.0),
-    new THREE.Vector2(0.20, 0.16),
+    new THREE.Vector2(0.19, 0.0),
+    new THREE.Vector2(0.19, 0.16),
     new THREE.Vector2(0.23, 0.30),
     new THREE.Vector2(0.255, 0.42),
     new THREE.Vector2(0.248, 0.45),
@@ -364,11 +364,16 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   flushGlow.position.set(0, 1.00, -0.193);
   const flushPlate = new THREE.Mesh(track(new THREE.BoxGeometry(0.28, 0.17, 0.022)), mats.brass);
   flushPlate.position.set(0, 1.00, -0.185);
-  const flushBtn = new THREE.Mesh(track(new THREE.BoxGeometry(0.095, 0.085, 0.026)), mats.bronzeDark);
+  const flushBtnMat = track(new THREE.MeshStandardMaterial({ color: '#9c8252', metalness: 0.72, roughness: 0.34 }));
+  const flushBtn = new THREE.Mesh(track(new THREE.BoxGeometry(0.095, 0.085, 0.026)), flushBtnMat);
   flushBtn.position.set(-0.048, 1.00, -0.18);
-  const flushBtnSmall = new THREE.Mesh(track(new THREE.BoxGeometry(0.058, 0.085, 0.026)), mats.bronzeDark);
+  const flushBtnSmall = new THREE.Mesh(track(new THREE.BoxGeometry(0.058, 0.085, 0.026)), flushBtnMat);
   flushBtnSmall.position.set(0.058, 1.00, -0.18);
-  throne.add(cisternGlow, flushGlow);
+  const flushBtnTrimL = new THREE.Mesh(track(new THREE.BoxGeometry(0.106, 0.096, 0.018)), mats.brass);
+  flushBtnTrimL.position.set(-0.048, 1.00, -0.183);
+  const flushBtnTrimS = new THREE.Mesh(track(new THREE.BoxGeometry(0.069, 0.096, 0.018)), mats.brass);
+  flushBtnTrimS.position.set(0.058, 1.00, -0.183);
+  throne.add(cisternGlow, flushGlow, flushBtnTrimL, flushBtnTrimS);
   // Smooth ergonomic porcelain seat ring sitting flush atop bowl rim
   const seatRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.215, 0.026, 12, 48)), ceramicMat);
   seatRing.rotation.x = Math.PI / 2;
@@ -523,7 +528,7 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   const towelTray = new THREE.Mesh(track(new THREE.BoxGeometry(0.26, 0.016, 0.28)), mats.bronzeDark);
   towelTray.position.set(12.60, 0.868, 24.22);
   group.add(towelTray);
-  const towelMat = track(new THREE.MeshStandardMaterial({ color: '#ebe5dc', roughness: 0.96, metalness: 0.0 }));
+  const towelMat = track(new THREE.MeshStandardMaterial({ color: '#ddd5c7', roughness: 0.98, metalness: 0.0 }));
   const towelGeo = track(new THREE.CylinderGeometry(0.046, 0.046, 0.24, 18));
   towelGeo.rotateX(Math.PI / 2);
   for (const [tx, ty] of [[12.545, 0.922], [12.655, 0.922], [12.60, 1.000]]) {
@@ -544,7 +549,13 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   // Dark-bronze architectural planter sleeve wrapping the spa plant pot cleanly!
   const sleeve = new THREE.Mesh(track(new THREE.CylinderGeometry(0.24, 0.20, 0.42, 24)), mats.bronzeDark);
   sleeve.position.set(15.9, 0.21, 23.6);
-  group.add(sleeve);
+  const plantCs = new THREE.Mesh(
+    track(new THREE.PlaneGeometry(1.26, 1.26).rotateX(-Math.PI / 2)),
+    track(new THREE.MeshBasicMaterial({ map: mats.contactShadowTex, transparent: true, depthWrite: false, opacity: 0.85 })),
+  );
+  plantCs.position.set(15.9, 0.014, 23.6);
+  plantCs.userData.skipGTAO = true;
+  group.add(sleeve, plantCs);
   loadPHModel('potted_plant_04', { targetHeight: 1.05, castShadow: true, doubleSideFoliage: true })
     .then((pl) => { pl.position.set(15.9, 0, 23.6); group.add(pl); })
     .catch(() => {});
@@ -574,7 +585,10 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   addBox(9.6, H, 0.45, -13.1, H / 2, 17.0, vaultWallMat, true, true);
   addBox(9.6, H, 0.45, -13.1, H / 2, 24.85, vaultWallMat, true, true);
   addBox(9.4, H + 0.1, 0.16, -13.0, H / 2, 25.18, mats.travertine, true, true); // Exterior South facade cladding
-  addBox(0.45, H, 8.6, -17.5, H / 2, 20.9, vaultWallMat, true, true);
+  const vaultBackWallMat = track(vaultWallMat.clone());
+  if (vaultBackWallMat.map) { vaultBackWallMat.map = vaultBackWallMat.map.clone(); vaultBackWallMat.map.repeat.set(1.0, 1.0); vaultBackWallMat.map.needsUpdate = true; track(vaultBackWallMat.map); }
+  if (vaultBackWallMat.normalMap) { vaultBackWallMat.normalMap = vaultBackWallMat.normalMap.clone(); vaultBackWallMat.normalMap.repeat.set(1.0, 1.0); vaultBackWallMat.normalMap.needsUpdate = true; track(vaultBackWallMat.normalMap); }
+  addBox(0.45, H, 8.6, -17.5, H / 2, 20.9, vaultBackWallMat, true, true);
   // Dark-slate interior return jambs sealing right-wall red/navy seam cleanly around hidden doorway!
   addBox(0.28, H, 2.4, -8.84, H / 2, 18.2, vaultWallMat, false, true);
   addBox(0.28, H, 3.0, -8.84, H / 2, 23.35, vaultWallMat, false, true);
@@ -583,11 +597,11 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   for (const pz of [18.6, 23.2]) {
     addBox(0.08, H - 0.6, 0.06, -17.24, H / 2, pz, mats.brass);
   }
-  // Trimmed recessed warm indirect floor cove capped cleanly at both ends (zero corner light leak!)
-  addBox(0.10, 0.04, 6.8, -17.22, 0.04, 20.9, softVaultGlowMat);
-  addBox(0.04, 0.09, 6.84, -17.16, 0.045, 20.9, mats.bronzeDark);
-  addBox(0.12, 0.09, 0.06, -17.21, 0.045, 17.47, mats.bronzeDark);
-  addBox(0.12, 0.09, 0.06, -17.21, 0.045, 24.33, mats.bronzeDark);
+  // Trimmed recessed warm indirect floor cove baffled higher at front (ZERO baseboard white light leak!)
+  addBox(0.10, 0.04, 6.8, -17.22, 0.032, 20.9, softVaultGlowMat);
+  addBox(0.04, 0.13, 6.84, -17.16, 0.065, 20.9, mats.bronzeDark);
+  addBox(0.12, 0.13, 0.06, -17.21, 0.065, 17.47, mats.bronzeDark);
+  addBox(0.12, 0.13, 0.06, -17.21, 0.065, 24.33, mats.bronzeDark);
 
   // Hidden Sliding Travertine Monolith Door
   const secretDoor = new THREE.Mesh(track(new THREE.BoxGeometry(0.48, 3.6, 2.48)), mats.travertine);

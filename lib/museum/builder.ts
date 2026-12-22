@@ -206,6 +206,37 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     b.geos.push(geo);
   };
 
+  // World-space planar top/bottom UVs so multi-slab wing floors align seamlessly with ZERO diagonal sheen seam!
+  const addWorldUVFloorBox = (
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+    mat: THREE.Material,
+    tileScale: number,
+  ) => {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    geo.translate(x, y, z);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const norm = geo.attributes.normal as THREE.BufferAttribute;
+    const uv = geo.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      if (Math.abs(norm.getY(i)) > 0.5) {
+        uv.setXY(i, pos.getX(i) * tileScale, pos.getZ(i) * tileScale);
+      }
+    }
+    uv.needsUpdate = true;
+    const key = `${getMatId(mat)}|0|1|0`;
+    let b = boxBuckets.get(key);
+    if (!b) {
+      b = { mat, cast: false, receive: true, skipGTAO: false, geos: [] };
+      boxBuckets.set(key, b);
+    }
+    b.geos.push(geo);
+  };
+
   const addBoxMesh = (
     w: number,
     h: number,
@@ -421,11 +452,13 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   rotFloor.receiveShadow = true;
   group.add(rotFloor);
 
-  // Subtle brass radial floor compass lines radiating across the Rotunda stone
+  // Subtle matte-satin brass radial floor compass lines radiating across the Rotunda stone (zero grazing dots!)
   const brassCompassMat = mats.brass.clone();
-  brassCompassMat.roughness = 0.44;
+  brassCompassMat.color.set('#b8975c');
+  brassCompassMat.metalness = 0.52;
+  brassCompassMat.roughness = 0.64;
   brassCompassMat.clearcoat = 0.0;
-  brassCompassMat.envMapIntensity = 0.72;
+  brassCompassMat.envMapIntensity = 0.35;
   brassCompassMat.polygonOffset = true;
   brassCompassMat.polygonOffsetFactor = -3;
   brassCompassMat.polygonOffsetUnits = -3;
@@ -790,7 +823,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   const mezzHalfAngle = Math.acos(Math.max(-1, Math.min(1, DIMENSIONS.ROTUNDA_MEZZ_Z_CUT / DIMENSIONS.ROTUNDA_MEZZ_INNER_R)));
   // Center South = +Z axis => angle = 0 in (x = sin(a)*r, z = cos(a)*r)
   const balShape = new THREE.Shape();
-  const balSegs = 48;
+  const balSegs = 96;
   for (let i = 0; i <= balSegs; i++) {
     const a = -mezzHalfAngle + (i / balSegs) * (mezzHalfAngle * 2);
     const px = Math.sin(a) * (DIMENSIONS.ROTUNDA_OUTER_R + 0.12);
@@ -818,7 +851,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     const a = -mezzHalfAngle + (i / balSegs) * (mezzHalfAngle * 2);
     balFasciaPts.push(new THREE.Vector3(Math.sin(a) * (DIMENSIONS.ROTUNDA_MEZZ_INNER_R - 0.02), DIMENSIONS.MEZZ_Y - 0.52, Math.cos(a) * (DIMENSIONS.ROTUNDA_MEZZ_INNER_R - 0.02)));
   }
-  group.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(balFasciaPts), 48, 0.048, 6, false)), mats.bronze));
+  group.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(balFasciaPts), 96, 0.048, 6, false)), mats.bronze));
 
   // Brass handrail + stanchion posts + curved low-iron glass balustrade sitting flush on the South Mezzanine inner edge
   const railPts: THREE.Vector3[] = [];
@@ -832,7 +865,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     }
   }
   const railCurve = new THREE.CatmullRomCurve3(railPts);
-  const railTube = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(railCurve, 48, 0.042, 8, false)), mats.brass);
+  const railTube = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(railCurve, 96, 0.042, 8, false)), mats.brass);
   group.add(railTube);
 
   const glassBalPts = new THREE.BufferGeometry();
@@ -1067,18 +1100,19 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     const coveMat = isDark ? oneiricCoveMat : coolCoveMat;
     const cx = s * 36.0;
 
-    // Ground Floor ring slab with EXACT non-overlapping corners around 12×14m Atrium (|x| in [30, 42], z in [-13, 1])
-    addBox(36.0, 0.3, 15.0, cx, -0.15, -20.5, floorMat, false, true);
-    addBox(36.0, 0.3, 13.0, cx, -0.15, 7.5, floorMat, false, true);
-    addBox(12.0, 0.3, 14.0, s * 48.0, -0.15, -6.0, floorMat, false, true);
-    addBox(12.0, 0.3, 14.0, s * 24.0, -0.15, -6.0, floorMat, false, true);
+    // Ground Floor ring slab with EXACT non-overlapping corners & world-space UVs (ZERO diagonal floor seam!)
+    const floorTileScale = isDark ? 1 / 24 : 1 / 28;
+    addWorldUVFloorBox(36.0, 0.3, 15.0, cx, -0.15, -20.5, floorMat, floorTileScale);
+    addWorldUVFloorBox(36.0, 0.3, 13.0, cx, -0.15, 7.5, floorMat, floorTileScale);
+    addWorldUVFloorBox(12.0, 0.3, 14.0, s * 48.0, -0.15, -6.0, floorMat, floorTileScale);
+    addWorldUVFloorBox(12.0, 0.3, 14.0, s * 24.0, -0.15, -6.0, floorMat, floorTileScale);
 
-    // Upper Mezzanine ring slab (exact non-overlapping bands!)
+    // Upper Mezzanine ring slab (exact non-overlapping bands & world-space UVs!)
     const soffitMat = isDark ? oneiricSoffitMat : mats.plasterWarm;
-    addBox(36.0, 0.16, 15.0, cx, DIMENSIONS.MEZZ_Y - 0.08, -20.5, floorMat, false, true);
-    addBox(36.0, 0.16, 13.0, cx, DIMENSIONS.MEZZ_Y - 0.08, 7.5, floorMat, false, true);
-    addBox(12.0, 0.16, 14.0, s * 48.0, DIMENSIONS.MEZZ_Y - 0.08, -6.0, floorMat, false, true);
-    addBox(12.0, 0.16, 14.0, s * 24.0, DIMENSIONS.MEZZ_Y - 0.08, -6.0, floorMat, false, true);
+    addWorldUVFloorBox(36.0, 0.16, 15.0, cx, DIMENSIONS.MEZZ_Y - 0.08, -20.5, floorMat, floorTileScale);
+    addWorldUVFloorBox(36.0, 0.16, 13.0, cx, DIMENSIONS.MEZZ_Y - 0.08, 7.5, floorMat, floorTileScale);
+    addWorldUVFloorBox(12.0, 0.16, 14.0, s * 48.0, DIMENSIONS.MEZZ_Y - 0.08, -6.0, floorMat, floorTileScale);
+    addWorldUVFloorBox(12.0, 0.16, 14.0, s * 24.0, DIMENSIONS.MEZZ_Y - 0.08, -6.0, floorMat, floorTileScale);
     // Clean plaster soffit undersides
     addBox(36.0, 0.24, 15.0, cx, DIMENSIONS.MEZZ_Y - 0.28, -20.5, soffitMat, true, true);
     addBox(36.0, 0.24, 13.0, cx, DIMENSIONS.MEZZ_Y - 0.28, 7.5, soffitMat, true, true);
@@ -1502,7 +1536,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   // Subtle real-time planar floor sheen across Rotunda honed stone & Oneiric dark basalt (with TRUE Mirror Pool cutout hole!)
   const rotFloorRefl = createPolishedFloorReflector(
     new THREE.RingGeometry(DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.08, DIMENSIONS.ROTUNDA_OUTER_R - 0.85, 48),
-    { textureSize: 256, strength: 0.16, tint: '#dfd9cf', updateInterval: 3, phaseOffset: 1 },
+    { textureSize: 256, strength: 0.095, tint: '#dfd9cf', updateInterval: 3, phaseOffset: 1 },
   );
   rotFloorRefl.mesh.rotation.x = -Math.PI / 2;
   rotFloorRefl.mesh.position.set(0, 0.010, 0);
@@ -1526,7 +1560,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   oneiricShape.holes.push(hole);
   const oneiricFloorRefl = createPolishedFloorReflector(
     new THREE.ShapeGeometry(oneiricShape),
-    { textureSize: 256, strength: 0.14, tint: '#949ca8', updateInterval: 3, phaseOffset: 2 },
+    { textureSize: 256, strength: 0.032, tint: '#6e7684', updateInterval: 3, phaseOffset: 2 },
   );
   oneiricFloorRefl.mesh.rotation.x = -Math.PI / 2;
   oneiricFloorRefl.mesh.position.set(36.0, 0.010, -7.0);

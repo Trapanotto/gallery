@@ -406,11 +406,13 @@ export function createAlpineLakeSurface(width = 640, depth = 340): AnimatedWater
         float shoreFoam = smoothstep(0.76, 0.98, shoreProx) * smoothstep(0.45, 0.75, foamNoise) * 0.22;
         vec3 col = mix(waterAbsorb, skyRefl * 0.74, clamp(fresnel * 0.92, 0.12, 0.90)) + vec3(0.72, 0.78, 0.84) * shoreFoam;
 
-        // Rippled dark Alpine conifer shoreline reflections mirroring BOTH forested lake banks!
+        // Rippled dark Alpine conifer shoreline reflections mirroring BOTH forested lake banks (domain-warped FBM, ZERO zebra stripes!)
         float reflX = abs(vWorldPos.x) + n.x * 8.5;
-        float treeJag = 0.55 + 0.45 * sin(vWorldPos.z * 0.38 + n.z * 4.2) * cos(vWorldPos.z * 0.86);
-        float rippleBand = 0.62 + 0.38 * sin(vWorldPos.z * 1.15 + n.x * 14.0);
-        float pineReflMask = smoothstep(10.0, 34.0, reflX + treeJag * 8.0)
+        float treeJag = 0.35 + 0.65 * wNoise(vec2(vWorldPos.z * 0.085, vWorldPos.x * 0.03) + n.xz * 0.6);
+        vec2 rw = vWorldPos.xz * vec2(0.14, 0.36) + n.xz * vec2(6.5, 4.2);
+        float rWarp = wNoise(rw) * 0.55 + wNoise(rw * 2.3 + vec2(3.7, -2.1)) * 0.30 + wNoise(rw * 4.9 - vec2(1.4, 5.2)) * 0.15;
+        float rippleBand = 0.58 + 0.42 * smoothstep(0.22, 0.78, rWarp);
+        float pineReflMask = smoothstep(10.0, 34.0, reflX + treeJag * 10.0)
           * smoothstep(-56.0, -76.0, vWorldPos.z)
           * (1.0 - smoothstep(-165.0, -230.0, vWorldPos.z));
         col = mix(col, vec3(0.018, 0.048, 0.036) * rippleBand, pineReflMask * 0.86);

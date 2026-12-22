@@ -232,8 +232,8 @@ export function createLightingSystem(
   ];
 
   const helvLights: THREE.PointLight[] = [
-    addPoint('#fff0d6', 32, 46, -36, 4.8, -14.5, 1.35),
-    addPoint('#fff0d6', 34, 46, -36, 10.9, -15.5, 1.35),
+    addPoint('#fff0d6', 26, 42, -36, 4.8, -14.5, 2.0),
+    addPoint('#fff0d6', 26, 42, -36, 11.1, -18.5, 2.0),
   ];
 
   const oneiricLights: THREE.PointLight[] = [
@@ -245,13 +245,10 @@ export function createLightingSystem(
   oneiricVaultSpot.target.position.set(36, 1.4, -6);
   scene.add(oneiricVaultSpot, oneiricVaultSpot.target);
 
-  // Warm portal bounce into Oneiric so doorway from Rotunda glows invitingly in golden hour & evening
-  addPoint('#ffd9a0', 48, 32, 20.5, 4.2, 0, 1.45);
-  // Soft warm ceiling fill in Helvetia Courtyard wing (behind camera axis -> no bare white glare orb on parquet!)
-  addPoint('#fff2dc', 24, 36, -24.5, 4.9, 10.8, 1.5);
-  addPoint('#fff2dc', 32, 34, -36.0, 4.8, 9.5, 1.5);
-  // Dedicated low plinth fill on the Oneiric SE vitrine so dark stone plinth & brass kickplate gleam!
-  addPoint('#ffdfb5', 16, 10, 44.2, 1.45, 6.8, 1.7);
+  // Soft warm portal bounce into Oneiric so doorway from Rotunda glows invitingly without foreground floor streak
+  addPoint('#ffd9a0', 30, 30, 20.5, 4.2, 0, 1.85);
+  // Dedicated low plinth fill on the Oneiric SE vitrine (shifted clear of right-wall rose frame!)
+  addPoint('#ffdfb5', 18, 14, 43.5, 1.75, 6.0, 1.65);
   // Secondary soft vault flank bounce so Secret Vault walls show rich stone depth (no harsh orb!)
   addPoint('#ffdfa8', 14, 16, -11.2, 3.6, 20.9, 1.5);
 
@@ -261,7 +258,7 @@ export function createLightingSystem(
   }
 
   // Dedicated Museum Pin-Spot on the Oneiric Corner Vitrine so sculpted vessel & neighboring paintings gleam!
-  const vitrinePinSpot = new THREE.SpotLight('#fff0d2', 110, 14, Math.PI * 0.24, 0.65, 1.8);
+  const vitrinePinSpot = new THREE.SpotLight('#fff0d2', 110, 14, Math.PI * 0.20, 0.65, 1.8);
   vitrinePinSpot.position.set(46.5, 4.4, 9.2);
   vitrinePinSpot.target.position.set(46.5, 1.15, 9.2);
   scene.add(vitrinePinSpot, vitrinePinSpot.target);
@@ -282,7 +279,7 @@ export function createLightingSystem(
   const oculusArea = makeArea('#eef5ff', 1.8, 8.2, 8.2, 0, 16.5, 0, 0, 0, 0);
   const helvArea = makeArea('#fff6e8', 1.2, 10.0, 10.0, -36, 10.8, -6, -36, 11.5, -6); // Bounce upward softly onto ceiling (no white floor blob!)
   // Gentle upward warm-white ceiling bounce under Helvetia GF soffit (lean 1-light span -> fast compile!)
-  makeArea('#fff4e2', 1.8, 26.0, 20.0, -36, 3.6, -2, -36, 5.6, -2);
+  makeArea('#fff4e2', 2.3, 28.0, 22.0, -36, 3.4, -2, -36, 5.6, -2);
   const oneiricArea = makeArea('#ffd8a8', 3.2, 9.5, 9.5, 36, 6.2, -6, 36, 11.8, -6); // Strong warm ceiling bounce (kills dead #000000 Oneiric ceiling!)
   makeArea('#ffe0bc', 0.85, 11.0, 11.0, 36, 10.6, -6, 36, 0, -6); // Gentle downward fill sculpting Oneiric pit & trusses
   makeArea('#ffdfa8', 2.4, 24.0, 20.0, 36, 3.6, -6, 36, 11.8, -6); // Wide upward outer-ceiling bounce (replaces 6 redundant area lights!)
@@ -449,9 +446,9 @@ export function createLightingSystem(
       entryLight.intensity = 32;
       wcLight.intensity = 34;
       rotHeroSpot.intensity = 235;
-      rotWarmRing.forEach((l) => { l.color.set('#ffebd0'); l.intensity = 42; });
-      apseLights.forEach((l) => { l.color.set('#e6eff7'); l.intensity = 48; });
-      helvLights.forEach((l) => { l.color.set('#fff0d6'); l.intensity = 38; });
+      rotWarmRing.forEach((l) => { l.color.set('#ffebd0'); l.intensity = 28; });
+      apseLights.forEach((l) => { l.color.set('#e6eff7'); l.intensity = 34; });
+      helvLights.forEach((l) => { l.color.set('#fff0d6'); l.intensity = 26; });
       oneiricLights.forEach((l) => { l.color.set('#e8ecf4'); l.intensity = 28; });
       oneiricVaultSpot.color.set('#fff1dc');
       oneiricVaultSpot.intensity = 125;

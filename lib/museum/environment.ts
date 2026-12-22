@@ -220,6 +220,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       uSunColor: { value: new THREE.Color(MOOD_PRESETS.morning.sunColor) },
       uFogColor: { value: new THREE.Color(MOOD_PRESETS.morning.fogColor) },
       uAmbientColor: { value: new THREE.Color('#6a86a8') },
+      uSnowAmount: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
@@ -236,6 +237,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       uniform vec3 uSunColor;
       uniform vec3 uFogColor;
       uniform vec3 uAmbientColor;
+      uniform float uSnowAmount;
       varying vec3 vWorldPos;
       varying vec3 vNormalW;
 
@@ -281,8 +283,8 @@ export function createAlpineEnvironment(): EnvironmentSystem {
 
         // Shoreline wet rock skirt near lake edge
         vec3 shore = mix(vec3(0.18, 0.19, 0.18), vec3(0.29, 0.28, 0.26), texN);
-        // Mottled dark alpine conifer timberline
-        vec3 forest = mix(vec3(0.04, 0.10, 0.06), vec3(0.10, 0.19, 0.10), canopyTex * 0.8 + texN * 0.2);
+        // Mottled dark alpine conifer timberline with subtle vertical strata breakup
+        vec3 forest = mix(vec3(0.04, 0.09, 0.06), vec3(0.13, 0.21, 0.13), canopyTex * 0.85 + strata * 0.15);
         // Stratified craggy Swiss granite
         vec3 rock = mix(vec3(0.14, 0.16, 0.20), vec3(0.37, 0.38, 0.42), texN * 0.68 + strata * 0.32);
         // Crisp sunlit snow & glacial couloirs
@@ -296,7 +298,9 @@ export function createAlpineEnvironment(): EnvironmentSystem {
 
         vec3 albedo = mix(shore, forest, shoreMask);
         albedo = mix(albedo, rock, rockMask);
-        albedo = mix(albedo, snow, snowLine * (1.0 - smoothstep(0.46, 0.70, slope)));
+        float winterHill = uSnowAmount * smoothstep(2.0, 14.0, elev + (canopyTex - 0.5) * 8.0) * (0.38 + 0.42 * smoothstep(0.36, 0.72, canopyTex)) * (1.0 - smoothstep(0.42, 0.68, slope));
+        float totalSnow = clamp(max(snowLine * (1.0 - smoothstep(0.46, 0.70, slope)), winterHill), 0.0, 1.0);
+        albedo = mix(albedo, snow, totalSnow);
 
         float diff = max(dot(N, normalize(uSunDir)), 0.0);
         // Subtle cool alpine sky bounce in shadow faces
@@ -305,7 +309,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
 
         // Crisp aerial perspective separating near, mid, and far mountain layers
         float dist = length(cameraPosition - vWorldPos);
-        float fog = smoothstep(145.0, 480.0, dist);
+        float fog = smoothstep(115.0, 420.0, dist);
         lit = mix(lit, uFogColor, clamp(fog * 0.72, 0.0, 0.74));
 
         gl_FragColor = vec4(lit, 1.0);
@@ -494,22 +498,27 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       const nB = noise2D(u * 16.0, Math.cos(v * Math.PI * 2) * 2.5 + 4.1, 77.7);
       const nC = noise2D(u * 38.0, v * 38.0, 113.5);
       const n = nA * 0.48 + nB * 0.30 + nC * 0.22;
-      // Strongly scalloped organic wind-blown snow-drift lip curving naturally across timber planks!
+      // Strongly scalloped organic wind-blown snow-drift lip + wet-timber dampening border!
       const scallop = Math.sin(v * Math.PI * 2) * 0.075 + Math.cos(v * Math.PI * 4 + 1.2) * 0.048;
       const windEdge = (u < 0.5 ? edgeDist * 0.88 : edgeDist * 1.06) - scallop;
       const driftField = (1.0 - Math.max(0, windEdge) * 3.15) + (n - 0.5) * 0.62;
-      const edgeSnow = smoothstepJS(0.42, 0.56, driftField);
-      const seamFrost = smoothstepJS(0.068, 0.01, seamDist) * smoothstepJS(0.32, 0.62, nB) * 0.85;
-      const scatter = smoothstepJS(0.76, 0.86, nC * 0.6 + nB * 0.4) * 0.55;
-      const snow = Math.max(0, Math.min(1, Math.max(edgeSnow, seamFrost) + scatter * 0.35));
-      snowHeight[py * 512 + px] = snow * 0.82 + nC * 0.18 * snow - (1.0 - snow) * smoothstepJS(0.04, 0.0, seamDist) * 0.65;
+      const edgeSnow = smoothstepJS(0.32, 0.68, driftField + (nC - 0.5) * 0.34);
+      const seamFrost = smoothstepJS(0.068, 0.01, seamDist) * smoothstepJS(0.32, 0.62, nB) * 0.85 * (edgeSnow > 0.08 ? 1.0 : 0.25);
+      const scatter = edgeSnow > 0.15 ? smoothstepJS(0.76, 0.86, nC * 0.6 + nB * 0.4) * 0.45 : 0.0;
+      // Subtle drifted snow halos right around bollard UV margins (u near 0.06 or 0.94)
+      const bollardHalo = smoothstepJS(0.09, 0.02, Math.abs(u - 0.05) + Math.abs((v * 3) % 1 - 0.5) * 0.45) * 0.62
+        + smoothstepJS(0.09, 0.02, Math.abs(u - 0.95) + Math.abs((v * 3) % 1 - 0.5) * 0.45) * 0.62;
+      const snow = Math.max(0, Math.min(1, Math.max(edgeSnow, seamFrost, bollardHalo) + scatter * 0.35));
+      const wetBorder = smoothstepJS(0.28, 0.44, driftField) * (1.0 - snow);
+      snowHeight[py * 512 + px] = snow * 0.24 + nC * 0.14 * snow - (1.0 - snow) * smoothstepJS(0.045, 0.0, seamDist) * 0.45;
       const idx = (py * 512 + px) * 4;
-      const sparkle = nC > 0.84 ? 22 : 0;
-      const sCol = 212 + nC * 20 + sparkle;
-      psData[idx] = Math.round(psData[idx] * (1 - snow) + (sCol - 8) * snow);
-      psData[idx + 1] = Math.round(psData[idx + 1] * (1 - snow) + (sCol - 1) * snow);
-      psData[idx + 2] = Math.round(psData[idx + 2] * (1 - snow) + (sCol + 16) * snow);
-      const rv = Math.round((0.74 * (1 - snow) + (sparkle > 0 ? 0.26 : 0.44) * snow) * 255);
+      const sCol = 204 + nC * 20;
+      const dryScale = 1.0 - wetBorder * 0.22;
+      psData[idx] = Math.round(psData[idx] * dryScale * (1 - snow) + (sCol - 10) * snow);
+      psData[idx + 1] = Math.round(psData[idx + 1] * dryScale * (1 - snow) + (sCol - 2) * snow);
+      psData[idx + 2] = Math.round(psData[idx + 2] * dryScale * (1 - snow) + (sCol + 14) * snow);
+      const woodRough = 0.86 * (1 - wetBorder) + 0.78 * wetBorder;
+      const rv = Math.round((woodRough * (1 - snow) + 0.95 * snow) * 255);
       prData[idx] = prData[idx + 1] = prData[idx + 2] = rv;
       prData[idx + 3] = 255;
     }
@@ -582,12 +591,12 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   group.add(endFascia);
   const wetCollarMat = new THREE.MeshStandardMaterial({ color: '#171410', roughness: 0.35, metalness: 0.04 });
   for (const [px, pz] of [[-2.48, -52.5], [2.48, -52.5], [-2.48, -57.5], [2.48, -57.5], [-2.48, -63.2], [2.48, -63.2]]) {
-    const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 2.8, 12), pilingMat);
-    pile.position.set(px, -2.0, pz);
+    const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 2.2, 12), pilingMat);
+    pile.position.set(px, -2.18, pz);
     const wetCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.195, 0.42, 12), wetCollarMat);
     wetCollar.position.set(px, -1.52, pz);
-    const baseCollar = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.08, 0.19), bronzeRailMat);
-    baseCollar.position.set(px, -0.81, pz);
+    const baseCollar = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.05, 0.19), bronzeRailMat);
+    baseCollar.position.set(px, -0.825, pz);
     const bollard = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.62, 0.10), bronzeRailMat);
     bollard.position.set(px, -0.46, pz);
     const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.11), bollardGlowMat);
@@ -596,26 +605,22 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     cap.position.set(px, 0.0, pz);
     group.add(pile, wetCollar, baseCollar, bollard, lamp, cap);
     if (pz > -60) {
-      const bLight = new THREE.PointLight('#ffca82', 4.5, 7.5, 2.0);
-      bLight.position.set(px, 0.06, pz);
+      const bLight = new THREE.PointLight('#ffca82', 6.0, 6.5, 2.0);
+      bLight.position.set(px, -0.32, pz);
       group.add(bLight);
     }
   }
-  // Cool-blue shadowed alpine snow caps on bench + 6 bollards + softly tapered snow drift collars (ZERO worm mounds or black pucks!)
-  const snowEdgeMat = new THREE.MeshStandardMaterial({ color: '#d6e2f0', roughness: 0.72, metalness: 0.0, envMapIntensity: 0.20 });
+  // Textured subtle alpine snow caps on bench + 6 bollards (NO flat paper-coaster cylinder skirts!)
+  const snowEdgeMat = new THREE.MeshStandardMaterial({ color: '#ccd8e6', roughness: 0.88, metalness: 0.0, envMapIntensity: 0.14 });
   const snowTrimGroup = new THREE.Group();
-  const benchSnow = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.026, 0.44), snowEdgeMat);
-  benchSnow.position.set(0, -0.368, -62.5);
+  const benchSnow = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.024, 0.44), snowEdgeMat);
+  benchSnow.position.set(0, -0.369, -62.5);
   snowTrimGroup.add(benchSnow);
-  const bolCapSnowGeo = new THREE.BoxGeometry(0.165, 0.032, 0.165);
-  const bolCollarSnowGeo = new THREE.CylinderGeometry(0.13, 0.34, 0.085, 16);
+  const bolCapSnowGeo = new THREE.BoxGeometry(0.165, 0.028, 0.165);
   for (const [px, pz] of [[-2.48, -52.5], [2.48, -52.5], [-2.48, -57.5], [2.48, -57.5], [-2.48, -63.2], [2.48, -63.2]]) {
     const bc = new THREE.Mesh(bolCapSnowGeo, snowEdgeMat);
-    bc.position.set(px, 0.038, pz);
-    const collar = new THREE.Mesh(bolCollarSnowGeo, snowEdgeMat);
-    collar.position.set(px, -0.828, pz);
-    collar.scale.set(1.12, 1.0, 1.25);
-    snowTrimGroup.add(bc, collar);
+    bc.position.set(px, 0.036, pz);
+    snowTrimGroup.add(bc);
   }
   snowTrimGroup.visible = false;
   group.add(snowTrimGroup);
@@ -848,30 +853,170 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   fRing.position.set(0, 0, 38.5);
   fRing.castShadow = true;
   fRing.receiveShadow = true;
-  const fWater = new THREE.Mesh(
-    new THREE.CircleGeometry(3.18, 48),
-    new THREE.MeshPhysicalMaterial({ color: '#173e4d', roughness: 0.08, metalness: 0.14, clearcoat: 0.9, envMapIntensity: 1.6 }),
-  );
+  // Procedural 256×256 concentric ripple normal map for lower basin & upper saucer water (NO clearcoat -> zero solar glare slab!)
+  const fNormCan = document.createElement('canvas');
+  fNormCan.width = fNormCan.height = 256;
+  const fNormCtx = fNormCan.getContext('2d')!;
+  const fNormImg = fNormCtx.createImageData(256, 256);
+  const fHeight = new Float32Array(256 * 256);
+  for (let py = 0; py < 256; py++) {
+    for (let px = 0; px < 256; px++) {
+      const dx = (px / 255) * 2 - 1;
+      const dy = (py / 255) * 2 - 1;
+      const r = Math.hypot(dx, dy);
+      const a = Math.atan2(dy, dx);
+      const atten = Math.max(0, 1 - smoothstepJS(0.75, 1.0, r) * 0.65);
+      fHeight[py * 256 + px] = (Math.sin(r * 44) * 0.42 + Math.sin(r * 21 + a * 3) * 0.24 + Math.sin(r * 78 - a * 5) * 0.14) * atten;
+    }
+  }
+  const fnd = fNormImg.data;
+  const sampleFH = (x: number, y: number) => fHeight[Math.max(0, Math.min(255, y)) * 256 + Math.max(0, Math.min(255, x))];
+  for (let py = 0; py < 256; py++) {
+    for (let px = 0; px < 256; px++) {
+      const gx = (sampleFH(px + 1, py) - sampleFH(px - 1, py)) * 2.4;
+      const gy = (sampleFH(px, py + 1) - sampleFH(px, py - 1)) * 2.4;
+      const inv = 1 / Math.hypot(gx, gy, 1);
+      const idx = (py * 256 + px) * 4;
+      fnd[idx] = Math.round((-gx * inv * 0.5 + 0.5) * 255);
+      fnd[idx + 1] = Math.round((-gy * inv * 0.5 + 0.5) * 255);
+      fnd[idx + 2] = Math.round((inv * 0.5 + 0.5) * 255);
+      fnd[idx + 3] = 255;
+    }
+  }
+  fNormCtx.putImageData(fNormImg, 0, 0);
+  const fWaterNormalTex = new THREE.CanvasTexture(fNormCan);
+  fWaterNormalTex.anisotropy = 4;
+
+  const fExtraGeos: THREE.BufferGeometry[] = [];
+  const fWaterMat = new THREE.MeshStandardMaterial({
+    color: '#174352',
+    normalMap: fWaterNormalTex,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughness: 0.24,
+    metalness: 0.08,
+    envMapIntensity: 0.46,
+  });
+  const fWater = new THREE.Mesh(new THREE.CircleGeometry(3.18, 48), fWaterMat);
   fWater.rotation.x = -Math.PI / 2;
   fWater.position.set(0, -0.30, 38.5);
+  const fRippleMat = new THREE.MeshBasicMaterial({ color: '#d8ebf2', transparent: true, opacity: 0.36, depthWrite: false });
+  const fRipple = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.72, 32), fRippleMat);
+  fRipple.rotation.x = -Math.PI / 2;
+  fRipple.position.set(0, -0.292, 38.5);
+  fRipple.userData.skipGTAO = true;
+  const fRippleOuterMat = new THREE.MeshBasicMaterial({ color: '#d8ebf2', transparent: true, opacity: 0.22, depthWrite: false });
+  const fRippleOuter = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.38, 36), fRippleOuterMat);
+  fRippleOuter.rotation.x = -Math.PI / 2;
+  fRippleOuter.position.set(0, -0.292, 38.5);
+  fRippleOuter.userData.skipGTAO = true;
+  const fImpactRingMat = new THREE.MeshBasicMaterial({ color: '#e6f5fb', transparent: true, opacity: 0.28, depthWrite: false });
+  const fImpactRing = new THREE.Mesh(new THREE.RingGeometry(1.24, 1.48, 40), fImpactRingMat);
+  fImpactRing.rotation.x = -Math.PI / 2;
+  fImpactRing.position.set(0, -0.291, 38.5);
+  fImpactRing.userData.skipGTAO = true;
+
   const fBowl = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 0.45, 0.34, 32), copingMat);
   fBowl.position.set(0, 0.35, 38.5);
+  const fBowlRimGeo = new THREE.TorusGeometry(1.11, 0.045, 10, 48);
+  fExtraGeos.push(fBowlRimGeo);
+  const fBowlRim = new THREE.Mesh(fBowlRimGeo, copingMat);
+  fBowlRim.rotation.x = Math.PI / 2;
+  fBowlRim.position.set(0, 0.525, 38.5);
+  const fBowlWaterGeo = new THREE.CircleGeometry(1.07, 36);
+  fExtraGeos.push(fBowlWaterGeo);
+  const fBowlWater = new THREE.Mesh(fBowlWaterGeo, fWaterMat);
+  fBowlWater.rotation.x = -Math.PI / 2;
+  fBowlWater.position.set(0, 0.524, 38.5);
+  const fBowlFoamGeo = new THREE.RingGeometry(0.16, 0.62, 32);
+  fExtraGeos.push(fBowlFoamGeo);
+  const fBowlFoamMat = new THREE.MeshBasicMaterial({ color: '#eef8fc', transparent: true, opacity: 0.34, depthWrite: false });
+  const fBowlFoam = new THREE.Mesh(fBowlFoamGeo, fBowlFoamMat);
+  fBowlFoam.rotation.x = -Math.PI / 2;
+  fBowlFoam.position.set(0, 0.529, 38.5);
+  fBowlFoam.userData.skipGTAO = true;
+
   const fSpire = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.32, 1.55, 24), bronzeRailMat);
   fSpire.position.set(0, 0.15, 38.5);
   const fNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.13, 0.24, 16), new THREE.MeshStandardMaterial({ color: '#9c7742', metalness: 0.88, roughness: 0.3 }));
   fNozzle.position.set(0, 0.96, 38.5);
-  const fJet = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.014, 0.032, 0.72, 10),
-    new THREE.MeshBasicMaterial({ color: '#ddeef5', transparent: true, opacity: 0.18, depthWrite: false }),
-  );
-  fJet.position.set(0, 1.40, 38.5);
+
+  const fStreamMat = new THREE.MeshPhysicalMaterial({
+    color: '#e8f6ff',
+    emissive: '#a8d4ec',
+    emissiveIntensity: 0.16,
+    roughness: 0.08,
+    metalness: 0.0,
+    transparent: true,
+    opacity: 0.44,
+    depthWrite: false,
+  });
+  const fStreamGroup = new THREE.Group();
+  fStreamGroup.position.set(0, 0, 38.5);
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const ovCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(ca * 1.12, 0.52, sa * 1.12),
+      new THREE.Vector3(ca * 1.24, 0.34, sa * 1.24),
+      new THREE.Vector3(ca * 1.33, 0.02, sa * 1.33),
+      new THREE.Vector3(ca * 1.38, -0.30, sa * 1.38),
+    ]);
+    const ovGeo = new THREE.TubeGeometry(ovCurve, 14, 0.011, 6, false);
+    fExtraGeos.push(ovGeo);
+    const ovMesh = new THREE.Mesh(ovGeo, fStreamMat);
+    ovMesh.userData.skipGTAO = true;
+    fStreamGroup.add(ovMesh);
+
+    const jetCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(ca * 0.03, 1.07, sa * 0.03),
+      new THREE.Vector3(ca * 0.22, 1.72, sa * 0.22),
+      new THREE.Vector3(ca * 0.52, 1.62, sa * 0.52),
+      new THREE.Vector3(ca * 0.78, 0.52, sa * 0.78),
+    ]);
+    const jetGeo = new THREE.TubeGeometry(jetCurve, 18, 0.009, 6, false);
+    fExtraGeos.push(jetGeo);
+    const jetMesh = new THREE.Mesh(jetGeo, fStreamMat);
+    jetMesh.userData.skipGTAO = true;
+    fStreamGroup.add(jetMesh);
+  }
+  const fPlumeCoreGeo = new THREE.CylinderGeometry(0.008, 0.018, 0.92, 10);
+  fExtraGeos.push(fPlumeCoreGeo);
+  const fPlumeCore = new THREE.Mesh(fPlumeCoreGeo, fStreamMat);
+  fPlumeCore.position.set(0, 1.52, 0);
+  fPlumeCore.userData.skipGTAO = true;
+  fStreamGroup.add(fPlumeCore);
+
+  // Sparkling animated arcing water-droplet fountain spray (240 upper jet droplets + 100 overflow cascade droplets!)
+  const fDropCount = 340;
+  const fDropPos = new Float32Array(fDropCount * 3);
+  const fDropSeeds = new Float32Array(fDropCount * 2);
+  for (let i = 0; i < fDropCount; i++) {
+    fDropSeeds[i * 2] = (i % 10) * (Math.PI * 2 / 10) + (hash2D(i, 1, 9.7) - 0.5) * (i < 240 ? 0.16 : 0.28);
+    fDropSeeds[i * 2 + 1] = hash2D(i, 2, 33.1);
+  }
+  const fDropGeo = new THREE.BufferGeometry();
+  fDropGeo.setAttribute('position', new THREE.BufferAttribute(fDropPos, 3));
+  const fDropCan = document.createElement('canvas');
+  fDropCan.width = fDropCan.height = 32;
+  const fCtx = fDropCan.getContext('2d')!;
+  const fg = fCtx.createRadialGradient(16, 16, 0, 16, 16, 16);
+  fg.addColorStop(0, 'rgba(255,255,255,0.96)');
+  fg.addColorStop(0.45, 'rgba(225,244,255,0.52)');
+  fg.addColorStop(1, 'rgba(225,244,255,0)');
+  fCtx.fillStyle = fg;
+  fCtx.fillRect(0, 0, 32, 32);
+  const fDropTex = new THREE.CanvasTexture(fDropCan);
+  const fDropMat = new THREE.PointsMaterial({ color: '#f4fbff', map: fDropTex, size: 0.068, transparent: true, opacity: 0.76, depthWrite: false });
+  const fDrops = new THREE.Points(fDropGeo, fDropMat);
+  fDrops.userData.skipGTAO = true;
   const fSpray = new THREE.Mesh(
-    new THREE.TorusGeometry(0.32, 0.04, 8, 28),
-    new THREE.MeshBasicMaterial({ color: '#e4f0f5', transparent: true, opacity: 0.16, depthWrite: false }),
+    new THREE.TorusGeometry(0.38, 0.05, 8, 28),
+    new THREE.MeshBasicMaterial({ color: '#e4f0f5', transparent: true, opacity: 0.08, depthWrite: false }),
   );
   fSpray.rotation.x = Math.PI / 2;
   fSpray.position.set(0, 0.54, 38.5);
-  group.add(fRing, fWater, fBowl, fSpire, fNozzle, fJet, fSpray);
+  group.add(fRing, fWater, fRipple, fRippleOuter, fImpactRing, fBowl, fBowlRim, fBowlWater, fBowlFoam, fSpire, fNozzle, fStreamGroup, fDrops, fSpray);
 
   // Sleek Swiss-Modern Dark-Bronze Architectural Light Columns flanking South Plaza (clear of fountain sightline!)
   for (const [lx, lz] of [[-12.6, 32.0], [13.8, 32.5], [-17.5, 42.5], [17.5, 42.5]]) {
@@ -893,7 +1038,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     c.width = 512; c.height = 384;
     const ctx = c.getContext('2d')!;
     ctx.clearRect(0, 0, 512, 384);
-    const palette = ['#0d1e13', '#142a1b', '#1c3823', '#24452b', '#2e5434'];
+    const palette = ['#142b1c', '#1d3c25', '#264d2f', '#315f39', '#3d7144'];
     // Central woody branch spine fading out near tip
     ctx.strokeStyle = '#241a12';
     ctx.lineWidth = 10;
@@ -913,31 +1058,31 @@ export function createAlpineEnvironment(): EnvironmentSystem {
         ctx.strokeStyle = palette[(i + (side > 0 ? 1 : 0)) % palette.length];
         ctx.lineWidth = 4.5 + (1 - f) * 4.5;
         ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tipX, tipY); ctx.stroke();
-        // Individual feathery needle tufts fanning outward off every sub-twig
-        const tufts = 7;
+        // Individual feathery needle tufts fanning outward off every sub-twig (denser silhouette, zero sky holes!)
+        const tufts = snowy ? 7 : 9;
         for (let k = 1; k <= tufts; k++) {
           const t = k / tufts;
           const nx = bx + (tipX - bx) * t;
           const ny = by + (tipY - by) * t;
-          const nLen = (14 + hash2D(i * 5 + k, side + 11, 53.2) * 18) * (0.55 + (1 - t) * 0.55);
+          const nLen = (16 + hash2D(i * 5 + k, side + 11, 53.2) * 19) * (0.55 + (1 - t) * 0.55);
           for (const ns of [-1, 1]) {
             ctx.strokeStyle = palette[(i + k + (ns > 0 ? 2 : 0)) % palette.length];
-            ctx.lineWidth = 2.6 + (1 - t) * 1.4;
+            ctx.lineWidth = 3.1 + (1 - t) * 1.6;
             ctx.beginPath();
             ctx.moveTo(nx, ny);
             ctx.lineTo(nx + nLen * 0.65, ny + ns * nLen * 0.85);
             ctx.stroke();
           }
         }
-        if (snowy && side < 0 && f > 0.08 && f < 0.92) {
+        if (snowy && side < 0 && f > 0.10 && f < 0.90) {
           for (let k = 2; k <= 6; k += 2) {
             const t = k / 7;
             const nx = bx + (tipX - bx) * t;
             const ny = by + (tipY - by) * t;
-            const sr = (9 + hash2D(i + k, 7, 71.5) * 11) * env;
-            ctx.fillStyle = `rgba(214,225,238,${0.48 + hash2D(i, k, 83.2) * 0.24})`;
+            const sr = (8 + hash2D(i + k, 7, 71.5) * 9) * env;
+            ctx.fillStyle = `rgba(202,216,232,${0.24 + hash2D(i, k, 83.2) * 0.18})`;
             ctx.beginPath();
-            ctx.ellipse(nx + 4, ny - 2, sr * 1.4, sr * 0.72, -0.25 + (hash2D(i, k, 17.9) - 0.5) * 0.4, 0, Math.PI * 2);
+            ctx.ellipse(nx + 3, ny - 2, sr * 0.85, sr * 0.42, -0.25 + (hash2D(i, k, 17.9) - 0.5) * 0.4, 0, Math.PI * 2);
             ctx.fill();
           }
         }
@@ -984,8 +1129,8 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       g.translate(0, y, 0);
       pushQuad(g);
     };
-    // 68 golden-angle spiral bough clusters tapering smoothly all the way to the apex (ZERO bare-stem lollipop tip!)
-    const totalBoughs = 68;
+    // 78 golden-angle spiral bough clusters tapering smoothly all the way to the apex (ZERO bare-stem lollipop tip!)
+    const totalBoughs = 78;
     for (let i = 0; i < totalBoughs; i++) {
       const tf = i / (totalBoughs - 1);
       const y = 0.65 + tf * 8.40;
@@ -993,7 +1138,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       const jB = hash2D(i, 2, 27.9);
       const jC = hash2D(i, 3, 51.2);
       const ang = i * 2.399963 + (jA - 0.5) * 0.45;
-      const bLen = (2.95 * Math.pow(Math.max(0.02, 1 - tf * 0.94), 1.15)) * (0.86 + jB * 0.28);
+      const bLen = (3.25 * Math.pow(Math.max(0.02, 1 - tf * 0.94), 1.15)) * (0.86 + jB * 0.28);
       const bWid = Math.max(0.28, bLen * (0.80 + jC * 0.22));
       const pitch = THREE.MathUtils.lerp(0.52, -0.34, tf) + (jA - 0.5) * 0.28;
       const roll = (jB - 0.5) * 0.48;
@@ -1014,7 +1159,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       const px = pos[i];
       const py = pos[i + 1];
       const pz = pos[i + 2];
-      nv.set(px * 0.62, Math.max(0.2, (py - 1.0) * 0.35 + 0.55), pz * 0.62).normalize();
+      nv.set(px * 0.62, Math.max(0.45, (py - 1.0) * 0.35 + 0.65), pz * 0.62).normalize();
       normArr[i] = nv.x;
       normArr[i + 1] = nv.y;
       normArr[i + 2] = nv.z;
@@ -1023,18 +1168,26 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     return merged;
   })();
   const spruceCardGeo = spruceGeo;
-  const spruceCardMat = new THREE.MeshStandardMaterial({
-    color: '#a8bfa8',
-    emissive: '#183020',
-    emissiveIntensity: 0.34,
+  // Separate specular-free MeshLambertMaterials: zero GGX DoubleSide Fresnel sky-grey blobs & zero weather texture leaks!
+  const spruceGreenMat = new THREE.MeshLambertMaterial({
+    color: '#7da67d',
+    emissive: '#142c1a',
+    emissiveIntensity: 0.42,
     map: spruceBoughGreenTex,
     alphaTest: 0.34,
     side: THREE.DoubleSide,
-    roughness: 0.92,
-    metalness: 0.0,
-    envMapIntensity: 0.08,
     fog: true,
   });
+  const spruceSnowMat = new THREE.MeshLambertMaterial({
+    color: '#a8bcc8',
+    emissive: '#162820',
+    emissiveIntensity: 0.28,
+    map: spruceBoughSnowTex,
+    alphaTest: 0.34,
+    side: THREE.DoubleSide,
+    fog: true,
+  });
+  const planterPineMeshes: THREE.Mesh[] = [];
 
   // Twin dark-stone architectural terrace planters with 3D dwarf alpine pines flanking the vista
   const planterGeo = new THREE.BoxGeometry(2.4, 0.65, 1.4);
@@ -1043,10 +1196,12 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     planter.position.set(sx, 0.28, -46.8);
     group.add(planter);
     for (const [ox, sc] of [[-0.52, 0.28], [0.55, 0.22]]) {
-      const pt = new THREE.Mesh(spruceCardGeo, spruceCardMat);
+      const pt = new THREE.Mesh(spruceCardGeo, spruceGreenMat);
       pt.position.set(sx + ox, 0.52, -46.8);
       pt.rotation.y = sx * 0.3 + ox;
       pt.scale.setScalar(sc);
+      pt.userData.skipGTAO = true;
+      planterPineMeshes.push(pt);
       group.add(pt);
     }
   }
@@ -1055,11 +1210,13 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   const lakeSpruceCount = 320;
   const southSpruceCount = 60;
   const spruceCount = lakeSpruceCount + southSpruceCount;
-  const spruceInst = new THREE.InstancedMesh(spruceCardGeo, spruceCardMat, spruceCount);
+  const spruceInst = new THREE.InstancedMesh(spruceCardGeo, spruceGreenMat, spruceCount);
+  spruceInst.userData.skipGTAO = true;
   const spruceTrunkGeo = new THREE.CylinderGeometry(0.11, 0.28, 7.6, 7);
   spruceTrunkGeo.translate(0, 3.8, 0);
-  const spruceTrunkInst = new THREE.InstancedMesh(spruceTrunkGeo, pilingMat, spruceCount);
-  const spruceCoreGeo = new THREE.ConeGeometry(1.42, 7.2, 9, 4);
+  const spruceTrunkMat = new THREE.MeshStandardMaterial({ color: '#181411', roughness: 0.96, metalness: 0.0, envMapIntensity: 0.04 });
+  const spruceTrunkInst = new THREE.InstancedMesh(spruceTrunkGeo, spruceTrunkMat, spruceCount);
+  const spruceCoreGeo = new THREE.ConeGeometry(1.12, 7.0, 9, 4);
   const scPos = spruceCoreGeo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < scPos.count; i++) {
     const cx = scPos.getX(i);
@@ -1069,9 +1226,10 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     scPos.setXYZ(i, cx * jr, cy, cz * jr);
   }
   spruceCoreGeo.computeVertexNormals();
-  spruceCoreGeo.translate(0, 4.9, 0);
-  const spruceCoreMat = new THREE.MeshStandardMaterial({ color: '#193221', roughness: 0.92, metalness: 0.0, envMapIntensity: 0.06 });
+  spruceCoreGeo.translate(0, 4.7, 0);
+  const spruceCoreMat = new THREE.MeshLambertMaterial({ color: '#1f3e26', emissive: '#0e2214', emissiveIntensity: 0.36, fog: true });
   const spruceCoreInst = new THREE.InstancedMesh(spruceCoreGeo, spruceCoreMat, spruceCount);
+  spruceCoreInst.userData.skipGTAO = true;
   const dummy = new THREE.Object3D();
   const sColor = new THREE.Color();
   for (let i = 0; i < lakeSpruceCount; i++) {
@@ -1079,7 +1237,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     const tx = side * (40 + ((i * 17.3) % 148));
     const tz = -105 - ((i * 9.7) % 70);
     const sc = 0.85 + ((i * 0.37) % 1.25);
-    const shoreElev = -1.2 + Math.max(0, (Math.abs(tx) - 42) * 0.14);
+    const shoreElev = -1.42 + Math.max(0, (Math.abs(tx) - 42) * 0.14);
     dummy.position.set(tx, shoreElev, tz);
     dummy.rotation.set(0, i * 1.13, 0);
     dummy.scale.set(sc * 0.92, sc * (0.98 + (i % 3) * 0.16), sc * 0.92);
@@ -1122,7 +1280,8 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     const ry = rawSrPos.getY(i);
     const rz = rawSrPos.getZ(i);
     const ridge = 1.0 - Math.abs(noise2D(rx * 2.6 + rz * 1.9, ry * 2.8, 31.7) * 2.0 - 1.0);
-    const rn = 0.74 + ridge * 0.36 + (noise2D(rx * 5.2, rz * 5.2 + ry * 3.4, 71.1) - 0.5) * 0.14;
+    const crag = Math.pow(ridge, 1.75);
+    const rn = 0.72 + crag * 0.42 + (noise2D(rx * 5.2, rz * 5.2 + ry * 3.4, 71.1) - 0.5) * 0.16;
     rawSrPos.setXYZ(i, rx * rn * 1.48, ry * (ry > 0 ? 0.64 : 0.46) * rn, rz * rn * 1.18);
   }
   const rawSrUv = new Float32Array(rawSrPos.count * 2);
@@ -1139,12 +1298,12 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   const shoreRockGeo = mergeVertices(rawRockGeo, 1e-4);
   rawRockGeo.dispose();
   shoreRockGeo.computeVertexNormals();
-  // Per-vertex height gradient: dark wet granite base (#12171c) -> fractured granite (#464e56) -> frosted ridge (#6a737d)
+  // Per-vertex height gradient: dark wet granite base (#0f1318) -> craggy Alpine slate-granite (#363c44 -> #4c545e)
   const srPos = shoreRockGeo.attributes.position as THREE.BufferAttribute;
   const srColors = new Float32Array(srPos.count * 3);
-  const cWet = new THREE.Color('#12171c');
-  const cDry = new THREE.Color('#464e56');
-  const cCap = new THREE.Color('#6a737d');
+  const cWet = new THREE.Color('#0f1318');
+  const cDry = new THREE.Color('#363c44');
+  const cCap = new THREE.Color('#4c545e');
   const tmpC = new THREE.Color();
   for (let i = 0; i < srPos.count; i++) {
     const y = srPos.getY(i);
@@ -1158,17 +1317,23 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     srColors[i * 3 + 2] = tmpC.b;
   }
   shoreRockGeo.setAttribute('color', new THREE.BufferAttribute(srColors, 3));
+  const shoreRockMap = fTexLoader.load(assetUrl('/pbr/basalt_albedo.webp'));
+  shoreRockMap.wrapS = shoreRockMap.wrapT = THREE.RepeatWrapping;
+  shoreRockMap.repeat.set(2.5, 2.5);
+  shoreRockMap.colorSpace = THREE.SRGBColorSpace;
+  shoreRockMap.anisotropy = 4;
   const shoreRockNorm = fTexLoader.load(assetUrl('/pbr/basalt_normal.webp'));
   shoreRockNorm.wrapS = shoreRockNorm.wrapT = THREE.RepeatWrapping;
   shoreRockNorm.repeat.set(2.5, 2.5);
   shoreRockNorm.anisotropy = 4;
   const shoreRockMat = new THREE.MeshStandardMaterial({
+    map: shoreRockMap,
     vertexColors: true,
     normalMap: shoreRockNorm,
-    normalScale: new THREE.Vector2(1.9, 1.9),
-    roughness: 0.86,
-    metalness: 0.03,
-    envMapIntensity: 0.22,
+    normalScale: new THREE.Vector2(2.4, 2.4),
+    roughness: 0.88,
+    metalness: 0.02,
+    envMapIntensity: 0.18,
   });
   const shoreRockCount = 140;
   const shoreRockInst = new THREE.InstancedMesh(shoreRockGeo, shoreRockMat, shoreRockCount);
@@ -1243,12 +1408,17 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     planter.position.set(sx, -0.30, 42.5);
     group.add(planter);
     for (const [ox, sc] of [[-0.5, 0.46], [0.5, 0.36]]) {
-      const pt = new THREE.Mesh(spruceCardGeo, spruceCardMat);
+      const pt = new THREE.Mesh(spruceCardGeo, spruceGreenMat);
       pt.position.set(sx + ox, -0.02, 42.5);
       pt.rotation.y = sx * 0.25 + ox;
       pt.scale.setScalar(sc);
       pt.userData.skipGTAO = true;
-      group.add(pt);
+      planterPineMeshes.push(pt);
+      const pc = new THREE.Mesh(spruceCoreGeo, spruceCoreMat);
+      pc.position.set(sx + ox, -0.02, 42.5);
+      pc.scale.setScalar(sc * 0.72);
+      pc.userData.skipGTAO = true;
+      group.add(pt, pc);
     }
   }
 
@@ -1282,8 +1452,8 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   wDotCan.width = wDotCan.height = 32;
   const wctx = wDotCan.getContext('2d')!;
   const wg = wctx.createRadialGradient(16, 16, 0, 16, 16, 16);
-  wg.addColorStop(0, 'rgba(255,255,255,1)');
-  wg.addColorStop(0.5, 'rgba(255,255,255,0.55)');
+  wg.addColorStop(0, 'rgba(255,255,255,0.58)');
+  wg.addColorStop(0.4, 'rgba(255,255,255,0.24)');
   wg.addColorStop(1, 'rgba(255,255,255,0)');
   wctx.fillStyle = wg;
   wctx.fillRect(0, 0, 32, 32);
@@ -1308,15 +1478,20 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     const isSnow = weatherMode === 'snow';
     weatherPoints.visible = isSnow;
     snowTrimGroup.visible = isSnow;
+    mountainMat.uniforms.uSnowAmount.value = isSnow ? 1.0 : 0.0;
+    bollardGlowMat.emissiveIntensity = (currentMoodKey === 'morning' && weatherMode === 'clear') ? 0.35 : 1.5;
+    const activeSpruceMat = isSnow ? spruceSnowMat : spruceGreenMat;
+    spruceInst.material = activeSpruceMat;
+    for (let i = 0; i < planterPineMeshes.length; i++) {
+      planterPineMeshes[i].material = activeSpruceMat;
+    }
     if (isSnow) {
       pierWoodMat.map = pierSnowTex;
       pierWoodMat.roughnessMap = pierSnowRoughTex;
       pierWoodMat.normalMap = pierSnowNormalTex;
-      pierWoodMat.normalScale.set(0.85, 0.85);
+      pierWoodMat.normalScale.set(0.22, 0.22);
+      pierWoodMat.clearcoat = 0.0;
       pierWoodMat.needsUpdate = true;
-      spruceCardMat.map = spruceBoughSnowTex;
-      spruceCardMat.color.set('#c2d2dc');
-      spruceCardMat.needsUpdate = true;
       if (currentMoodKey === 'evening') {
         weatherMat.color.set('#ffd675');
         weatherMat.size = 0.22;
@@ -1324,8 +1499,8 @@ export function createAlpineEnvironment(): EnvironmentSystem {
         weatherMat.blending = THREE.AdditiveBlending;
       } else {
         weatherMat.color.set('#f4f8ff');
-        weatherMat.size = 0.095;
-        weatherMat.opacity = 0.76;
+        weatherMat.size = 0.11;
+        weatherMat.opacity = 0.54;
         weatherMat.blending = THREE.NormalBlending;
       }
       weatherMat.needsUpdate = true;
@@ -1333,10 +1508,8 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       pierWoodMat.map = pierTex;
       pierWoodMat.roughnessMap = null;
       pierWoodMat.normalMap = null;
+      pierWoodMat.clearcoat = 0.14;
       pierWoodMat.needsUpdate = true;
-      spruceCardMat.map = spruceBoughGreenTex;
-      spruceCardMat.color.set('#a8bfa8');
-      spruceCardMat.needsUpdate = true;
     }
   };
 
@@ -1380,7 +1553,29 @@ export function createAlpineEnvironment(): EnvironmentSystem {
         }
         attr.needsUpdate = true;
       }
-      fJet.scale.y = 0.92 + Math.sin(time * 12) * 0.1;
+      const fAttr = fDropGeo.attributes.position as THREE.BufferAttribute;
+      const fArr = fAttr.array as Float32Array;
+      for (let i = 0; i < fDropCount; i++) {
+        const ang = fDropSeeds[i * 2];
+        const phase = (fDropSeeds[i * 2 + 1] + time * (i < 240 ? 1.15 : 1.05)) % 1.0;
+        if (i < 240) {
+          const rad = 0.03 + phase * (0.75 + (i % 5) * 0.03);
+          const yArc = 1.07 + phase * 3.10 - phase * phase * 3.65;
+          fArr[i * 3] = Math.cos(ang) * rad;
+          fArr[i * 3 + 1] = Math.max(0.52, yArc);
+          fArr[i * 3 + 2] = 38.5 + Math.sin(ang) * rad;
+        } else {
+          const rad = 1.13 + phase * 0.29;
+          const yArc = 0.52 - phase * phase * 0.81;
+          fArr[i * 3] = Math.cos(ang) * rad;
+          fArr[i * 3 + 1] = Math.max(-0.29, yArc);
+          fArr[i * 3 + 2] = 38.5 + Math.sin(ang) * rad;
+        }
+      }
+      fAttr.needsUpdate = true;
+      fRipple.scale.setScalar(0.94 + Math.sin(time * 2.2) * 0.08);
+      fRippleOuter.scale.setScalar(0.96 + Math.cos(time * 1.7) * 0.07);
+      fWater.rotation.z = time * 0.035;
     },
     dispose: () => {
       skyGeo.dispose();
@@ -1394,6 +1589,17 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       weatherGeo.dispose();
       weatherMat.dispose();
       wDotTex.dispose();
+      fDropGeo.dispose();
+      fDropTex.dispose();
+      fDropMat.dispose();
+      fWaterNormalTex.dispose();
+      fWaterMat.dispose();
+      fStreamMat.dispose();
+      fRippleMat.dispose();
+      fRippleOuterMat.dispose();
+      fImpactRingMat.dispose();
+      fBowlFoamMat.dispose();
+      fExtraGeos.forEach((g) => g.dispose());
       postGeo.dispose();
       terraceMat.dispose();
       copingMat.dispose();
@@ -1402,11 +1608,15 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       spruceBoughGreenTex.dispose();
       spruceBoughSnowTex.dispose();
       pierSnowNormalTex.dispose();
+      shoreRockMap.dispose();
       shoreRockNorm.dispose();
+      spruceTrunkMat.dispose();
+      spruceCoreMat.dispose();
       domeNorm.dispose();
       lawnTex.dispose();
       spruceCardGeo.dispose();
-      spruceCardMat.dispose();
+      spruceGreenMat.dispose();
+      spruceSnowMat.dispose();
       mistTex.dispose();
       mistGeo.dispose();
       mistMat.dispose();
