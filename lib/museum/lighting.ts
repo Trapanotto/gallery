@@ -34,6 +34,7 @@ export interface LightingSystem {
   setWeather: (mode: WeatherMode) => void;
   setQuality: (preset: QualityPreset) => void;
   setPhotoParams: (params: Partial<PhotoParams>) => void;
+  toggleAccentLights: (zone: 'rotunda' | 'helvetia' | 'oneiric') => boolean;
   refreshShadows: () => void;
   refreshGtaoCache: () => void;
   resize: (w: number, h: number) => void;
@@ -116,6 +117,12 @@ const CinematicGradeShader = {
       // Soft optical edge vignette drawing the eye toward the framed sightline
       float vig = 1.0 - r2 * uVignette * 2.1;
       col *= clamp(vig, 0.55, 1.0);
+
+      // Whisper-fine triangular film-grain dithering (kills 8-bit tonal banding in dark vaulted corners!)
+      vec2 gSeed = gl_FragCoord.xy;
+      float h1 = fract(sin(dot(gSeed, vec2(12.9898, 78.233))) * 43758.5453);
+      float h2 = fract(sin(dot(gSeed + 19.19, vec2(39.346, 11.135))) * 24634.6345);
+      col += (h1 + h2 - 1.0) * 0.0045;
 
       gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(3.0)), base.a);
     }
@@ -440,6 +447,33 @@ export function createLightingSystem(
     }
   };
 
+  const accentStates = { rotunda: true, helvetia: true, oneiric: true };
+  let baseMoodRotRing = 28;
+  let baseMoodRotHero = 235;
+  let baseMoodHelv = 26;
+  let baseMoodOneiric = 28;
+  let baseMoodOneiricSpot = 125;
+  let baseMoodCove = 0.85;
+
+  const applyAccentMultipliers = () => {
+    const rMul = accentStates.rotunda ? 1.0 : 0.14;
+    const hMul = accentStates.helvetia ? 1.0 : 0.18;
+    const oMul = accentStates.oneiric ? 1.0 : 0.14;
+    rotWarmRing.forEach((l) => { l.intensity = baseMoodRotRing * rMul; });
+    rotHeroSpot.intensity = baseMoodRotHero * (accentStates.rotunda ? 1.0 : 0.45);
+    helvLights.forEach((l) => { l.intensity = baseMoodHelv * hMul; });
+    oneiricLights.forEach((l) => { l.intensity = baseMoodOneiric * oMul; });
+    oneiricVaultSpot.intensity = baseMoodOneiricSpot * (accentStates.oneiric ? 1.0 : 0.35);
+    arch.coveMaterials.forEach((m) => { m.emissiveIntensity = baseMoodCove * (accentStates.rotunda ? 1.0 : 0.18); });
+    arch.oneiricAccentMaterials.forEach((m) => { m.emissiveIntensity = accentStates.oneiric ? 1.05 : 0.18; });
+  };
+
+  const toggleAccentLights = (zone: 'rotunda' | 'helvetia' | 'oneiric') => {
+    accentStates[zone] = !accentStates[zone];
+    applyAccentMultipliers();
+    return accentStates[zone];
+  };
+
   const setMood = (mood: LightingMood) => {
     currentMood = mood;
     const envColors = env.setMood(mood);
@@ -479,6 +513,7 @@ export function createLightingSystem(
       oneiricVaultSpot.color.set('#fff1dc');
       oneiricVaultSpot.intensity = 125;
       arch.coveMaterials.forEach((m) => { m.emissiveIntensity = 0.85; });
+      baseMoodRotRing = 28; baseMoodRotHero = 235; baseMoodHelv = 26; baseMoodOneiric = 28; baseMoodOneiricSpot = 125; baseMoodCove = 0.85;
       gradePass.uniforms.uWarmTint.value.set(1.01, 1.0, 0.98);
       gradePass.uniforms.uCoolShadow.value.set(0.97, 0.99, 1.02);
       gradePass.uniforms.uContrast.value = 1.05;
@@ -517,6 +552,7 @@ export function createLightingSystem(
       oneiricVaultSpot.color.set('#ffc684');
       oneiricVaultSpot.intensity = 140;
       arch.coveMaterials.forEach((m) => { m.emissiveIntensity = 1.15; });
+      baseMoodRotRing = 46; baseMoodRotHero = 265; baseMoodHelv = 40; baseMoodOneiric = 28; baseMoodOneiricSpot = 140; baseMoodCove = 1.15;
       gradePass.uniforms.uWarmTint.value.set(1.05, 0.99, 0.92);
       gradePass.uniforms.uCoolShadow.value.set(0.90, 0.96, 1.09);
       gradePass.uniforms.uContrast.value = 1.06;
@@ -554,6 +590,7 @@ export function createLightingSystem(
       oneiricVaultSpot.color.set('#ffda9e');
       oneiricVaultSpot.intensity = 115;
       arch.coveMaterials.forEach((m) => { m.emissiveIntensity = 1.55; });
+      baseMoodRotRing = 58; baseMoodRotHero = 290; baseMoodHelv = 46; baseMoodOneiric = 38; baseMoodOneiricSpot = 115; baseMoodCove = 1.55;
       gradePass.uniforms.uWarmTint.value.set(1.04, 0.99, 0.92);
       gradePass.uniforms.uCoolShadow.value.set(0.94, 0.98, 1.06);
       gradePass.uniforms.uContrast.value = 1.04;
@@ -563,6 +600,7 @@ export function createLightingSystem(
       bloom.threshold = 1.42;
     }
 
+    applyAccentMultipliers();
     renderer.shadowMap.needsUpdate = true;
     arch.forceReflectorsRefresh?.();
     return { sunDir: envColors.sunDir, sunColor: envColors.sunColor };
@@ -609,6 +647,7 @@ export function createLightingSystem(
     setWeather,
     setQuality,
     setPhotoParams,
+    toggleAccentLights,
     refreshShadows: () => { renderer.shadowMap.needsUpdate = true; },
     refreshGtaoCache,
     resize,

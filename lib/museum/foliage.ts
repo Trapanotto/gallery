@@ -676,19 +676,31 @@ export function createCourtyardFoliage(
   // Stream REAL studio-scanned Poly Haven CC0 Botanical Understory & Mossy Alpine Rocks into Courtyard!
   loadPHModel('calathea_orbifolia_01', { targetHeight: 0.78, castShadow: true, doubleSideFoliage: true })
     .then((proto) => {
-      for (const [cx, cz, s, ry] of [[-32.6, -3.4, 1.05, 0.4], [-34.0, -9.8, 0.92, 1.8], [-39.4, -9.2, 1.12, 2.7], [-38.8, -1.8, 0.88, 0.9], [-32.2, -7.2, 0.96, 3.6]]) {
+      for (const [cx, cz, s, ry] of [
+        [-32.6, -3.4, 1.05, 0.4], [-34.0, -9.8, 0.92, 1.8], [-39.4, -9.2, 1.12, 2.7],
+        [-38.8, -1.8, 0.88, 0.9], [-32.2, -7.2, 0.96, 3.6], [-40.8, -7.4, 0.84, 1.1],
+        [-31.4, -5.8, 0.90, 2.9], [-36.2, -0.6, 0.86, 4.2],
+      ]) {
         const p = proto.clone(true); p.position.set(cx, 0, cz); p.scale.setScalar(s); p.rotation.y = ry; group.add(p);
       }
     }).catch(() => {});
   loadPHModel('fern_02', { targetHeight: 0.68, castShadow: true, doubleSideFoliage: true })
     .then((proto) => {
-      for (const [fx, fz, s, ry] of [[-33.6, -5.0, 1.0, 0.6], [-34.6, -1.9, 0.85, 2.1], [-38.9, -6.4, 1.08, 1.3], [-40.4, -4.6, 0.9, 3.9], [-32.4, -10.2, 0.92, 0.2], [-39.8, -1.2, 0.82, 4.4]]) {
+      for (const [fx, fz, s, ry] of [
+        [-33.6, -5.0, 1.0, 0.6], [-34.6, -1.9, 0.85, 2.1], [-38.9, -6.4, 1.08, 1.3],
+        [-40.4, -4.6, 0.9, 3.9], [-32.4, -10.2, 0.92, 0.2], [-39.8, -1.2, 0.82, 4.4],
+        [-31.5, -2.4, 0.88, 1.7], [-31.4, -8.8, 0.94, 3.1], [-40.8, -2.8, 0.90, 0.8],
+        [-37.5, -12.0, 0.96, 2.4],
+      ]) {
         const p = proto.clone(true); p.position.set(fx, 0, fz); p.scale.setScalar(s); p.rotation.y = ry; group.add(p);
       }
     }).catch(() => {});
   loadPHModel('shrub_02', { targetHeight: 1.15, castShadow: true, doubleSideFoliage: true })
     .then((proto) => {
-      for (const [sx, sz, s, ry] of [[-31.6, -11.4, 1.0, 0.5], [-40.6, -11.2, 1.1, 2.2], [-31.8, -0.8, 0.92, 1.6]]) {
+      for (const [sx, sz, s, ry] of [
+        [-31.6, -11.4, 1.0, 0.5], [-40.6, -11.2, 1.1, 2.2], [-31.8, -0.8, 0.92, 1.6],
+        [-40.4, -0.4, 0.96, 3.4], [-31.3, -4.2, 0.86, 4.1],
+      ]) {
         const p = proto.clone(true); p.position.set(sx, 0, sz); p.scale.setScalar(s); p.rotation.y = ry; group.add(p);
       }
     }).catch(() => {});
@@ -701,6 +713,7 @@ export function createCourtyardFoliage(
         [-31.6, -0.02, -1.6, 0.88, 4.4],
         [-40.2, -0.02, -1.0, 1.05, 5.2],
         [-34.1, -0.02, -4.2, 0.95, 0.8],
+        [-38.2, -0.02, -10.8, 1.02, 2.1],
       ];
       for (const [rx, ry, rz, s, rotY] of placements) {
         const r = proto.clone(true);
@@ -711,11 +724,77 @@ export function createCourtyardFoliage(
       }
     }).catch(() => {});
 
+  // Lush Sunlit Conservatory Trailing Ivy hugging upper steel transoms & gently draping mullions!
+  const vineGroup = new THREE.Group();
+  const vineStemMat = new THREE.MeshLambertMaterial({ color: '#3b4a2a' });
+  const vineLeafMat = new THREE.MeshLambertMaterial({
+    color: '#7da860',
+    emissive: '#223618',
+    emissiveIntensity: 0.36,
+    map: oliveSprig,
+    alphaTest: 0.32,
+    side: THREE.DoubleSide,
+  });
+  const vineStemGeos: THREE.BufferGeometry[] = [];
+  const vineRand = mulberry32(412);
+  const vineAnchors: Array<[number, number]> = [];
+  for (let i = 0; i < 6; i++) {
+    const z = -11.6 + i * 2.25;
+    vineAnchors.push([-41.78, z], [-30.22, z]);
+  }
+  for (let i = 0; i < 5; i++) {
+    const x = -40.6 + i * 2.35;
+    vineAnchors.push([x, -12.78], [x, 0.78]);
+  }
+  const vineLeafGeo = new THREE.PlaneGeometry(0.38, 0.44);
+  const leavesPerVine = 14;
+  const vineLeafInst = new THREE.InstancedMesh(vineLeafGeo, vineLeafMat, vineAnchors.length * leavesPerVine);
+  const vDummy = new THREE.Object3D();
+  const vCol = new THREE.Color();
+  let vli = 0;
+  vineAnchors.forEach(([ax, az]) => {
+    const yTop = 5.18 + (vineRand() - 0.5) * 0.14;
+    const drop = 0.65 + vineRand() * 0.92;
+    const outX = Math.abs(ax + 36) > 4.5 ? (ax < -36 ? 0.22 : -0.22) : (vineRand() - 0.5) * 0.36;
+    const outZ = Math.abs(az + 6) > 5.5 ? (az < -6 ? 0.22 : -0.22) : (vineRand() - 0.5) * 0.36;
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(ax, yTop, az),
+      new THREE.Vector3(ax + outX * 0.5, yTop - drop * 0.28, az + outZ * 0.5),
+      new THREE.Vector3(ax + outX * 0.85, yTop - drop * 0.62, az + outZ * 0.85),
+      new THREE.Vector3(ax + outX * 0.65, yTop - drop, az + outZ * 0.65),
+    ]);
+    const stGeo = new THREE.TubeGeometry(curve, 8, 0.010, 4, false);
+    vineStemGeos.push(stGeo);
+    vineGroup.add(new THREE.Mesh(stGeo, vineStemMat));
+    for (let k = 0; k < leavesPerVine; k++) {
+      const t = (k / (leavesPerVine - 1)) * 0.94;
+      const pt = curve.getPointAt(t);
+      const spread = (1.0 - t * 0.65) * 0.24;
+      vDummy.position.set(pt.x + (vineRand() - 0.5) * spread, pt.y + (vineRand() - 0.5) * 0.10, pt.z + (vineRand() - 0.5) * spread);
+      vDummy.rotation.set((vineRand() - 0.5) * 0.8 + 0.4, vineRand() * Math.PI * 2, (vineRand() - 0.5) * 0.6);
+      const sc = (0.78 + vineRand() * 0.44) * (1.12 - t * 0.45);
+      vDummy.scale.setScalar(sc);
+      vDummy.updateMatrix();
+      vineLeafInst.setMatrixAt(vli, vDummy.matrix);
+      const shade = 0.78 + vineRand() * 0.34;
+      vCol.setRGB(shade * 0.82, shade, shade * 0.68);
+      vineLeafInst.setColorAt(vli, vCol);
+      vli++;
+    }
+  });
+  vineLeafInst.instanceMatrix.needsUpdate = true;
+  if (vineLeafInst.instanceColor) vineLeafInst.instanceColor.needsUpdate = true;
+  vineLeafInst.userData.skipGTAO = true;
+  vineGroup.add(vineLeafInst);
+  group.add(vineGroup);
+
   return {
     group,
     update: (time: number) => {
       olive.uTimeUniform.value = time;
       birch.uTimeUniform.value = time + 1.4;
+      vineGroup.rotation.z = Math.sin(time * 0.55) * 0.008;
+      vineGroup.position.x = Math.sin(time * 0.48) * 0.02;
     },
     dispose: () => {
       olive.dispose();
@@ -737,6 +816,10 @@ export function createCourtyardFoliage(
       dapGeo.dispose();
       leafLitterGeo.dispose();
       leafLitterMat.dispose();
+      vineStemGeos.forEach((g) => g.dispose());
+      vineStemMat.dispose();
+      vineLeafGeo.dispose();
+      vineLeafMat.dispose();
     },
   };
 }

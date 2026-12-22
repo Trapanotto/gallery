@@ -119,6 +119,8 @@ export default function Museum() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchWing, setSearchWing] = useState<'all' | 'helvetia' | 'oneiric'>('all');
   const [cornerMapVisible, setCornerMapVisible] = useState(true);
+  const [inBoatActive, setInBoatActive] = useState(false);
+  const [telescopeActive, setTelescopeActive] = useState(false);
   const [activePrompt, setActivePrompt] = useState<{ title: string; subtitle: string; cta: string; kind: 'art' | 'obj' | 'bench' } | null>(null);
   const [photoMode, setPhotoMode] = useState(false);
   const [photoParams, setPhotoParams] = useState<PhotoParams>({
@@ -171,6 +173,9 @@ export default function Museum() {
     crouching: false,
     eyeHeight: DIMENSIONS.PLAYER_EYE_HEIGHT as number,
     sitting: null as null | { x: number; y: number; z: number; yaw: number },
+    inBoat: false,
+    telescope: false,
+    telescopeBaseYaw: 0,
     strafeTilt: 0,
     keys: new Set<string>(),
     stickMove: { x: 0, y: 0 },
@@ -388,8 +393,41 @@ export default function Museum() {
         setLoadProgress(36);
         await yieldUI();
         env = createAlpineEnvironment();
+        env.setCallbacks({
+          onSfx: (k) => audio.triggerEffect(k),
+          onBoardBoat: () => {
+            const st = stateRef.current;
+            st.inBoat = true;
+            st.telescope = false;
+            st.sitting = null;
+            st.yaw = 0.0;
+            st.pitch = 0.04;
+            setInBoatActive(true);
+            setTelescopeActive(false);
+            showToast('Im Holz-Ruderboot · E / WASD steigt aus');
+          },
+          onUseTelescope: () => {
+            const st = stateRef.current;
+            st.telescope = true;
+            st.inBoat = false;
+            st.sitting = null;
+            st.telescopeBaseYaw = 0.0;
+            st.yaw = 0.0;
+            st.pitch = 0.08;
+            setTelescopeActive(true);
+            setInBoatActive(false);
+          },
+        });
         scene.add(env.group);
         arch = buildMuseumArchitecture(mats);
+        arch.setCallbacks({
+          onSfx: (k) => audio.triggerEffect(k),
+          onToggleLights: (zone) => {
+            const on = lighting?.toggleAccentLights(zone) ?? true;
+            showToast(`${zone === 'rotunda' ? 'Rotunda' : zone === 'helvetia' ? 'Helvetia' : 'Oneiric'}: Saallicht ${on ? 'eingeschaltet' : 'gedimmt'}`);
+            return on;
+          },
+        });
         arch.sanctuary.setCallbacks({
           onSfx: (k) => audio.triggerEffect(k),
           onVaultDiscovered: () => {
@@ -407,6 +445,7 @@ export default function Museum() {
           () => { lighting?.refreshShadows(); lighting?.refreshGtaoCache(); },
         );
         if (disposed) return;
+        artworksSys.setSfxCallback((k) => audio.triggerEffect(k));
         scene.add(artworksSys.group);
         setOrderedArt(artworksSys.paintings.map((p) => p.art));
 
@@ -442,7 +481,12 @@ export default function Museum() {
         };
 
         actionsRef.current.interactById = (id: string) => {
-          const hit = arch?.interactables.find((x) => x.id === id);
+          const all = [
+            ...(arch?.interactables ?? []),
+            ...(env?.interactables ?? []),
+            ...(artworksSys?.interactables ?? []),
+          ];
+          const hit = all.find((x) => x.id === id);
           if (hit) hit.onInteract();
         };
 
@@ -478,6 +522,12 @@ export default function Museum() {
           st.manualCam = false;
           st.tour = false;
           st.sitting = null;
+          st.inBoat = false;
+          st.telescope = false;
+          setInBoatActive(false);
+          setTelescopeActive(false);
+          camera.fov = 58;
+          camera.updateProjectionMatrix();
           st.jumpOffset = 0;
           st.jumpVel = 0;
           setTourActive(false);
@@ -637,6 +687,11 @@ export default function Museum() {
         if (k === 'arrowright') changeArtworkRef.current(1);
         return;
       }
+      if (k === 'escape' && stateRef.current.telescope) {
+        stateRef.current.telescope = false;
+        setTelescopeActive(false);
+        return;
+      }
       if (k === 'escape' && stateRef.current.search) {
         stateRef.current.search = false;
         setSearchOpen(false);
@@ -652,11 +707,33 @@ export default function Museum() {
           setTourActive(false);
         }
         stateRef.current.sitting = null;
+        if (stateRef.current.inBoat) {
+          stateRef.current.inBoat = false;
+          stateRef.current.playerX = -1.6;
+          stateRef.current.playerY = -0.85;
+          stateRef.current.playerZ = -59.2;
+          setInBoatActive(false);
+          audio.triggerEffect('oar');
+        }
+        if (stateRef.current.telescope) {
+          stateRef.current.telescope = false;
+          setTelescopeActive(false);
+        }
         stateRef.current.manualCam = false;
       }
       // Jump with Spacebar!
       if (k === ' ' && stateRef.current.entered && !stateRef.current.minimap && !stateRef.current.search) {
-        if (stateRef.current.sitting) {
+        if (stateRef.current.inBoat) {
+          stateRef.current.inBoat = false;
+          stateRef.current.playerX = -1.6;
+          stateRef.current.playerY = -0.85;
+          stateRef.current.playerZ = -59.2;
+          setInBoatActive(false);
+          audio.triggerEffect('oar');
+        } else if (stateRef.current.telescope) {
+          stateRef.current.telescope = false;
+          setTelescopeActive(false);
+        } else if (stateRef.current.sitting) {
           stateRef.current.sitting = null;
         } else if (stateRef.current.jumpOffset < 0.03) {
           stateRef.current.jumpVel = 5.4;
@@ -690,7 +767,17 @@ export default function Museum() {
         setTourActive(next);
       }
       if (k === 'e' && stateRef.current.entered) {
-        if (stateRef.current.sitting) {
+        if (stateRef.current.inBoat) {
+          stateRef.current.inBoat = false;
+          stateRef.current.playerX = -1.6;
+          stateRef.current.playerY = -0.85;
+          stateRef.current.playerZ = -59.2;
+          setInBoatActive(false);
+          audio.triggerEffect('oar');
+        } else if (stateRef.current.telescope) {
+          stateRef.current.telescope = false;
+          setTelescopeActive(false);
+        } else if (stateRef.current.sitting) {
           stateRef.current.sitting = null;
         } else if (stateRef.current.nearbyInteractId) {
           actionsRef.current.interactById?.(stateRef.current.nearbyInteractId);
@@ -726,8 +813,14 @@ export default function Museum() {
         const mx = Math.max(-140, Math.min(140, e.movementX));
         const my = Math.max(-140, Math.min(140, e.movementY));
         if (Math.abs(mx) > 0.5 || Math.abs(my) > 0.5) {
-          st.yaw -= mx * 0.0022;
-          st.pitch = Math.max(-1.15, Math.min(1.15, st.pitch - my * 0.0022));
+          const sens = st.telescope ? 0.00085 : 0.0022;
+          st.yaw -= mx * sens;
+          if (st.telescope) {
+            st.yaw = Math.max(st.telescopeBaseYaw - 0.55, Math.min(st.telescopeBaseYaw + 0.55, st.yaw));
+            st.pitch = Math.max(-0.12, Math.min(0.42, st.pitch - my * sens));
+          } else {
+            st.pitch = Math.max(-1.15, Math.min(1.15, st.pitch - my * sens));
+          }
           st.manualCam = false;
           if (st.tour) {
             st.tour = false;
@@ -859,7 +952,7 @@ export default function Museum() {
           const targetEye = st.sitting ? 1.22 : st.crouching ? 1.05 : DIMENSIONS.PLAYER_EYE_HEIGHT;
           st.eyeHeight = THREE.MathUtils.lerp(st.eyeHeight, targetEye, Math.min(1, dt * 10));
 
-          const moving = !st.sitting && Math.hypot(fwd, strafe) > 0.05;
+          const moving = !st.sitting && !st.inBoat && !st.telescope && Math.hypot(fwd, strafe) > 0.05;
           if (moving) {
             const len = Math.max(1, Math.hypot(fwd, strafe));
             fwd /= len;
@@ -905,13 +998,28 @@ export default function Museum() {
         }
 
         if (st.entered) {
-          st.strafeTilt = THREE.MathUtils.lerp(st.strafeTilt, -strafeDir * 0.014, Math.min(1, dt * 8));
-          const bob = st.sitting || st.jumpOffset > 0.02 ? 0 : Math.sin(st.headBobPhase) * 0.022 * (st.keys.size > 0 ? 1 : 0);
-          const camX = st.sitting ? THREE.MathUtils.lerp(camera.position.x, st.sitting.x, Math.min(1, dt * 8)) : st.playerX;
-          const camZ = st.sitting ? THREE.MathUtils.lerp(camera.position.z, st.sitting.z, Math.min(1, dt * 8)) : st.playerZ;
-          const baseY = st.sitting ? st.sitting.y : st.playerY;
-          camera.position.set(camX, baseY + st.eyeHeight + st.jumpOffset + bob, camZ);
-          camera.rotation.set(st.pitch, st.yaw, st.strafeTilt);
+          // Smooth Alpine Panorama Telescope FOV zoom
+          const targetFov = st.telescope ? 20 : st.photoMode ? photoParams.fov : 58;
+          if (!st.photoMode && Math.abs(camera.fov - targetFov) > 0.08) {
+            camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 7.5));
+            camera.updateProjectionMatrix();
+          }
+          if (st.inBoat && env) {
+            const bt = env.getBoatTransform();
+            camera.position.set(bt.x, bt.y + 1.12 + bt.heave, bt.z);
+            camera.rotation.set(st.pitch + bt.pitch, st.yaw, bt.roll * 0.65);
+          } else if (st.telescope) {
+            camera.position.set(1.92, 0.72, -62.2);
+            camera.rotation.set(st.pitch, st.yaw, 0);
+          } else {
+            st.strafeTilt = THREE.MathUtils.lerp(st.strafeTilt, -strafeDir * 0.014, Math.min(1, dt * 8));
+            const bob = st.sitting || st.jumpOffset > 0.02 ? 0 : Math.sin(st.headBobPhase) * 0.022 * (st.keys.size > 0 ? 1 : 0);
+            const camX = st.sitting ? THREE.MathUtils.lerp(camera.position.x, st.sitting.x, Math.min(1, dt * 8)) : st.playerX;
+            const camZ = st.sitting ? THREE.MathUtils.lerp(camera.position.z, st.sitting.z, Math.min(1, dt * 8)) : st.playerZ;
+            const baseY = st.sitting ? st.sitting.y : st.playerY;
+            camera.position.set(camX, baseY + st.eyeHeight + st.jumpOffset + bob, camZ);
+            camera.rotation.set(st.pitch, st.yaw, st.strafeTilt);
+          }
         }
       }
 
@@ -930,11 +1038,16 @@ export default function Museum() {
         let nextInteractId: string | null = null;
         let nextBenchIdx: number | null = null;
 
-        if (arch) {
-          const iMeshes = arch.interactables.map((it) => it.mesh);
+        const allInteractables = [
+          ...(arch?.interactables ?? []),
+          ...(env?.interactables ?? []),
+          ...(artworksSys?.interactables ?? []),
+        ];
+        if (!st.inBoat && !st.telescope && allInteractables.length > 0) {
+          const iMeshes = allInteractables.map((it) => it.mesh);
           const ih = raycaster.intersectObjects(iMeshes, false)[0];
           if (ih) {
-            const it = arch.interactables.find((x) => x.mesh === ih.object);
+            const it = allInteractables.find((x) => x.mesh === ih.object);
             if (it && ih.distance <= (it.maxDist ?? 4.8)) {
               nextInteractId = it.id;
               foundPrompt = { title: it.title, subtitle: 'Interaktion', cta: `${it.getLabel()} · E oder Klick`, kind: 'obj' };
@@ -1041,11 +1154,11 @@ export default function Museum() {
       {!entered && (
         <div className="kh-welcome">
           <div className="kh-welcome-card">
-            <p className="kh-kicker">Schweiz · Edition V · Helvetia &amp; Oneiric</p>
+            <p className="kh-kicker">Schweiz · Edition VIII · Helvetia &amp; Oneiric</p>
             <h1 className="kh-title">Kunsthalle Trapanotto</h1>
             <p className="kh-lead">
-              Monumentales Museum mit WC-Thronsaal, versteckter Schatzkammer, begehbarem
-              Lichthof, See-Terrasse mit Holzsteg, Süd-Vorplatz, Wetter &amp; 200 Gemälden.
+              Detailreiches Schweizer Museum mit Empfang, kinetischer Kunst, Lichthof,
+              Nachtgewölbe, WC-Thronsaal, Brunnen, Holz-Ruderboot &amp; Panorama-Fernrohr am Alpensee.
             </p>
             {error && <p className="kh-error">{error}</p>}
             <button className="kh-enter-btn" disabled={!ready} onClick={enterMuseum}>
@@ -1135,11 +1248,24 @@ export default function Museum() {
             >
               <MapIcon size={14} />
             </button>
-            <div className="kh-progress-pill">
-              <Compass size={13} />
-              <span>{visited.size} / 200</span>
-            </div>
           </div>
+
+          {telescopeActive && (
+            <div className="kh-telescope-overlay" aria-hidden="true">
+              <div className="kh-telescope-ring" />
+              <div className="kh-telescope-crosshair" />
+              <div className="kh-telescope-labels">
+                <span>EIGER 3967 M</span>
+                <span>MÖNCH 4107 M</span>
+                <span>JUNGFRAU 4158 M</span>
+              </div>
+              <div className="kh-telescope-hint">Maus schwenken · E / ESC beendet Fernrohr</div>
+            </div>
+          )}
+
+          {inBoatActive && (
+            <div className="kh-boat-hint">Holz-Ruderboot · Maus zum Umsehen · E / WASD / Space steigt aus</div>
+          )}
 
           {pointerLocked && <div className={`kh-reticle${nearbyArt || activePrompt ? ' is-active' : ''}`} aria-hidden="true" />}
 

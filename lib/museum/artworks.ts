@@ -6,6 +6,8 @@ import { PAINTING_SLOTS, SCULPTURES, DIMENSIONS, type PaintingSlot } from './arc
 import type { MaterialLibrary } from './materials.ts';
 import { swissSculpture } from '../swiss-sculptures.ts';
 import { assetUrl } from '../assets.ts';
+import type { InteractiveTarget } from './sanctuary.ts';
+import type { SoundEffectKind } from './audio.ts';
 
 export interface ArtItem {
   id: string;
@@ -29,6 +31,8 @@ export interface ArtworksSystem {
   paintings: MountedPainting[];
   pickables: THREE.Object3D[];
   rotatingSculptures: THREE.Object3D[];
+  interactables: InteractiveTarget[];
+  setSfxCallback: (cb: (k: SoundEffectKind) => void) => void;
   updateProgressiveTextures: (playerPos: THREE.Vector3) => void;
   updateVisibility: (camX: number, camZ: number) => void;
   updateAnimations: (time: number) => void;
@@ -96,7 +100,15 @@ export async function buildArtworksAndSculptures(
   const paintings: MountedPainting[] = [];
   const pickables: THREE.Object3D[] = [];
   const rotatingSculptures: THREE.Object3D[] = [];
+  const interactables: InteractiveTarget[] = [];
+  let onSfx: ((k: SoundEffectKind) => void) | null = null;
+  let armillaryRings: THREE.Mesh[] = [];
+  let armillaryMode = 1; // 1 = Ruhig, 2 = Beschleunigt, 0 = Stillstand
+  let clockPivot: THREE.Group | null = null;
+  let clockMode = 1; // 1 = Sanfter Fluss, 2 = Zeitraffer, 0 = Stillstand
   const disposables: Array<{ dispose: () => void }> = [];
+  const hitSphereMat = new THREE.MeshBasicMaterial({ visible: false });
+  disposables.push(hitSphereMat);
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
   const manifestRes = await fetch(assetUrl('/art/manifest.json'));
@@ -449,8 +461,48 @@ export async function buildArtworksAndSculptures(
       }
       disposables.push(baseMonoGeo, neckGeo, coreGeo, coreMat, r1Geo, r2Geo, r3Geo, nodeGeo);
       hero.add(baseMono, neck, core, r1, r2, r3);
+      armillaryRings = [r1, r2, r3];
+      const armHitGeo = new THREE.SphereGeometry(1.45, 12, 10);
+      disposables.push(armHitGeo);
+      const armHit = new THREE.Mesh(armHitGeo, hitSphereMat);
+      armHit.position.y = 1.88;
+      armHit.userData.skipGTAO = true;
+      armHit.userData.skipReflector = true;
+      scGroup.add(armHit);
+      interactables.push({
+        id: 'kinetic-armillary',
+        mesh: armHit,
+        title: 'Armillarsphäre',
+        getLabel: () => (armillaryMode === 1 ? 'Tempo: Ruhig → Beschleunigen' : armillaryMode === 2 ? 'Tempo: Schnell → Anhalten' : 'Stillstand → Starten'),
+        maxDist: 10.5,
+        onInteract: () => {
+          armillaryMode = (armillaryMode + 1) % 3;
+          onSfx?.('chime');
+        },
+      });
       normalizeAndMount(hero);
     } else if (spec.kind === 'glb' && spec.url) {
+      if (spec.id === 'oneiric-clock') {
+        clockPivot = mountPivot;
+        const clkHitGeo = new THREE.SphereGeometry(1.55, 12, 10);
+        disposables.push(clkHitGeo);
+        const clkHit = new THREE.Mesh(clkHitGeo, hitSphereMat);
+        clkHit.position.y = spec.targetHeight * 0.5;
+        clkHit.userData.skipGTAO = true;
+        clkHit.userData.skipReflector = true;
+        scGroup.add(clkHit);
+        interactables.push({
+          id: 'kinetic-clock',
+          mesh: clkHit,
+          title: 'Soft Time Pendeluhr',
+          getLabel: () => (clockMode === 1 ? 'Zeitfluss: Sanft → Zeitraffer' : clockMode === 2 ? 'Zeitfluss: Schnell → Anhalten' : 'Stillstand → Starten'),
+          maxDist: 11.5,
+          onInteract: () => {
+            clockMode = (clockMode + 1) % 3;
+            onSfx?.('chime');
+          },
+        });
+      }
       // Non-blocking background streaming: ZERO splash-screen stall!
       loader
         .loadAsync(assetUrl(spec.url))
@@ -568,6 +620,8 @@ export async function buildArtworksAndSculptures(
     paintings,
     pickables,
     rotatingSculptures,
+    interactables,
+    setSfxCallback: (cb) => { onSfx = cb; },
     updateProgressiveTextures,
     updateVisibility: (camX: number, camZ: number) => {
       const inWC = camX > 8.4 && camZ > 16.4;
@@ -580,10 +634,24 @@ export async function buildArtworksAndSculptures(
       centralGroup.visible = !inWC && !inVault && !inNorthOut;
     },
     updateAnimations: (time: number) => {
+      const armSpeed = armillaryMode === 0 ? 0 : armillaryMode === 2 ? 3.6 : 1.0;
+      const clkSpeed = clockMode === 0 ? 0 : clockMode === 2 ? 3.4 : 1.0;
       for (let i = 0; i < rotatingSculptures.length; i++) {
         const sc = rotatingSculptures[i];
         const base = (sc.userData.baseRotY as number | undefined) ?? 0;
-        sc.rotation.y = base + time * (0.09 + (i % 3) * 0.02);
+        if (sc === clockPivot) {
+          sc.rotation.y = base + time * 0.09 * clkSpeed;
+          sc.rotation.z = Math.sin(time * 0.85 * Math.max(0.001, clkSpeed)) * (clockMode === 0 ? 0 : 0.065);
+        } else if (armillaryRings.length === 3 && sc.parent && sc.position.x === 0 && sc.parent.position.x === 0 && sc.parent.position.z === 0) {
+          sc.rotation.y = base + time * 0.09 * armSpeed;
+        } else {
+          sc.rotation.y = base + time * (0.09 + (i % 3) * 0.02);
+        }
+      }
+      if (armillaryRings.length === 3) {
+        armillaryRings[0].rotation.set(0.52 + time * 0.18 * armSpeed, 0.35 + time * 0.24 * armSpeed, 0.18);
+        armillaryRings[1].rotation.set(-0.68 - time * 0.14 * armSpeed, 0.92 + time * 0.31 * armSpeed, 0.42);
+        armillaryRings[2].rotation.set(1.12 + time * 0.11 * armSpeed, -0.45 - time * 0.21 * armSpeed, 0.28);
       }
     },
     getLoadedStats: () => ({ thumbs: thumbsCount, full: fullCount, total: paintings.length }),

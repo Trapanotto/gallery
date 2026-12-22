@@ -6,7 +6,7 @@
  */
 import type { SurfaceType } from './navigation.ts';
 
-export type SoundEffectKind = 'door' | 'secret' | 'flush' | 'faucet' | 'chime';
+export type SoundEffectKind = 'door' | 'secret' | 'flush' | 'faucet' | 'chime' | 'bell' | 'switch' | 'splash' | 'oar';
 
 export interface MuseumAudio {
   enable: () => void;
@@ -205,6 +205,78 @@ export function createMuseumAudio(): MuseumAudio {
         osc.start(now + d);
         osc.stop(now + d + 1.5);
       }
+    } else if (kind === 'bell') {
+      // Crisp metallic brass concierge desk bell (inharmonic partials)
+      for (const [f, amp, dur] of [[1568, 0.14, 1.6], [3136, 0.08, 1.1], [4210, 0.05, 0.75]]) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, now);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(amp, now + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(g).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.05);
+      }
+    } else if (kind === 'switch') {
+      // Tactile Swiss toggle-switch mechanical click
+      const buf = createNoiseBuffer(ctx, 0.03);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 2400;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.16, now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.025);
+      src.connect(hp).connect(g).connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.03);
+    } else if (kind === 'splash') {
+      // Bright coin-into-fountain plop + bubbly splash spray
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(420, now);
+      osc.frequency.exponentialRampToValueAtTime(1350, now + 0.07);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.14, now);
+      og.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+      osc.connect(og).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.12);
+      const buf = createNoiseBuffer(ctx, 0.42);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1600, now);
+      bp.frequency.exponentialRampToValueAtTime(750, now + 0.36);
+      bp.Q.value = 1.2;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.001, now);
+      ng.gain.linearRampToValueAtTime(0.14, now + 0.03);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+      src.connect(bp).connect(ng).connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.4);
+    } else if (kind === 'oar') {
+      // Soft wooden hull creak + gentle lake lap
+      const buf = createNoiseBuffer(ctx, 0.5);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(220, now);
+      lp.frequency.linearRampToValueAtTime(380, now + 0.18);
+      lp.frequency.exponentialRampToValueAtTime(140, now + 0.46);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.18, now + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.46);
+      src.connect(lp).connect(g).connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.48);
     } else if (kind === 'door' || kind === 'faucet') {
       const buf = createNoiseBuffer(ctx, 0.32);
       const src = ctx.createBufferSource();

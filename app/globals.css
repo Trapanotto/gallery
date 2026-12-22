@@ -695,6 +695,61 @@ body,
   pointer-events: none;
 }
 
+.kh-telescope-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 18;
+  background: radial-gradient(circle at center, transparent 34%, rgba(6, 8, 12, 0.88) 46%, rgba(4, 5, 8, 0.98) 72%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.kh-telescope-ring {
+  position: absolute;
+  width: min(68vh, 68vw);
+  height: min(68vh, 68vw);
+  border-radius: 50%;
+  border: 2px solid rgba(196, 164, 106, 0.72);
+  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.5);
+}
+
+.kh-telescope-crosshair {
+  position: absolute;
+  width: min(62vh, 62vw);
+  height: 1px;
+  background: linear-gradient(90deg, rgba(196, 164, 106, 0.55) 0%, rgba(196, 164, 106, 0.12) 45%, transparent 50%, rgba(196, 164, 106, 0.12) 55%, rgba(196, 164, 106, 0.55) 100%);
+}
+
+.kh-telescope-labels {
+  position: absolute;
+  top: 22%;
+  display: flex;
+  gap: 54px;
+  color: rgba(242, 232, 212, 0.88);
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+}
+
+.kh-telescope-hint,
+.kh-boat-hint {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 16px;
+  background: rgba(14, 17, 22, 0.84);
+  border: 1px solid rgba(196, 164, 106, 0.45);
+  color: #f2e8d4;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  z-index: 19;
+}
+
 /* Artwork Search & Quick-Jump Modal */
 .kh-search-backdrop {
   position: absolute;

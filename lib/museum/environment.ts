@@ -4,10 +4,19 @@ import { createAlpineLakeSurface, type AnimatedWaterSurface } from './water.ts';
 import { loadPHModel } from './ph-models.ts';
 import { assetUrl } from '../assets.ts';
 import type { LightingMood, WeatherMode } from './architecture-spec.ts';
+import type { InteractiveTarget } from './sanctuary.ts';
+import type { SoundEffectKind } from './audio.ts';
 
 export interface EnvironmentSystem {
   group: THREE.Group;
   lake: AnimatedWaterSurface;
+  interactables: InteractiveTarget[];
+  setCallbacks: (cbs: {
+    onSfx?: (k: SoundEffectKind) => void;
+    onBoardBoat?: () => void;
+    onUseTelescope?: () => void;
+  }) => void;
+  getBoatTransform: () => { x: number; y: number; z: number; heave: number; roll: number; pitch: number };
   setMood: (mood: LightingMood) => {
     sunDir: THREE.Vector3;
     sunColor: THREE.Color;
@@ -34,7 +43,7 @@ const MOOD_PRESETS: Record<
   morning: {
     sunDir: [0.58, 0.42, -0.70],
     sunColor: '#ffe9c4',
-    skyZenith: '#215292',
+    skyZenith: '#1b4c8e',
     skyHorizon: '#bdd7ed',
     cloudColor: '#f7f9fc',
     cloudShadow: '#7b97b7',
@@ -650,6 +659,182 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   }
   snowTrimGroup.visible = false;
   group.add(snowTrimGroup);
+  const interactables: InteractiveTarget[] = [];
+  let onEnvSfx: ((k: SoundEffectKind) => void) | null = null;
+  let onBoardBoat: (() => void) | null = null;
+  let onUseTelescope: (() => void) | null = null;
+  const fTexLoader = new THREE.TextureLoader();
+
+  // Stream real 2K Photogrammetry Jura-granite stone maps onto South Plaza & North Terrace!
+  const loadPlazaMap = (suffix: string, srgb: boolean, cb: (t: THREE.Texture) => void) => {
+    fTexLoader.load(assetUrl(`/pbr/concrete_${suffix}.webp`), (tex) => {
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(9.0, 4.5);
+      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      tex.anisotropy = 16;
+      cb(tex);
+    }, undefined, () => {});
+  };
+  const plazaExtraTex: THREE.Texture[] = [];
+  loadPlazaMap('albedo', true, (t) => { plazaExtraTex.push(t); terraceMat.map = t; terraceMat.color.set('#c6bfb3'); terraceMat.needsUpdate = true; });
+  loadPlazaMap('normal', false, (t) => { plazaExtraTex.push(t); terraceMat.normalMap = t; terraceMat.normalScale.set(0.58, 0.58); terraceMat.needsUpdate = true; });
+  loadPlazaMap('arm', false, (t) => { plazaExtraTex.push(t); terraceMat.roughnessMap = t; terraceMat.roughness = 0.84; terraceMat.needsUpdate = true; });
+
+  // Pier timber wheel-guards, 4 cast-iron mooring cleats + coiled hemp rope rings, bronze Alpine Peak Panorama Plaque & Brass Telescope!
+  const ropeMat = new THREE.MeshStandardMaterial({ color: '#7a684c', roughness: 0.94, metalness: 0.0 });
+  const ironMat = new THREE.MeshStandardMaterial({ color: '#26282c', roughness: 0.48, metalness: 0.78 });
+  const wheelGuardGeo = new THREE.BoxGeometry(0.14, 0.10, 13.4);
+  for (const sx of [-2.48, 2.48]) {
+    const wg = new THREE.Mesh(wheelGuardGeo, fasciaMat);
+    wg.position.set(sx, -0.80, -57.3);
+    wg.receiveShadow = true;
+    group.add(wg);
+  }
+  const cleatGeos: THREE.BufferGeometry[] = [];
+  for (const [cx, cz] of [[-2.32, -55.0], [-2.32, -60.2], [2.32, -55.0], [2.32, -60.2]]) {
+    const cBase = new THREE.BoxGeometry(0.14, 0.04, 0.28);
+    const cBar = new THREE.BoxGeometry(0.06, 0.06, 0.36);
+    cleatGeos.push(cBase, cBar);
+    const mB = new THREE.Mesh(cBase, ironMat); mB.position.set(cx, -0.73, cz);
+    const mT = new THREE.Mesh(cBar, ironMat); mT.position.set(cx, -0.68, cz);
+    group.add(mB, mT);
+    const coil = new THREE.TorusGeometry(0.16, 0.025, 6, 18);
+    coil.rotateX(Math.PI / 2);
+    cleatGeos.push(coil);
+    const cm = new THREE.Mesh(coil, ropeMat);
+    cm.position.set(cx > 0 ? cx - 0.32 : cx + 0.32, -0.825, cz);
+    group.add(cm);
+  }
+  // Engraved bronze Alpine Peak Panorama Plaque on pier far end
+  const pkCan = document.createElement('canvas');
+  pkCan.width = 512; pkCan.height = 128;
+  const pkCtx = pkCan.getContext('2d')!;
+  pkCtx.fillStyle = '#1b1916'; pkCtx.fillRect(0, 0, 512, 128);
+  pkCtx.strokeStyle = '#c4a46a'; pkCtx.lineWidth = 4; pkCtx.strokeRect(6, 6, 500, 116);
+  pkCtx.fillStyle = '#c4a46a'; pkCtx.font = '600 18px Inter, Arial, sans-serif'; pkCtx.textAlign = 'center';
+  pkCtx.fillText('ALPENPANORAMA · NORD', 256, 40);
+  pkCtx.fillStyle = '#f2e8d4'; pkCtx.font = '500 26px "Cormorant Garamond", Georgia, serif';
+  pkCtx.fillText('EIGER 3967 M  ·  MÖNCH 4107 M  ·  JUNGFRAU 4158 M', 256, 86, 476);
+  const pkTex = new THREE.CanvasTexture(pkCan);
+  pkTex.colorSpace = THREE.SRGBColorSpace;
+  const pkMat = new THREE.MeshStandardMaterial({ map: pkTex, roughness: 0.42, metalness: 0.45 });
+  const pkGeo = new THREE.BoxGeometry(1.18, 0.03, 0.30);
+  const pkMesh = new THREE.Mesh(pkGeo, pkMat);
+  pkMesh.position.set(0, -0.82, -63.65);
+  pkMesh.rotation.x = 0.25;
+  group.add(pkMesh);
+
+  // Turned dark-bronze & polished-brass Alpine Panorama Telescope (interactive!)
+  const telGroup = new THREE.Group();
+  telGroup.position.set(1.92, -0.85, -62.2);
+  const telBrassMat = new THREE.MeshStandardMaterial({ color: '#c49d56', metalness: 0.90, roughness: 0.24 });
+  const telBase = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.08, 16), bronzeRailMat);
+  telBase.position.y = 0.04;
+  const telPole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.068, 1.38, 14), bronzeRailMat);
+  telPole.position.y = 0.72;
+  const telYoke = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.14, 12), telBrassMat);
+  telYoke.position.y = 1.44;
+  const telTube = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.038, 0.56, 16), telBrassMat);
+  telTube.rotation.x = Math.PI * 0.5 - 0.12;
+  telTube.position.set(0, 1.54, -0.05);
+  const telEye = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.034, 0.08, 12), ironMat);
+  telEye.rotation.x = Math.PI * 0.5 - 0.12;
+  telEye.position.set(0, 1.505, 0.24);
+  telGroup.add(telBase, telPole, telYoke, telTube, telEye);
+  telGroup.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true; });
+  group.add(telGroup);
+  const telHit = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 1.85, 8), new THREE.MeshBasicMaterial({ visible: false }));
+  telHit.position.set(1.92, 0.05, -62.2);
+  telHit.userData.skipGTAO = true;
+  group.add(telHit);
+  interactables.push({
+    id: 'pier-telescope',
+    mesh: telHit,
+    title: 'Panorama-Fernrohr',
+    getLabel: () => 'Alpenblick vergrößern',
+    maxDist: 5.0,
+    onInteract: () => {
+      onEnvSfx?.('switch');
+      onUseTelescope?.();
+    },
+  });
+
+  // Moored Hand-Crafted Wooden Swiss Alpine Rowboat gently bobbing off the west pier edge!
+  const boatGroup = new THREE.Group();
+  const boatBasePos = { x: -3.7, y: -1.52, z: -59.2 };
+  boatGroup.position.set(boatBasePos.x, boatBasePos.y, boatBasePos.z);
+  boatGroup.rotation.y = 0.28;
+  const boatWoodMat = new THREE.MeshStandardMaterial({ color: '#5c3b24', roughness: 0.72, metalness: 0.02 });
+  const boatTrimMat = new THREE.MeshStandardMaterial({ color: '#382214', roughness: 0.64, metalness: 0.04 });
+  const hullPts = [
+    new THREE.Vector2(0.01, -0.02),
+    new THREE.Vector2(0.46, 0.02),
+    new THREE.Vector2(0.64, 0.26),
+    new THREE.Vector2(0.66, 0.42),
+    new THREE.Vector2(0.58, 0.42),
+    new THREE.Vector2(0.56, 0.26),
+    new THREE.Vector2(0.40, 0.07),
+    new THREE.Vector2(0.01, 0.06),
+  ];
+  const hullGeo = new THREE.LatheGeometry(hullPts, 20);
+  hullGeo.scale(1.0, 1.0, 2.75);
+  const hullMesh = new THREE.Mesh(hullGeo, boatWoodMat);
+  hullMesh.castShadow = true; hullMesh.receiveShadow = true;
+  const gunwaleGeo = new THREE.TorusGeometry(0.62, 0.042, 8, 28);
+  gunwaleGeo.rotateX(Math.PI / 2);
+  gunwaleGeo.scale(1.0, 1.0, 2.75);
+  const gunwale = new THREE.Mesh(gunwaleGeo, boatTrimMat);
+  gunwale.position.y = 0.42;
+  boatGroup.add(hullMesh, gunwale);
+  // 3 bench thwarts & wooden floor slats
+  for (const bz of [-0.95, 0.0, 0.95]) {
+    const bw = bz === 0 ? 1.16 : 0.88;
+    const th = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.045, 0.28), boatTrimMat);
+    th.position.set(0, 0.28, bz);
+    boatGroup.add(th);
+  }
+  const boatFloor = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.025, 2.3), boatTrimMat);
+  boatFloor.position.set(0, 0.08, 0);
+  boatGroup.add(boatFloor);
+  // Twin resting wooden oars + brass oarlocks
+  for (const side of [-1, 1]) {
+    const oar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.020, 2.35, 8), boatTrimMat);
+    oar.rotation.x = Math.PI * 0.5;
+    oar.rotation.z = side * 0.08;
+    oar.position.set(side * 0.40, 0.36, 0.05);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.018, 0.56), boatWoodMat);
+    blade.position.set(side * 0.33, 0.36, -0.95);
+    blade.rotation.y = side * 0.08;
+    const lock = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.08, 8), telBrassMat);
+    lock.position.set(side * 0.62, 0.46, 0.15);
+    boatGroup.add(oar, blade, lock);
+  }
+  group.add(boatGroup);
+  // Catenary hemp mooring rope tying bow to west pier cleat
+  const moorCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-2.32, -0.68, -60.2),
+    new THREE.Vector3(-2.85, -0.98, -60.35),
+    new THREE.Vector3(-3.32, -1.12, -60.75),
+  ]);
+  const moorGeo = new THREE.TubeGeometry(moorCurve, 12, 0.016, 5, false);
+  group.add(new THREE.Mesh(moorGeo, ropeMat));
+  const boatHit = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.0, 3.6), new THREE.MeshBasicMaterial({ visible: false }));
+  boatHit.position.set(boatBasePos.x, boatBasePos.y + 0.35, boatBasePos.z);
+  boatHit.rotation.y = 0.28;
+  boatHit.userData.skipGTAO = true;
+  group.add(boatHit);
+  interactables.push({
+    id: 'lake-rowboat',
+    mesh: boatHit,
+    title: 'Holz-Ruderboot',
+    getLabel: () => 'Ins Boot steigen',
+    maxDist: 6.5,
+    onInteract: () => {
+      onEnvSfx?.('oar');
+      onBoardBoat?.();
+    },
+  });
+
   // Outdoor Bronze Ring Sculpture on West North Terrace
   const terPlinth = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.86, 0.92, 32), copingMat);
   terPlinth.position.set(-12.5, 0.42, -42.5);
@@ -747,7 +932,6 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   }
 
   // Exterior Museum Facade Framing Piers & Real Poly Haven Jura-Limestone Wing Cladding!
-  const fTexLoader = new THREE.TextureLoader();
   const facMap = fTexLoader.load(assetUrl('/pbr/travertine_albedo.webp'));
   facMap.wrapS = facMap.wrapT = THREE.RepeatWrapping; facMap.repeat.set(3.5, 1.5); facMap.colorSpace = THREE.SRGBColorSpace; facMap.anisotropy = 16;
   const facNorm = fTexLoader.load(assetUrl('/pbr/travertine_normal.webp'));
@@ -765,6 +949,8 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   stairDrain.position.set(0, -0.593, 30.85);
   stairDrain.receiveShadow = true;
   group.add(stairDrain);
+  const extSconceGlowMat = new THREE.MeshStandardMaterial({ color: '#ffdfaa', emissive: '#ffbd68', emissiveIntensity: 0.75, roughness: 0.3 });
+  let extLampsOn = true;
   const facadeMat = new THREE.MeshStandardMaterial({ map: facMap, normalMap: facNorm, normalScale: new THREE.Vector2(0.68, 0.68), color: '#dfd5c4', roughness: 0.78, metalness: 0.02 });
   const facadeTrimMat = new THREE.MeshStandardMaterial({ map: facMap, normalMap: facNorm, normalScale: new THREE.Vector2(0.50, 0.50), color: '#b6aa96', roughness: 0.80, metalness: 0.02 });
   const fluteGrooveMat = new THREE.MeshStandardMaterial({ color: '#635a4d', roughness: 0.92, metalness: 0.0, envMapIntensity: 0.14 });
@@ -787,7 +973,12 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     const fBase = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.24, 1.28), copingMat);
     fBase.position.set(sx, -0.04, 26.2);
     fBase.receiveShadow = true;
-    group.add(fPier, fCap, fBase);
+    // Warm architectural brass exterior wall sconce mounted on each South Portico pier
+    const scBox = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.34, 0.14), bronzeRailMat);
+    scBox.position.set(sx, 2.85, 26.80);
+    const scLens = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.26, 0.06), extSconceGlowMat);
+    scLens.position.set(sx, 2.85, 26.85);
+    group.add(fPier, fCap, fBase, scBox, scLens);
   }
   // Engraved brushed-bronze welcome plaque mounted beside the main portal
   const welCan = document.createElement('canvas');
@@ -923,8 +1114,21 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     new THREE.Vector2(17.3, 11.15),
   ];
   group.add(new THREE.Mesh(new THREE.LatheGeometry(drumParapetPts, 96), copingMat));
-  // 16 curved standing-seam bronze ribs hugging exterior Pantheon dome shell smoothly!
   const seamMat = new THREE.MeshStandardMaterial({ color: '#3b372e', roughness: 0.34, metalness: 0.78 });
+  // 4 horizontal riveted zinc lap-seam rings hugging exterior dome + sculpted oculus lantern crown!
+  for (const rt of [0.22, 0.44, 0.66, 0.86]) {
+    const rr = THREE.MathUtils.lerp(17.78, 4.78, rt * 0.88 + rt * rt * 0.12);
+    const ry = 11.45 + Math.sin(rt * Math.PI * 0.5) * 8.48;
+    const hRing = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.045, 6, 72).rotateX(Math.PI / 2), seamMat);
+    hRing.position.y = ry;
+    group.add(hRing);
+  }
+  const lanternCrown = new THREE.Mesh(new THREE.CylinderGeometry(4.85, 5.10, 0.52, 48, 1, true), seamMat);
+  lanternCrown.position.y = 19.92;
+  const lanternCap = new THREE.Mesh(new THREE.TorusGeometry(4.85, 0.14, 10, 48).rotateX(Math.PI / 2), bronzeRailMat);
+  lanternCap.position.y = 20.16;
+  group.add(lanternCrown, lanternCap);
+  // 16 curved standing-seam bronze ribs hugging exterior Pantheon dome shell smoothly!
   for (let m = 0; m < 16; m++) {
     const ang = (m / 16) * Math.PI * 2;
     const pts: THREE.Vector3[] = [];
@@ -1042,27 +1246,45 @@ export function createAlpineEnvironment(): EnvironmentSystem {
 
   const fExtraGeos: THREE.BufferGeometry[] = [];
   const fWaterMat = new THREE.MeshStandardMaterial({
-    color: '#174352',
+    color: '#153b48',
     normalMap: fWaterNormalTex,
-    normalScale: new THREE.Vector2(0.55, 0.55),
-    roughness: 0.24,
-    metalness: 0.08,
-    envMapIntensity: 0.46,
+    normalScale: new THREE.Vector2(0.28, 0.28),
+    roughness: 0.32,
+    metalness: 0.06,
+    envMapIntensity: 0.22,
   });
   const fWater = new THREE.Mesh(new THREE.CircleGeometry(3.18, 48), fWaterMat);
   fWater.rotation.x = -Math.PI / 2;
   fWater.position.set(0, -0.30, 38.5);
-  const fRippleMat = new THREE.MeshBasicMaterial({ color: '#d8ebf2', transparent: true, opacity: 0.36, depthWrite: false });
+  // Soft feathered damp specular stone apron encircling the South Plaza fountain base!
+  const wetCan = document.createElement('canvas');
+  wetCan.width = wetCan.height = 256;
+  const wACtx = wetCan.getContext('2d')!;
+  const wgA = wACtx.createRadialGradient(128, 128, 72, 128, 128, 126);
+  wgA.addColorStop(0.0, 'rgba(24,22,19,0.58)');
+  wgA.addColorStop(0.52, 'rgba(28,26,22,0.34)');
+  wgA.addColorStop(1.0, 'rgba(28,26,22,0.0)');
+  wACtx.fillStyle = wgA; wACtx.fillRect(0, 0, 256, 256);
+  const wetTex = new THREE.CanvasTexture(wetCan);
+  const wetApronGeo = new THREE.RingGeometry(3.60, 5.55, 64);
+  wetApronGeo.rotateX(-Math.PI / 2);
+  const wetApronMat = new THREE.MeshStandardMaterial({ map: wetTex, transparent: true, roughness: 0.28, metalness: 0.08, depthWrite: false });
+  const wetApron = new THREE.Mesh(wetApronGeo, wetApronMat);
+  wetApron.position.set(0, -0.592, 38.5);
+  wetApron.receiveShadow = true;
+  wetApron.userData.skipGTAO = true;
+  group.add(wetApron);
+  const fRippleMat = new THREE.MeshBasicMaterial({ color: '#d8ebf2', transparent: true, opacity: 0.08, depthWrite: false });
   const fRipple = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.72, 32), fRippleMat);
   fRipple.rotation.x = -Math.PI / 2;
   fRipple.position.set(0, -0.292, 38.5);
   fRipple.userData.skipGTAO = true;
-  const fRippleOuterMat = new THREE.MeshBasicMaterial({ color: '#d8ebf2', transparent: true, opacity: 0.22, depthWrite: false });
+  const fRippleOuterMat = new THREE.MeshBasicMaterial({ color: '#d8ebf2', transparent: true, opacity: 0.05, depthWrite: false });
   const fRippleOuter = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.38, 36), fRippleOuterMat);
   fRippleOuter.rotation.x = -Math.PI / 2;
   fRippleOuter.position.set(0, -0.292, 38.5);
   fRippleOuter.userData.skipGTAO = true;
-  const fImpactRingMat = new THREE.MeshBasicMaterial({ color: '#e6f5fb', transparent: true, opacity: 0.28, depthWrite: false });
+  const fImpactRingMat = new THREE.MeshBasicMaterial({ color: '#e6f5fb', transparent: true, opacity: 0.07, depthWrite: false });
   const fImpactRing = new THREE.Mesh(new THREE.RingGeometry(1.24, 1.48, 40), fImpactRingMat);
   fImpactRing.rotation.x = -Math.PI / 2;
   fImpactRing.position.set(0, -0.291, 38.5);
@@ -1082,7 +1304,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   fBowlWater.position.set(0, 0.524, 38.5);
   const fBowlFoamGeo = new THREE.RingGeometry(0.16, 0.62, 32);
   fExtraGeos.push(fBowlFoamGeo);
-  const fBowlFoamMat = new THREE.MeshBasicMaterial({ color: '#eef8fc', transparent: true, opacity: 0.34, depthWrite: false });
+  const fBowlFoamMat = new THREE.MeshBasicMaterial({ color: '#eef8fc', transparent: true, opacity: 0.20, depthWrite: false });
   const fBowlFoam = new THREE.Mesh(fBowlFoamGeo, fBowlFoamMat);
   fBowlFoam.rotation.x = -Math.PI / 2;
   fBowlFoam.position.set(0, 0.529, 38.5);
@@ -1173,6 +1395,190 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   fSpray.rotation.x = Math.PI / 2;
   fSpray.position.set(0, 0.54, 38.5);
   group.add(fRing, fWater, fRipple, fRippleOuter, fImpactRing, fBowl, fBowlRim, fBowlWater, fBowlFoam, fSpire, fNozzle, fStreamGroup, fDrops, fSpray);
+
+  // Interactive Fountain Coin Toss (parabolic flight, splash burst, ripple wave & up to 12 settled gold coins!) + Control Valve!
+  let fountainActive = true;
+  const coinGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.009, 14);
+  const coinMat = new THREE.MeshStandardMaterial({ color: '#e8c25c', metalness: 0.94, roughness: 0.20, emissive: '#5c4110', emissiveIntensity: 0.25 });
+  const settledCoins: THREE.Mesh[] = [];
+  let flyingCoin: { mesh: THREE.Mesh; t: number; start: THREE.Vector3; end: THREE.Vector3 } | null = null;
+  const coinSplashRingGeo = new THREE.RingGeometry(0.08, 0.16, 28).rotateX(-Math.PI / 2);
+  const coinSplashRingMat = new THREE.MeshBasicMaterial({ color: '#eefaff', transparent: true, opacity: 0.0, depthWrite: false });
+  const coinSplashRing = new THREE.Mesh(coinSplashRingGeo, coinSplashRingMat);
+  coinSplashRing.position.set(0, -0.288, 38.5);
+  coinSplashRing.userData.skipGTAO = true;
+  group.add(coinSplashRing);
+  let coinSplashT = -1;
+  const fSplashBurstPos = new Float32Array(18 * 3);
+  const fSplashBurstVel: THREE.Vector3[] = [];
+  const fSplashBurstGeo = new THREE.BufferGeometry();
+  fSplashBurstGeo.setAttribute('position', new THREE.BufferAttribute(fSplashBurstPos, 3));
+  const fSplashBurstPts = new THREE.Points(fSplashBurstGeo, new THREE.PointsMaterial({ color: '#f2fbff', map: fDropTex, size: 0.065, transparent: true, opacity: 0.0, depthWrite: false }));
+  fSplashBurstPts.userData.skipGTAO = true;
+  group.add(fSplashBurstPts);
+
+  const fountainHit = new THREE.Mesh(new THREE.CylinderGeometry(3.45, 3.45, 1.35, 16), new THREE.MeshBasicMaterial({ visible: false }));
+  fountainHit.position.set(0, 0.1, 38.5);
+  fountainHit.userData.skipGTAO = true;
+  group.add(fountainHit);
+  interactables.push({
+    id: 'fountain-coin',
+    mesh: fountainHit,
+    title: 'Vorplatz-Brunnen',
+    getLabel: () => 'Glücksmünze werfen',
+    maxDist: 7.5,
+    onInteract: () => {
+      if (flyingCoin) return;
+      const cm = new THREE.Mesh(coinGeo, coinMat);
+      const ang = Math.random() * Math.PI * 2;
+      const rad = 1.45 + Math.random() * 1.15;
+      const end = new THREE.Vector3(Math.cos(ang) * rad, -0.34, 38.5 + Math.sin(ang) * rad);
+      const start = new THREE.Vector3(Math.cos(ang + Math.PI) * 3.8, 0.92, 38.5 + Math.sin(ang + Math.PI) * 3.8);
+      cm.position.copy(start);
+      group.add(cm);
+      flyingCoin = { mesh: cm, t: 0, start, end };
+      onEnvSfx?.('chime');
+    },
+  });
+
+  // Brushed-bronze fountain floor valve plaque
+  const valveMesh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.03, 0.42), bronzeRailMat);
+  valveMesh.position.set(0, -0.585, 34.4);
+  const valveWheel = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.018, 6, 16).rotateX(Math.PI / 2), telBrassMat);
+  valveWheel.position.set(0, -0.562, 34.4);
+  group.add(valveMesh, valveWheel);
+  interactables.push({
+    id: 'fountain-valve',
+    mesh: valveMesh,
+    title: 'Brunnen-Ventil',
+    getLabel: () => (fountainActive ? 'Fontäne abstellen' : 'Fontäne einschalten'),
+    maxDist: 4.8,
+    onInteract: () => {
+      fountainActive = !fountainActive;
+      onEnvSfx?.('faucet');
+    },
+  });
+
+  // Exterior South Forecourt: Planters, Animated Museum Flagpoles, Bronze Sculpture, Exhibition Stele, Litter Bins & Lamp Switch!
+  const soilMat = new THREE.MeshStandardMaterial({ color: '#2b241c', roughness: 0.96, metalness: 0.0 });
+  const plazaPlanterSpecs: Array<[number, number]> = [[-13.4, 29.0], [13.4, 29.0], [-14.8, 34.6], [14.8, 34.6]];
+  for (const [px, pz] of plazaPlanterSpecs) {
+    const trough = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.62, 1.35), copingMat);
+    trough.position.set(px, -0.29, pz);
+    trough.castShadow = true; trough.receiveShadow = true;
+    const soil = new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.08, 1.15), soilMat);
+    soil.position.set(px, 0.01, pz);
+    soil.receiveShadow = true;
+    group.add(trough, soil);
+  }
+  loadPHModel('shrub_02', { targetHeight: 1.08, castShadow: true, doubleSideFoliage: true }).then((proto) => {
+    for (const [px, pz] of plazaPlanterSpecs) {
+      const p1 = proto.clone(true); p1.position.set(px - 0.58, 0.0, pz); p1.rotation.y = px * 0.4; group.add(p1);
+      const p2 = proto.clone(true); p2.position.set(px + 0.62, 0.0, pz); p2.scale.setScalar(0.84); p2.rotation.y = pz * 0.5; group.add(p2);
+    }
+  }).catch(() => {});
+  loadPHModel('fern_02', { targetHeight: 0.58, castShadow: true, doubleSideFoliage: true }).then((proto) => {
+    for (const [px, pz] of plazaPlanterSpecs) {
+      const f = proto.clone(true); f.position.set(px, 0.0, pz + 0.16); f.rotation.y = px; group.add(f);
+    }
+  }).catch(() => {});
+
+  // 2 tall museum flagpoles with wind-rippling vertical exhibition linen banners
+  const flagMeshes: THREE.Mesh[] = [];
+  const makeFlagTex = (label: string, bg: string, fg: string) => {
+    const fc = document.createElement('canvas');
+    fc.width = 192; fc.height = 640;
+    const fCtx2 = fc.getContext('2d')!;
+    fCtx2.fillStyle = bg; fCtx2.fillRect(0, 0, 192, 640);
+    fCtx2.strokeStyle = '#c4a46a'; fCtx2.lineWidth = 6; fCtx2.strokeRect(10, 10, 172, 620);
+    fCtx2.save(); fCtx2.translate(96, 320); fCtx2.rotate(-Math.PI / 2);
+    fCtx2.fillStyle = fg; fCtx2.font = '600 44px "Cormorant Garamond", Georgia, serif';
+    fCtx2.textAlign = 'center'; fCtx2.fillText(label, 0, 14);
+    fCtx2.restore();
+    const t = new THREE.CanvasTexture(fc);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  const flagTexes: THREE.Texture[] = [];
+  for (const [fx, label, bg, fg] of [[-15.2, 'HELVETIA', '#262b32', '#f2e8d4'], [15.2, 'ONEIRIC', '#1c212c', '#e8ca8a']] as Array<[number, string, string, string]>) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.072, 7.8, 12), bronzeRailMat);
+    pole.position.set(fx, 3.3, 32.0);
+    pole.castShadow = true;
+    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), telBrassMat);
+    finial.position.set(fx, 7.25, 32.0);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.92, 6).rotateZ(Math.PI / 2), bronzeRailMat);
+    arm.position.set(fx + (fx < 0 ? 0.46 : -0.46), 6.95, 32.0);
+    const ft = makeFlagTex(label, bg, fg);
+    flagTexes.push(ft);
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 2.9, 1, 6), new THREE.MeshStandardMaterial({ map: ft, roughness: 0.88, side: THREE.DoubleSide }));
+    fl.position.set(fx + (fx < 0 ? 0.46 : -0.46), 5.48, 32.0);
+    fl.castShadow = true;
+    flagMeshes.push(fl);
+    group.add(pole, finial, arm, fl);
+  }
+
+  // Outdoor bronze sculpture on stepped limestone plinth (left forecourt clear of camera & bench!)
+  const outSculptBase = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.32, 1.65), copingMat);
+  outSculptBase.position.set(-13.8, -0.44, 39.2);
+  outSculptBase.castShadow = true; outSculptBase.receiveShadow = true;
+  const outSculptPed = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.88, 1.25), facadeMat);
+  outSculptPed.position.set(-13.8, 0.16, 39.2);
+  outSculptPed.castShadow = true; outSculptPed.receiveShadow = true;
+  group.add(outSculptBase, outSculptPed);
+  loadPHModel('bronze_whale_statue', { targetHeight: 1.55, castShadow: true }).then((w) => {
+    w.position.set(-13.8, 0.60, 39.2);
+    w.rotation.y = 0.65;
+    group.add(w);
+  }).catch(() => {});
+
+  // Outdoor monolithic dark-bronze Exhibition Stele + twin litter bins + switchable Exterior Lamps!
+  const outSteleCan = document.createElement('canvas');
+  outSteleCan.width = 256; outSteleCan.height = 512;
+  const osCtx = outSteleCan.getContext('2d')!;
+  osCtx.fillStyle = '#1b1d22'; osCtx.fillRect(0, 0, 256, 512);
+  osCtx.strokeStyle = '#c4a46a'; osCtx.lineWidth = 5; osCtx.strokeRect(12, 12, 232, 488);
+  osCtx.fillStyle = '#c4a46a'; osCtx.font = '600 16px Inter, sans-serif'; osCtx.textAlign = 'center';
+  osCtx.fillText('KUNSTHALLE', 128, 62);
+  osCtx.fillStyle = '#f2e8d4'; osCtx.font = '600 28px Georgia, serif';
+  osCtx.fillText('TRAPANOTTO', 128, 102);
+  osCtx.fillStyle = '#c4cbd4'; osCtx.font = '15px Inter, sans-serif';
+  osCtx.fillText('HELVETIA · 100 WERKE', 128, 186);
+  osCtx.fillText('ONEIRIC · 100 WERKE', 128, 222);
+  osCtx.fillText('LICHTHOF & BELVEDERE', 128, 258);
+  osCtx.fillText('10:00 — 20:00', 128, 336);
+  const outSteleTex = new THREE.CanvasTexture(outSteleCan);
+  outSteleTex.colorSpace = THREE.SRGBColorSpace;
+  const outStele = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.98, 0.16), bronzeRailMat);
+  outStele.position.set(-4.7, 0.39, 32.0);
+  outStele.castShadow = true; outStele.receiveShadow = true;
+  const outSteleFace = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 1.36), new THREE.MeshStandardMaterial({ map: outSteleTex, roughness: 0.44, metalness: 0.25 }));
+  outSteleFace.position.set(-4.7, 0.62, 32.085);
+  group.add(outStele, outSteleFace);
+  for (const bx of [-11.2, 11.2]) {
+    const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.20, 0.82, 14), bronzeRailMat);
+    bin.position.set(bx, -0.19, 36.4);
+    bin.castShadow = true;
+    const binRim = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.02, 6, 16).rotateX(Math.PI / 2), telBrassMat);
+    binRim.position.set(bx, 0.22, 36.4);
+    group.add(bin, binRim);
+  }
+  const extSwitchHit = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.0, 0.35), new THREE.MeshBasicMaterial({ visible: false }));
+  extSwitchHit.position.set(-4.7, 0.4, 32.0);
+  extSwitchHit.userData.skipGTAO = true;
+  group.add(extSwitchHit);
+  interactables.push({
+    id: 'exterior-lamps',
+    mesh: extSwitchHit,
+    title: 'Außenbeleuchtung',
+    getLabel: () => (extLampsOn ? 'Laternen ausschalten' : 'Laternen einschalten'),
+    maxDist: 5.5,
+    onInteract: () => {
+      extLampsOn = !extLampsOn;
+      extSconceGlowMat.emissiveIntensity = extLampsOn ? 1.4 : 0.02;
+      bollardGlowMat.emissiveIntensity = extLampsOn ? 1.5 : 0.05;
+      onEnvSfx?.('switch');
+    },
+  });
 
   // Sleek Swiss-Modern Dark-Bronze Architectural Light Columns flanking South Plaza (clear of fountain sightline!)
   for (const [lx, lz] of [[-12.6, 32.0], [13.8, 32.5], [-17.5, 42.5], [17.5, 42.5]]) {
@@ -1365,9 +1771,9 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     }
   }
 
-  // Instanced 3D Volumetric Alpine Spruces lining lakeshores + flanking South Forecourt Plaza (380 trees!)
+  // Instanced 3D Volumetric Alpine Spruces lining lakeshores + dense woodland flanking BOTH sides of South Plaza (480 trees!)
   const lakeSpruceCount = 320;
-  const southSpruceCount = 60;
+  const southSpruceCount = 160;
   const spruceCount = lakeSpruceCount + southSpruceCount;
   const spruceInst = new THREE.InstancedMesh(spruceCardGeo, spruceGreenMat, spruceCount);
   spruceInst.userData.skipGTAO = true;
@@ -1411,9 +1817,15 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   for (let j = 0; j < southSpruceCount; j++) {
     const i = lakeSpruceCount + j;
     const side = j % 2 === 0 ? -1 : 1;
-    const tx = side * (25 + ((j * 11.7) % 52));
-    const tz = 18 + ((j * 8.3) % 44);
-    const sc = 0.72 + ((j * 0.29) % 0.85);
+    // Strictly outside gallery wing footprint (|x| <= 54, z <= 14) so ZERO trees ever enter interior rooms!
+    const outsideWingBand = j % 3 === 0;
+    const tx = outsideWingBand
+      ? side * (58.0 + ((j * 7.9) % 34))
+      : side * (24.0 + ((j * 9.7) % 62));
+    const tz = outsideWingBand
+      ? 2.0 + ((j * 6.3) % 58)
+      : 19.0 + ((j * 6.7) % 44);
+    const sc = 0.78 + ((j * 0.29) % 0.96);
     dummy.position.set(tx, -1.08, tz);
     dummy.rotation.set(0, j * 1.71, 0);
     dummy.scale.set(sc * 0.95, sc * (0.95 + (j % 3) * 0.18), sc * 0.95);
@@ -1421,7 +1833,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     spruceInst.setMatrixAt(i, dummy.matrix);
     spruceTrunkInst.setMatrixAt(i, dummy.matrix);
     spruceCoreInst.setMatrixAt(i, dummy.matrix);
-    const shade = 0.72 + ((j * 0.11) % 0.26);
+    const shade = 0.76 + ((j * 0.11) % 0.24);
     sColor.setRGB(shade * 0.80, shade * 0.98, shade * 0.84);
     spruceInst.setColorAt(i, sColor);
   }
@@ -1430,6 +1842,61 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   spruceCoreInst.instanceMatrix.needsUpdate = true;
   if (spruceInst.instanceColor) spruceInst.instanceColor.needsUpdate = true;
   group.add(spruceInst, spruceTrunkInst, spruceCoreInst);
+
+  // 36 Golden-Olive Alpine Larches & Park Conifers using real feathery needle-bough geometry (ZERO low-poly egg blobs!)
+  const birchCount = 36;
+  const bTrunkGeo = new THREE.CylinderGeometry(0.09, 0.22, 6.8, 7);
+  bTrunkGeo.translate(0, 3.4, 0);
+  const bTrunkMat = new THREE.MeshStandardMaterial({ color: '#2b241d', roughness: 0.94, metalness: 0.0 });
+  const bCrownGeo = spruceCardGeo;
+  const bCrownMat = new THREE.MeshLambertMaterial({ color: '#8a9c64', emissive: '#1f2814', emissiveIntensity: 0.28, map: spruceBoughGreenTex, alphaTest: 0.34, side: THREE.DoubleSide, fog: true });
+  const bTrunkInst = new THREE.InstancedMesh(bTrunkGeo, bTrunkMat, birchCount);
+  const bCrownInst = new THREE.InstancedMesh(bCrownGeo, bCrownMat, birchCount);
+  bCrownInst.userData.skipGTAO = true;
+  for (let i = 0; i < birchCount; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    // Strictly south of wing facade (z >= 20) or outside wing X (|x| >= 58)!
+    const tx = side * (25 + ((i * 11.3) % 46));
+    const tz = Math.abs(tx) < 57.5 ? 20.5 + ((i * 8.3) % 34) : 12.0 + ((i * 9.1) % 38);
+    const sc = 0.72 + ((i * 0.19) % 0.68);
+    dummy.position.set(tx, -1.08, tz);
+    dummy.rotation.set(0, i * 1.4, 0);
+    dummy.scale.set(sc * 0.90, sc * 1.08, sc * 0.90);
+    dummy.updateMatrix();
+    bTrunkInst.setMatrixAt(i, dummy.matrix);
+    bCrownInst.setMatrixAt(i, dummy.matrix);
+    const tint = 0.78 + (i % 4) * 0.08;
+    sColor.setRGB(tint * 0.94, tint * 0.96, tint * 0.70);
+    bCrownInst.setColorAt(i, sColor);
+  }
+  bTrunkInst.instanceMatrix.needsUpdate = true;
+  bCrownInst.instanceMatrix.needsUpdate = true;
+  if (bCrownInst.instanceColor) bCrownInst.instanceColor.needsUpdate = true;
+  group.add(bTrunkInst, bCrownInst);
+
+  // 300 Instanced Lakeside Marsh Reeds / Sedge Stalks clustered tightly around rocky shoreline bays (zero open-water toothpicks!)
+  const reedCount = 300;
+  const reedGeo = new THREE.BoxGeometry(0.032, 0.85, 0.016);
+  reedGeo.translate(0, 0.425, 0);
+  const reedMat = new THREE.MeshLambertMaterial({ color: '#636d42', side: THREE.DoubleSide, fog: true });
+  const reedInst = new THREE.InstancedMesh(reedGeo, reedMat, reedCount);
+  reedInst.userData.skipGTAO = true;
+  for (let i = 0; i < reedCount; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const clump = Math.floor(i / 6);
+    const cx = side * (36 + ((clump * 13.7) % 88));
+    const cz = -98 - ((clump * 9.1) % 34);
+    const rx = cx + (hash2D(i, 1, 21.3) - 0.5) * 2.2;
+    const rz = cz + (hash2D(i, 2, 43.9) - 0.5) * 2.2;
+    const sc = 0.55 + ((i * 0.17) % 0.68);
+    dummy.position.set(rx, -1.66, rz);
+    dummy.rotation.set((hash2D(i, 1, 7.2) - 0.5) * 0.42, i * 2.1, (hash2D(i, 2, 13.5) - 0.5) * 0.42);
+    dummy.scale.set(1, sc, 1);
+    dummy.updateMatrix();
+    reedInst.setMatrixAt(i, dummy.matrix);
+  }
+  reedInst.instanceMatrix.needsUpdate = true;
+  group.add(reedInst);
 
   // 140 fractured Alpine granite shoreline boulders with ridged crags, basalt normal map & dark wet skirts!
   const rawRockGeo = new THREE.IcosahedronGeometry(1.0, 3);
@@ -1457,12 +1924,12 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   const shoreRockGeo = mergeVertices(rawRockGeo, 1e-4);
   rawRockGeo.dispose();
   shoreRockGeo.computeVertexNormals();
-  // Per-vertex height gradient: dark wet granite base (#0f1318) -> craggy Alpine slate-granite (#363c44 -> #4c545e)
+  // Per-vertex height gradient: damp Alpine granite base (#3c434c) -> sunlit Swiss granite (#848c96 -> #adb5be)
   const srPos = shoreRockGeo.attributes.position as THREE.BufferAttribute;
   const srColors = new Float32Array(srPos.count * 3);
-  const cWet = new THREE.Color('#1a2028');
-  const cDry = new THREE.Color('#424b56');
-  const cCap = new THREE.Color('#5c6672');
+  const cWet = new THREE.Color('#3c434c');
+  const cDry = new THREE.Color('#848c96');
+  const cCap = new THREE.Color('#adb5be');
   const tmpC = new THREE.Color();
   for (let i = 0; i < srPos.count; i++) {
     const y = srPos.getY(i);
@@ -1535,7 +2002,39 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   const mistRibbon = new THREE.Mesh(mistGeo, mistMat);
   mistRibbon.position.set(0, 9.5, -248);
   mistRibbon.userData.skipGTAO = true;
-  group.add(mistRibbon);
+  // Two low shoreline mist ribbons seamlessly softening the distant lake-to-hillside horizon cut!
+  const shoreMistA = new THREE.Mesh(new THREE.PlaneGeometry(560, 14), mistMat);
+  shoreMistA.position.set(0, 3.6, -126);
+  shoreMistA.userData.skipGTAO = true;
+  const shoreMistB = new THREE.Mesh(new THREE.PlaneGeometry(640, 18), mistMat);
+  shoreMistB.position.set(0, 4.4, -188);
+  shoreMistB.userData.skipGTAO = true;
+  group.add(mistRibbon, shoreMistA, shoreMistB);
+
+  // 48 tiny warm twinkling distant Alpine chalet / lakeside village lights along far shoreline
+  const vLightCount = 48;
+  const vlPos = new Float32Array(vLightCount * 3);
+  for (let i = 0; i < vLightCount; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    vlPos[i * 3] = side * (36 + hash2D(i, 1, 18.2) * 142);
+    vlPos[i * 3 + 1] = 0.6 + hash2D(i, 2, 31.7) * 12.8;
+    vlPos[i * 3 + 2] = -138 - hash2D(i, 3, 67.4) * 72;
+  }
+  const vlGeo = new THREE.BufferGeometry();
+  vlGeo.setAttribute('position', new THREE.BufferAttribute(vlPos, 3));
+  const vlDotCan = document.createElement('canvas');
+  vlDotCan.width = vlDotCan.height = 32;
+  const vlCtx = vlDotCan.getContext('2d')!;
+  const vlg = vlCtx.createRadialGradient(16, 16, 0, 16, 16, 16);
+  vlg.addColorStop(0, 'rgba(255,244,205,1.0)');
+  vlg.addColorStop(0.4, 'rgba(255,203,116,0.55)');
+  vlg.addColorStop(1, 'rgba(255,180,80,0)');
+  vlCtx.fillStyle = vlg; vlCtx.fillRect(0, 0, 32, 32);
+  const vlDotTex = new THREE.CanvasTexture(vlDotCan);
+  const vlMat = new THREE.PointsMaterial({ color: '#ffcb74', map: vlDotTex, size: 1.45, transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending });
+  const vlPoints = new THREE.Points(vlGeo, vlMat);
+  vlPoints.userData.skipGTAO = true;
+  group.add(vlPoints);
 
   const setMood = (mood: LightingMood) => {
     const p = MOOD_PRESETS[mood];
@@ -1556,6 +2055,8 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     mountainMat.uniforms.uSunColor.value.copy(sunColor);
     mountainMat.uniforms.uFogColor.value.set(p.fogColor);
     mountainMat.uniforms.uAmbientColor.value.set(mood === 'evening' ? '#2c4166' : mood === 'golden' ? '#b89488' : '#7391b5');
+    mistMat.color.set(p.fogColor);
+    vlMat.opacity = mood === 'evening' ? 0.92 : mood === 'golden' ? 0.68 : 0.14;
 
     lake.update(skyMat.uniforms.uTime.value, sunDir, sunColor, skyHorizon);
     return { sunDir, sunColor, skyHorizon, skyZenith };
@@ -1676,10 +2177,22 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   let curSunDir = new THREE.Vector3(...MOOD_PRESETS.morning.sunDir).normalize();
   let curSunCol = new THREE.Color(MOOD_PRESETS.morning.sunColor);
   let curHorizon = new THREE.Color(MOOD_PRESETS.morning.skyHorizon);
+  let lastEnvTime = 0;
+  let boatHeave = 0;
+  let boatRoll = 0;
+  let boatPitch = 0;
+  let fountainScale = 1.0;
 
   return {
     group,
     lake,
+    interactables,
+    setCallbacks: (cbs) => {
+      if (cbs.onSfx) onEnvSfx = cbs.onSfx;
+      if (cbs.onBoardBoat) onBoardBoat = cbs.onBoardBoat;
+      if (cbs.onUseTelescope) onUseTelescope = cbs.onUseTelescope;
+    },
+    getBoatTransform: () => ({ x: boatBasePos.x, y: boatBasePos.y, z: boatBasePos.z, heave: boatHeave, roll: boatRoll, pitch: boatPitch }),
     setMood: (mood) => {
       currentMoodKey = mood;
       const r = setMood(mood);
@@ -1694,8 +2207,83 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       applyWeatherVisuals();
     },
     update: (time: number) => {
+      const dt = Math.max(0, Math.min(0.05, time - lastEnvTime));
+      lastEnvTime = time;
       skyMat.uniforms.uTime.value = time;
       lake.update(time, curSunDir, curSunCol, curHorizon);
+      // Gentle Wooden Alpine Rowboat wave heave/roll
+      boatHeave = Math.sin(time * 1.15) * 0.048 + Math.sin(time * 2.1) * 0.015;
+      boatRoll = Math.sin(time * 0.92 + 0.6) * 0.036;
+      boatPitch = Math.cos(time * 1.08) * 0.022;
+      boatGroup.position.y = boatBasePos.y + boatHeave;
+      boatGroup.rotation.z = boatRoll;
+      boatGroup.rotation.x = boatPitch;
+      // Gentle wind ripple on South Forecourt museum banners
+      for (let fi = 0; fi < flagMeshes.length; fi++) {
+        flagMeshes[fi].rotation.y = Math.sin(time * 1.45 + fi * 1.7) * 0.14;
+      }
+      // Smooth fountain jet valve fade
+      fountainScale = THREE.MathUtils.lerp(fountainScale, fountainActive ? 1.0 : 0.0, Math.min(1, dt * 4.5));
+      fStreamGroup.visible = fountainScale > 0.02;
+      fStreamGroup.scale.set(1, Math.max(0.01, fountainScale), 1);
+      fDrops.visible = fountainScale > 0.05;
+      // Coin toss parabolic flight + water impact splash & ripple
+      if (flyingCoin) {
+        flyingCoin.t += dt / 0.75;
+        const p = Math.min(1, flyingCoin.t);
+        flyingCoin.mesh.position.lerpVectors(flyingCoin.start, flyingCoin.end, p);
+        flyingCoin.mesh.position.y += Math.sin(p * Math.PI) * 1.55;
+        flyingCoin.mesh.rotation.x += dt * 18;
+        flyingCoin.mesh.rotation.z += dt * 11;
+        if (p >= 1) {
+          flyingCoin.mesh.rotation.set(0, Math.random() * Math.PI, 0);
+          flyingCoin.mesh.position.y = -0.34;
+          settledCoins.push(flyingCoin.mesh);
+          if (settledCoins.length > 12) {
+            const old = settledCoins.shift()!;
+            group.remove(old);
+          }
+          coinSplashRing.position.set(flyingCoin.end.x, -0.288, flyingCoin.end.z);
+          coinSplashT = 0;
+          fSplashBurstVel.length = 0;
+          const bAttr = fSplashBurstGeo.attributes.position as THREE.BufferAttribute;
+          const bArr = bAttr.array as Float32Array;
+          for (let i = 0; i < 18; i++) {
+            const a = (i / 18) * Math.PI * 2 + Math.random() * 0.3;
+            const sp = 0.55 + Math.random() * 0.85;
+            fSplashBurstVel.push(new THREE.Vector3(Math.cos(a) * sp, 1.5 + Math.random() * 1.1, Math.sin(a) * sp));
+            bArr[i * 3] = flyingCoin.end.x;
+            bArr[i * 3 + 1] = -0.28;
+            bArr[i * 3 + 2] = flyingCoin.end.z;
+          }
+          bAttr.needsUpdate = true;
+          flyingCoin = null;
+          onEnvSfx?.('splash');
+        }
+      }
+      if (coinSplashT >= 0) {
+        coinSplashT += dt;
+        const cp = coinSplashT / 0.85;
+        if (cp >= 1) {
+          coinSplashT = -1;
+          coinSplashRingMat.opacity = 0;
+          (fSplashBurstPts.material as THREE.PointsMaterial).opacity = 0;
+        } else {
+          coinSplashRing.scale.setScalar(1 + cp * 8.5);
+          coinSplashRingMat.opacity = (1 - cp) * 0.72;
+          const bAttr = fSplashBurstGeo.attributes.position as THREE.BufferAttribute;
+          const bArr = bAttr.array as Float32Array;
+          for (let i = 0; i < fSplashBurstVel.length; i++) {
+            const v = fSplashBurstVel[i];
+            bArr[i * 3] += v.x * dt;
+            bArr[i * 3 + 1] += v.y * dt;
+            bArr[i * 3 + 2] += v.z * dt;
+            v.y -= 5.8 * dt;
+          }
+          bAttr.needsUpdate = true;
+          (fSplashBurstPts.material as THREE.PointsMaterial).opacity = (1 - cp) * 0.85;
+        }
+      }
       if (weatherPoints.visible) {
         const attr = weatherGeo.attributes.position as THREE.BufferAttribute;
         const arr = attr.array as Float32Array;
@@ -1793,6 +2381,42 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       mistTex.dispose();
       mistGeo.dispose();
       mistMat.dispose();
+      plazaExtraTex.forEach((t) => t.dispose());
+      ropeMat.dispose();
+      ironMat.dispose();
+      wheelGuardGeo.dispose();
+      cleatGeos.forEach((g) => g.dispose());
+      pkTex.dispose();
+      pkMat.dispose();
+      pkGeo.dispose();
+      telBrassMat.dispose();
+      boatWoodMat.dispose();
+      boatTrimMat.dispose();
+      hullGeo.dispose();
+      gunwaleGeo.dispose();
+      moorGeo.dispose();
+      wetTex.dispose();
+      wetApronGeo.dispose();
+      wetApronMat.dispose();
+      coinGeo.dispose();
+      coinMat.dispose();
+      coinSplashRingGeo.dispose();
+      coinSplashRingMat.dispose();
+      fSplashBurstGeo.dispose();
+      soilMat.dispose();
+      flagTexes.forEach((t) => t.dispose());
+      outSteleTex.dispose();
+      extSconceGlowMat.dispose();
+      bTrunkGeo.dispose();
+      bTrunkMat.dispose();
+      bCrownMat.dispose();
+      reedGeo.dispose();
+      reedMat.dispose();
+      vlGeo.dispose();
+      vlDotTex.dispose();
+      vlMat.dispose();
+      shoreMistA.geometry.dispose();
+      shoreMistB.geometry.dispose();
       lake.dispose();
     },
   };
