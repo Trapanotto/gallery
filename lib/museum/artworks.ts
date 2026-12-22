@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PAINTING_SLOTS, SCULPTURES, DIMENSIONS, type PaintingSlot } from './architecture-spec.ts';
 import type { MaterialLibrary } from './materials.ts';
 import { swissSculpture } from '../swiss-sculptures.ts';
@@ -34,51 +35,56 @@ export interface ArtworksSystem {
   dispose: () => void;
 }
 
-function makePlacardTexture(title: string, catalogCode: string, dark: boolean): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 192;
-  const ctx = c.getContext('2d')!;
+function drawPlacardCell(
+  ctx: CanvasRenderingContext2D,
+  cellIndex: number,
+  title: string,
+  catalogCode: string,
+  dark: boolean,
+): { u0: number; v0: number; u1: number; v1: number } {
+  const cols = 5;
+  const rows = 20;
+  const cellW = 1024 / cols;
+  const cellH = 1024 / rows;
+  const col = cellIndex % cols;
+  const row = Math.floor(cellIndex / cols);
+  const x = col * cellW;
+  const y = row * cellH;
+
   ctx.fillStyle = dark ? '#1a1e25' : '#eae4d8';
-  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillRect(x + 1, y + 1, cellW - 2, cellH - 2);
   ctx.strokeStyle = dark ? '#8d7854' : '#b4ac9e';
-  ctx.lineWidth = 5;
-  ctx.strokeRect(4, 4, c.width - 8, c.height - 8);
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x + 2, y + 2, cellW - 4, cellH - 4);
 
   ctx.fillStyle = dark ? '#d1be98' : '#585044';
-  ctx.font = '600 24px Inter, Arial, sans-serif';
-  ctx.fillText(catalogCode, 24, 50);
+  ctx.font = '600 10px Inter, Arial, sans-serif';
+  ctx.fillText(catalogCode, x + 8, y + 16, cellW - 16);
 
   ctx.fillStyle = dark ? '#f6f1e8' : '#181b19';
-  ctx.font = '600 34px "Cormorant Garamond", Georgia, serif';
-  // Simple two-line wrap for long titles
-  const words = title.split(' ');
-  let line = '';
-  let y = 98;
-  for (const word of words) {
-    const test = line ? `${line} ${word}` : word;
-    if (ctx.measureText(test).width > 460 && line) {
-      ctx.fillText(line, 24, y);
-      line = word;
-      y += 38;
-      if (y > 165) break;
-    } else {
-      line = test;
-    }
-  }
-  if (line && y <= 170) ctx.fillText(line, 24, y);
+  ctx.font = '600 13px "Cormorant Garamond", Georgia, serif';
+  ctx.fillText(title, x + 8, y + 36, cellW - 16);
 
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  return tex;
+  // Canvas2D is Y-down; Three.js UV is V-up!
+  const u0 = (x + 1) / 1024;
+  const u1 = (x + cellW - 1) / 1024;
+  const vTop = 1 - (y + 1) / 1024;
+  const vBot = 1 - (y + cellH - 1) / 1024;
+  return { u0, v0: vBot, u1, v1: vTop };
+}
+
+function bakeGeo(base: THREE.BufferGeometry, matrix: THREE.Matrix4): THREE.BufferGeometry {
+  const g = base.index ? base.toNonIndexed() : base.clone();
+  g.applyMatrix4(matrix);
+  if (!g.attributes.normal) g.computeVertexNormals();
+  return g;
 }
 
 export async function buildArtworksAndSculptures(
   renderer: THREE.WebGLRenderer,
   mats: MaterialLibrary,
   onProgress?: (pct: number) => void,
+  onGlbLoaded?: () => void,
 ): Promise<ArtworksSystem> {
   const group = new THREE.Group();
   const paintings: MountedPainting[] = [];
@@ -97,20 +103,75 @@ export async function buildArtworksAndSculptures(
     byCat.get(item.category)!.push(item);
   }
 
-  // Shared geometries for all 200 framed museum paintings
+  // Shared prototype geometries for batch-merging all 200 framed paintings (1,600+ -> 10 draw calls!)
   const fw = DIMENSIONS.ART_FRAME_W;
   const fh = DIMENSIONS.ART_FRAME_H;
   const canvasGeo = new THREE.PlaneGeometry(fw, fh);
   const backingGeo = new THREE.BoxGeometry(fw + 0.16, fh + 0.16, 0.055);
   const frameTopBotGeo = new THREE.BoxGeometry(fw + 0.22, 0.065, 0.105);
-  const frameSideGeo = new THREE.BoxGeometry(0.065, fh + 0.10, 0.105);
+  // Side bars butt cleanly between top/bottom bars (zero corner Z-fighting!)
+  const frameSideGeo = new THREE.BoxGeometry(0.065, fh + 0.03, 0.105);
+  const frameShadowGeo = new THREE.PlaneGeometry(fw + 0.26, fh + 0.26);
+  const iesGeo = new THREE.PlaneGeometry(fw + 1.15, fh + 2.05);
+  const placardProtoGeo = new THREE.PlaneGeometry(0.48, 0.14);
+
   const revealMat = new THREE.MeshStandardMaterial({ color: '#e9e2d4', roughness: 0.9 });
   const darkRevealMat = new THREE.MeshStandardMaterial({ color: '#1b1d22', roughness: 0.85 });
-  const placardGeo = new THREE.PlaneGeometry(0.46, 0.175);
-  disposables.push(canvasGeo, backingGeo, frameTopBotGeo, frameSideGeo, revealMat, darkRevealMat, placardGeo);
+  const shadowLightMat = new THREE.MeshBasicMaterial({
+    color: '#141518', transparent: true, opacity: 0.22, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
+  const shadowDarkMat = new THREE.MeshBasicMaterial({
+    color: '#0c0d10', transparent: true, opacity: 0.48, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
+  const iesLightMat = new THREE.MeshBasicMaterial({
+    map: mats.iesLightWashTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    opacity: 0.11, color: '#fff0d4',
+    polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+  });
+  const iesDarkMat = new THREE.MeshBasicMaterial({
+    map: mats.iesLightWashTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    opacity: 0.26, color: '#ffd498',
+    polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+  });
+  disposables.push(
+    canvasGeo, backingGeo, frameTopBotGeo, frameSideGeo, frameShadowGeo, iesGeo, placardProtoGeo,
+    revealMat, darkRevealMat, shadowLightMat, shadowDarkMat, iesLightMat, iesDarkMat,
+  );
 
-  const frameOakMat = mats.oakBench;
-  const frameBronzeMat = mats.bronze;
+  // Two compact 1024×1024 placard texture atlases (100 placards each)
+  const atlasLightCan = document.createElement('canvas');
+  atlasLightCan.width = atlasLightCan.height = 1024;
+  const atlasLightCtx = atlasLightCan.getContext('2d')!;
+  atlasLightCtx.clearRect(0, 0, 1024, 1024);
+
+  const atlasDarkCan = document.createElement('canvas');
+  atlasDarkCan.width = atlasDarkCan.height = 1024;
+  const atlasDarkCtx = atlasDarkCan.getContext('2d')!;
+  atlasDarkCtx.clearRect(0, 0, 1024, 1024);
+
+  let lightPlacardIdx = 0;
+  let darkPlacardIdx = 0;
+
+  const backingLightGeos: THREE.BufferGeometry[] = [];
+  const backingDarkGeos: THREE.BufferGeometry[] = [];
+  const frameOakGeos: THREE.BufferGeometry[] = [];
+  const frameBronzeGeos: THREE.BufferGeometry[] = [];
+  const shadowLightGeos: THREE.BufferGeometry[] = [];
+  const shadowDarkGeos: THREE.BufferGeometry[] = [];
+  const iesLightGeos: THREE.BufferGeometry[] = [];
+  const iesDarkGeos: THREE.BufferGeometry[] = [];
+  const placardLightGeos: THREE.BufferGeometry[] = [];
+  const placardDarkGeos: THREE.BufferGeometry[] = [];
+
+  const tmpPos = new THREE.Vector3();
+  const tmpQuat = new THREE.Quaternion();
+  const tmpScale = new THREE.Vector3(1, 1, 1);
+  const holderMat = new THREE.Matrix4();
+  const localMat = new THREE.Matrix4();
+  const worldMat = new THREE.Matrix4();
+  const yAxis = new THREE.Vector3(0, 1, 0);
 
   for (const slot of PAINTING_SLOTS) {
     const catList = byCat.get(slot.category) ?? [];
@@ -118,55 +179,58 @@ export async function buildArtworksAndSculptures(
     if (!art) continue;
 
     const isDark = slot.wing === 'oneiric';
-    const holder = new THREE.Group();
-    holder.position.set(...slot.position);
-    holder.rotation.y = Math.atan2(slot.normal[0], slot.normal[2]);
+    tmpPos.set(...slot.position);
+    tmpQuat.setFromAxisAngle(yAxis, Math.atan2(slot.normal[0], slot.normal[2]));
+    holderMat.compose(tmpPos, tmpQuat, tmpScale);
 
-    // Recessed backing shadow-box panel + crisp wall contact AO margin
-    const backing = new THREE.Mesh(backingGeo, isDark ? darkRevealMat : revealMat);
-    backing.position.z = -0.028;
-    backing.castShadow = true;
-    backing.receiveShadow = true;
-    holder.add(backing);
+    // 1. Backing panel (front face sits at z = 0.0)
+    localMat.makeTranslation(0, 0, -0.0275);
+    worldMat.multiplyMatrices(holderMat, localMat);
+    (isDark ? backingDarkGeos : backingLightGeos).push(bakeGeo(backingGeo, worldMat));
 
-    // Subtle dark recessed rabbet border giving strong gallery wall grounding
-    const frameShadowGeo = new THREE.BoxGeometry(fw + 0.25, fh + 0.25, 0.02);
-    const frameShadowMat = new THREE.MeshBasicMaterial({ color: '#141518', transparent: true, opacity: isDark ? 0.45 : 0.22 });
-    disposables.push(frameShadowGeo, frameShadowMat);
-    const fShadow = new THREE.Mesh(frameShadowGeo, frameShadowMat);
-    fShadow.position.z = -0.049;
-    fShadow.userData.skipGTAO = true;
-    holder.add(fShadow);
+    // 2. Soft rabbet shadow decal on wall (zero Z-fighting via offset + polygonOffset)
+    localMat.makeTranslation(0, 0, -0.044);
+    worldMat.multiplyMatrices(holderMat, localMat);
+    (isDark ? shadowDarkGeos : shadowLightGeos).push(bakeGeo(frameShadowGeo, worldMat));
 
-    // Subtle parabolic museum IES wall-wash light scallop descending over every painting bay
-    const iesGeo = new THREE.PlaneGeometry(fw + 1.15, fh + 2.05);
-    const iesMat = new THREE.MeshBasicMaterial({
-      map: mats.iesLightWashTex,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      opacity: isDark ? 0.26 : 0.11,
-      color: isDark ? '#ffd498' : '#fff0d4',
-    });
-    disposables.push(iesGeo, iesMat);
-    const iesWash = new THREE.Mesh(iesGeo, iesMat);
-    iesWash.position.set(0, 0.44, -0.042);
-    iesWash.userData.skipGTAO = true;
-    holder.add(iesWash);
+    // 3. Parabolic IES wall-wash scallop
+    localMat.makeTranslation(0, 0.44, -0.038);
+    worldMat.multiplyMatrices(holderMat, localMat);
+    (isDark ? iesDarkGeos : iesLightGeos).push(bakeGeo(iesGeo, worldMat));
 
-    // Outer museum frame moulding (4 miter-style crisp beveled bars)
-    const fMat = slot.frameStyle === 'oak' ? frameOakMat : frameBronzeMat;
-    const top = new THREE.Mesh(frameTopBotGeo, fMat);
-    top.position.set(0, fh / 2 + 0.08, 0.008);
-    const bot = new THREE.Mesh(frameTopBotGeo, fMat);
-    bot.position.set(0, -fh / 2 - 0.08, 0.008);
-    const left = new THREE.Mesh(frameSideGeo, fMat);
-    left.position.set(-fw / 2 - 0.08, 0, 0.008);
-    const right = new THREE.Mesh(frameSideGeo, fMat);
-    right.position.set(fw / 2 + 0.08, 0, 0.008);
-    holder.add(top, bot, left, right);
+    // 4. Outer 4-bar museum frame (sides tucked cleanly between top & bottom)
+    const fBucket = slot.frameStyle === 'oak' ? frameOakGeos : frameBronzeGeos;
+    for (const [tx, ty, proto] of [
+      [0, fh / 2 + 0.08, frameTopBotGeo],
+      [0, -fh / 2 - 0.08, frameTopBotGeo],
+      [-fw / 2 - 0.08, 0, frameSideGeo],
+      [fw / 2 + 0.08, 0, frameSideGeo],
+    ] as Array<[number, number, THREE.BufferGeometry]>) {
+      localMat.makeTranslation(tx, ty, 0.008);
+      worldMat.multiplyMatrices(holderMat, localMat);
+      fBucket.push(bakeGeo(proto, worldMat));
+    }
 
-    // Canvas material with subtle stretched linen normal map
+    // 5. Atlas-packed placard cleanly centered below each frame
+    const code = `KT-${String(slot.category + 1).padStart(2, '0')}.${String(slot.indexInCategory + 1).padStart(2, '0')}`;
+    const uvs = isDark
+      ? drawPlacardCell(atlasDarkCtx, darkPlacardIdx++, art.title, code, true)
+      : drawPlacardCell(atlasLightCtx, lightPlacardIdx++, art.title, code, false);
+    localMat.makeTranslation(0, -fh / 2 - 0.25, -0.028);
+    worldMat.multiplyMatrices(holderMat, localMat);
+    const pGeo = bakeGeo(placardProtoGeo, worldMat);
+    const uvAttr = pGeo.attributes.uv as THREE.BufferAttribute;
+    for (let vi = 0; vi < uvAttr.count; vi++) {
+      uvAttr.setXY(
+        vi,
+        uvAttr.getX(vi) > 0.5 ? uvs.u1 : uvs.u0,
+        uvAttr.getY(vi) > 0.5 ? uvs.v1 : uvs.v0,
+      );
+    }
+    uvAttr.needsUpdate = true;
+    (isDark ? placardDarkGeos : placardLightGeos).push(pGeo);
+
+    // 6. Individual raycastable canvas surface (12mm clear of backing!)
     const canvasMat = new THREE.MeshStandardMaterial({
       color: isDark ? '#4a4d54' : '#c8c3b8',
       roughness: 0.78,
@@ -179,49 +243,76 @@ export async function buildArtworksAndSculptures(
     disposables.push(canvasMat);
 
     const canvasMesh = new THREE.Mesh(canvasGeo, canvasMat);
-    canvasMesh.position.z = 0.004;
+    localMat.makeTranslation(0, 0, 0.012);
+    worldMat.multiplyMatrices(holderMat, localMat);
+    canvasMesh.applyMatrix4(worldMat);
     canvasMesh.userData.art = art;
     canvasMesh.userData.slot = slot;
-    holder.add(canvasMesh);
+    group.add(canvasMesh);
 
-    // Museum wall placard centered CLEANLY BELOW each frame (ZERO clipping against neighbor frames!)
-    const pTex = makePlacardTexture(
-      art.title,
-      `KT-${String(slot.category + 1).padStart(2, '0')}.${String(slot.indexInCategory + 1).padStart(2, '0')}`,
-      isDark,
-    );
-    disposables.push(pTex);
-    const pMat = new THREE.MeshBasicMaterial({ map: pTex });
-    disposables.push(pMat);
-    const placard = new THREE.Mesh(placardGeo, pMat);
-    placard.position.set(0, -fh / 2 - 0.27, -0.04);
-    placard.userData.skipGTAO = true;
-    holder.add(placard);
-
-    group.add(holder);
     paintings.push({ slot, art, mesh: canvasMesh, material: canvasMat, loadedLevel: 'none' });
     pickables.push(canvasMesh);
   }
 
-  onProgress?.(45);
+  const mountMerged = (
+    geos: THREE.BufferGeometry[],
+    mat: THREE.Material,
+    cast = false,
+    receive = false,
+    skipGTAO = false,
+  ) => {
+    if (!geos.length) return;
+    const merged = mergeGeometries(geos, false);
+    geos.forEach((g) => g.dispose());
+    if (!merged) return;
+    disposables.push(merged);
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.castShadow = cast;
+    mesh.receiveShadow = receive;
+    if (skipGTAO) mesh.userData.skipGTAO = true;
+    group.add(mesh);
+  };
 
-  // Load & mount all 6 real GLB sculptures + curated procedural sculptures on honed pedestals
+  const atlasLightTex = new THREE.CanvasTexture(atlasLightCan);
+  atlasLightTex.colorSpace = THREE.SRGBColorSpace;
+  atlasLightTex.anisotropy = 4;
+  atlasLightTex.needsUpdate = true;
+  const atlasDarkTex = new THREE.CanvasTexture(atlasDarkCan);
+  atlasDarkTex.colorSpace = THREE.SRGBColorSpace;
+  atlasDarkTex.anisotropy = 4;
+  atlasDarkTex.needsUpdate = true;
+  const placardLightMat = new THREE.MeshBasicMaterial({
+    map: atlasLightTex, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  });
+  const placardDarkMat = new THREE.MeshBasicMaterial({
+    map: atlasDarkTex, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  });
+  disposables.push(atlasLightTex, atlasDarkTex, placardLightMat, placardDarkMat);
+
+  mountMerged(backingLightGeos, revealMat, false, true, false);
+  mountMerged(backingDarkGeos, darkRevealMat, false, true, false);
+  mountMerged(frameOakGeos, mats.oakBench, false, true, false);
+  mountMerged(frameBronzeGeos, mats.bronze, false, true, false);
+  mountMerged(shadowLightGeos, shadowLightMat, false, false, true);
+  mountMerged(shadowDarkGeos, shadowDarkMat, false, false, true);
+  mountMerged(iesLightGeos, iesLightMat, false, false, true);
+  mountMerged(iesDarkGeos, iesDarkMat, false, false, true);
+  mountMerged(placardLightGeos, placardLightMat, false, false, true);
+  mountMerged(placardDarkGeos, placardDarkMat, false, false, true);
+
+  onProgress?.(60);
+
+  // Build pedestals & synchronous centerpiece/procedural sculptures; stream external GLBs in background!
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
 
-  const loadPromises = SCULPTURES.map(async (spec) => {
+  for (const spec of SCULPTURES) {
     const scGroup = new THREE.Group();
     scGroup.position.set(spec.x, spec.y, spec.z);
 
-    // Pedestal (if grounded)
     if (spec.pedestalH > 0) {
-      const pMat =
-        spec.pedestalStyle === 'basalt'
-          ? mats.basaltWall
-          : spec.pedestalStyle === 'marble'
-            ? mats.travertineSmooth
-            : mats.travertineSmooth;
-      const pedGeo = new THREE.CylinderGeometry(spec.pedestalR * 0.96, spec.pedestalR, spec.pedestalH, 64);
+      const pMat = spec.pedestalStyle === 'basalt' ? mats.basaltWall : mats.travertineSmooth;
+      const pedGeo = new THREE.CylinderGeometry(spec.pedestalR * 0.96, spec.pedestalR, spec.pedestalH, 48);
       disposables.push(pedGeo);
       const ped = new THREE.Mesh(pedGeo, pMat);
       ped.position.y = spec.pedestalH / 2;
@@ -229,7 +320,6 @@ export async function buildArtworksAndSculptures(
       ped.receiveShadow = true;
       scGroup.add(ped);
 
-      // Subtle brass base & top collar
       const collarGeo = new THREE.TorusGeometry(spec.pedestalR * 0.97, 0.022, 8, 32);
       collarGeo.rotateX(Math.PI / 2);
       disposables.push(collarGeo);
@@ -239,18 +329,16 @@ export async function buildArtworksAndSculptures(
       cBot.position.y = 0.02;
       scGroup.add(cTop, cBot);
 
-      // Grounding contact shadow under pedestal
       const csGeo = new THREE.PlaneGeometry(spec.pedestalR * 3.1, spec.pedestalR * 3.1);
       csGeo.rotateX(-Math.PI / 2);
       const csMat = new THREE.MeshBasicMaterial({
-        map: mats.contactShadowTex,
-        transparent: true,
-        depthWrite: false,
-        opacity: 0.72,
+        map: mats.contactShadowTex, transparent: true, depthWrite: false, opacity: 0.72,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
       });
       disposables.push(csGeo, csMat);
       const cs = new THREE.Mesh(csGeo, csMat);
-      cs.position.y = 0.008;
+      cs.position.y = 0.014;
+      cs.userData.skipGTAO = true;
       scGroup.add(cs);
     }
 
@@ -258,64 +346,11 @@ export async function buildArtworksAndSculptures(
     mountPivot.position.y = spec.pedestalH;
     scGroup.add(mountPivot);
 
-    try {
-      let modelRoot: THREE.Object3D;
-      if (spec.id === 'hero-glacial') {
-        // Bespoke museum-grade Rotunda Centerpiece: interlocking brushed bronze armillary torus rings
-        // orbiting a suspended honed alabaster sphere above a fluted Nero Assoluto monolith!
-        const hero = new THREE.Group();
-        const baseMonoGeo = new THREE.CylinderGeometry(0.42, 0.56, 0.72, 48);
-        const baseMono = new THREE.Mesh(baseMonoGeo, mats.basaltWall);
-        baseMono.position.y = 0.36;
-        const neckGeo = new THREE.CylinderGeometry(0.14, 0.24, 0.48, 32);
-        const neck = new THREE.Mesh(neckGeo, mats.brass);
-        neck.position.y = 0.88;
-        const coreGeo = new THREE.SphereGeometry(0.52, 48, 32);
-        const coreMat = mats.travertineSmooth.clone();
-        coreMat.roughness = 0.34;
-        coreMat.color.set('#f0ebe1');
-        const core = new THREE.Mesh(coreGeo, coreMat);
-        core.position.y = 1.88;
-
-        const r1Geo = new THREE.TorusGeometry(0.92, 0.048, 18, 84);
-        const r1 = new THREE.Mesh(r1Geo, mats.bronze);
-        r1.position.y = 1.88;
-        r1.rotation.set(0.52, 0.35, 0.18);
-
-        const r2Geo = new THREE.TorusGeometry(1.16, 0.036, 18, 96);
-        const r2 = new THREE.Mesh(r2Geo, mats.brass);
-        r2.position.y = 1.88;
-        r2.rotation.set(-0.68, 0.92, 0.42);
-
-        const r3Geo = new THREE.TorusGeometry(1.38, 0.024, 16, 96);
-        const r3 = new THREE.Mesh(r3Geo, mats.bronzeDark);
-        r3.position.y = 1.88;
-        r3.rotation.set(1.12, -0.45, 0.28);
-
-        // Delicate meridian pin nodes connecting rings subtly
-        const nodeGeo = new THREE.SphereGeometry(0.068, 24, 16);
-        for (const a of [0, Math.PI]) {
-          const n = new THREE.Mesh(nodeGeo, mats.brass);
-          n.position.set(Math.cos(a) * 1.16, 1.88 + Math.sin(a * 0.5) * 0.1, Math.sin(a) * 0.55);
-          hero.add(n);
-        }
-
-        disposables.push(baseMonoGeo, neckGeo, coreGeo, coreMat, r1Geo, r2Geo, r3Geo, nodeGeo);
-        hero.add(baseMono, neck, core, r1, r2, r3);
-        modelRoot = hero;
-      } else if (spec.kind === 'glb' && spec.url) {
-        const gltf = await loader.loadAsync(assetUrl(spec.url));
-        modelRoot = gltf.scene;
-      } else {
-        modelRoot = swissSculpture(spec.proceduralCategory ?? 0);
-      }
-
-      // Normalize height & ground bottom flush on pedestal
+    const normalizeAndMount = (modelRoot: THREE.Object3D) => {
       const box = new THREE.Box3().setFromObject(modelRoot);
       const size = box.getSize(new THREE.Vector3());
       const maxDim = Math.max(size.y, 0.001);
-      const scale = spec.targetHeight / maxDim;
-      modelRoot.scale.setScalar(scale);
+      modelRoot.scale.setScalar(spec.targetHeight / maxDim);
       const scaledBox = new THREE.Box3().setFromObject(modelRoot);
       const center = scaledBox.getCenter(new THREE.Vector3());
       modelRoot.position.x -= center.x;
@@ -328,15 +363,12 @@ export async function buildArtworksAndSculptures(
           o.receiveShadow = true;
           const ms = Array.isArray(o.material) ? o.material : [o.material];
           for (const m of ms) {
-            if (m instanceof THREE.MeshStandardMaterial) {
-              m.envMapIntensity = 1.25;
-            }
+            if (m instanceof THREE.MeshStandardMaterial) m.envMapIntensity = 1.25;
           }
         }
       });
 
       mountPivot.add(modelRoot);
-      // Orient key & clock sculptures toward main approach sightline and preserve base rotation during turntable animation
       let baseRotY = 0;
       if (spec.id === 'apse-key') baseRotY = Math.PI * 0.5;
       else if (spec.id === 'oneiric-clock') baseRotY = -Math.PI * 0.62;
@@ -344,20 +376,66 @@ export async function buildArtworksAndSculptures(
       mountPivot.rotation.y = baseRotY;
       mountPivot.userData.baseRotY = baseRotY;
       if (spec.rotate) rotatingSculptures.push(mountPivot);
-    } catch (err) {
-      // Fallback sculpted bronze ring if any external GLB fails
-      console.warn(`Could not load sculpture ${spec.id}:`, err);
-      const fallback = new THREE.Mesh(new THREE.TorusKnotGeometry(0.42, 0.12, 64, 14), mats.bronze);
-      fallback.position.y = spec.targetHeight * 0.5;
-      mountPivot.add(fallback);
-      if (spec.rotate) rotatingSculptures.push(mountPivot);
+    };
+
+    if (spec.id === 'hero-glacial') {
+      const hero = new THREE.Group();
+      const baseMonoGeo = new THREE.CylinderGeometry(0.42, 0.56, 0.72, 48);
+      const baseMono = new THREE.Mesh(baseMonoGeo, mats.basaltWall);
+      baseMono.position.y = 0.36;
+      const neckGeo = new THREE.CylinderGeometry(0.14, 0.24, 0.48, 32);
+      const neck = new THREE.Mesh(neckGeo, mats.brass);
+      neck.position.y = 0.88;
+      const coreGeo = new THREE.SphereGeometry(0.52, 40, 28);
+      const coreMat = mats.travertineSmooth.clone();
+      coreMat.roughness = 0.34;
+      coreMat.color.set('#f0ebe1');
+      const core = new THREE.Mesh(coreGeo, coreMat);
+      core.position.y = 1.88;
+      const r1Geo = new THREE.TorusGeometry(0.92, 0.048, 16, 72);
+      const r1 = new THREE.Mesh(r1Geo, mats.bronze);
+      r1.position.y = 1.88;
+      r1.rotation.set(0.52, 0.35, 0.18);
+      const r2Geo = new THREE.TorusGeometry(1.16, 0.036, 16, 80);
+      const r2 = new THREE.Mesh(r2Geo, mats.brass);
+      r2.position.y = 1.88;
+      r2.rotation.set(-0.68, 0.92, 0.42);
+      const r3Geo = new THREE.TorusGeometry(1.38, 0.024, 14, 80);
+      const r3 = new THREE.Mesh(r3Geo, mats.bronzeDark);
+      r3.position.y = 1.88;
+      r3.rotation.set(1.12, -0.45, 0.28);
+      const nodeGeo = new THREE.SphereGeometry(0.068, 20, 14);
+      for (const a of [0, Math.PI]) {
+        const n = new THREE.Mesh(nodeGeo, mats.brass);
+        n.position.set(Math.cos(a) * 1.16, 1.88 + Math.sin(a * 0.5) * 0.1, Math.sin(a) * 0.55);
+        hero.add(n);
+      }
+      disposables.push(baseMonoGeo, neckGeo, coreGeo, coreMat, r1Geo, r2Geo, r3Geo, nodeGeo);
+      hero.add(baseMono, neck, core, r1, r2, r3);
+      normalizeAndMount(hero);
+    } else if (spec.kind === 'glb' && spec.url) {
+      // Non-blocking background streaming: ZERO splash-screen stall!
+      loader
+        .loadAsync(assetUrl(spec.url))
+        .then((gltf) => {
+          normalizeAndMount(gltf.scene);
+          onGlbLoaded?.();
+        })
+        .catch((err) => {
+          console.warn(`Could not load sculpture ${spec.id}:`, err);
+          const fallback = new THREE.Mesh(new THREE.TorusKnotGeometry(0.42, 0.12, 48, 12), mats.bronze);
+          fallback.position.y = spec.targetHeight * 0.5;
+          normalizeAndMount(fallback);
+          onGlbLoaded?.();
+        });
+    } else {
+      normalizeAndMount(swissSculpture(spec.proceduralCategory ?? 0));
     }
 
     group.add(scGroup);
-  });
+  }
 
-  await Promise.all(loadPromises);
-  onProgress?.(80);
+  onProgress?.(85);
 
   // Progressive texture loader with fast concurrency so walls are richly populated immediately
   const texLoader = new THREE.TextureLoader();

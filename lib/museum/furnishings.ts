@@ -115,7 +115,7 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
     new THREE.MeshStandardMaterial({
       color: '#fff4df',
       emissive: '#ffdca8',
-      emissiveIntensity: 0.85,
+      emissiveIntensity: 1.05,
       roughness: 0.35,
     }),
   );
@@ -173,25 +173,24 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
     lens.userData.skipGTAO = true;
     g.add(lens);
 
-    // Soft diffused internal illumination (zero blinding specular orb on glass corners!)
-    const spot = new THREE.PointLight('#ffe8c4', 1.6, 2.8, 2.0);
-    spot.position.y = v.plinthH + v.glassH - 0.22;
-    g.add(spot);
-
     // Engraved brass vitrine label on front plinth face
     const lTex = track(makeVitrineLabelTexture(v.label, isDark));
     const lGeo = track(new THREE.PlaneGeometry(0.76, 0.14));
-    const lMat = track(new THREE.MeshBasicMaterial({ map: lTex }));
+    const lMat = track(new THREE.MeshBasicMaterial({ map: lTex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     const label = new THREE.Mesh(lGeo, lMat);
-    label.position.set(0, v.plinthH - 0.18, v.d / 2 + 0.008);
+    label.position.set(0, v.plinthH - 0.18, v.d / 2 + 0.012);
+    label.userData.skipGTAO = true;
     g.add(label);
 
     // Contact shadow decal on floor
     const csGeo = track(new THREE.PlaneGeometry(v.w + 1.0, v.d + 1.0));
     csGeo.rotateX(-Math.PI / 2);
-    const csMat = track(new THREE.MeshBasicMaterial({ map: mats.contactShadowTex, transparent: true, depthWrite: false, opacity: 0.72 }));
+    const csMat = track(new THREE.MeshBasicMaterial({
+      map: mats.contactShadowTex, transparent: true, depthWrite: false, opacity: 0.72,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    }));
     const cs = new THREE.Mesh(csGeo, csMat);
-    cs.position.y = 0.006;
+    cs.position.y = 0.014;
     cs.userData.skipGTAO = true;
     g.add(cs);
 
@@ -204,7 +203,11 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
     artPivot.add(riser);
 
     if (v.artifact === 'crystal') {
-      const cMat = track(new THREE.MeshPhysicalMaterial({ color: '#d7eef5', transmission: 0.55, opacity: 0.85, transparent: true, roughness: 0.12, ior: 1.54, thickness: 0.4 }));
+      // Crisp specular crystal without heavy per-frame transmission pass!
+      const cMat = track(new THREE.MeshPhysicalMaterial({
+        color: '#d7eef5', transparent: true, opacity: 0.72, roughness: 0.08,
+        metalness: 0.06, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.8,
+      }));
       for (const [ox, oz, h, rx, rz] of [[0, 0, 0.58, 0.06, -0.05], [0.12, 0.07, 0.36, -0.25, 0.28], [-0.11, 0.08, 0.32, 0.2, -0.32]]) {
         const crGeo = track(new THREE.CylinderGeometry(0.015, 0.075, h, 6));
         const cr = new THREE.Mesh(crGeo, cMat);
@@ -301,9 +304,12 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
 
     const csGeo = track(new THREE.PlaneGeometry(0.95, 0.95));
     csGeo.rotateX(-Math.PI / 2);
-    const csMat = track(new THREE.MeshBasicMaterial({ map: mats.contactShadowTex, transparent: true, depthWrite: false, opacity: 0.65 }));
+    const csMat = track(new THREE.MeshBasicMaterial({
+      map: mats.contactShadowTex, transparent: true, depthWrite: false, opacity: 0.65,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    }));
     const cs = new THREE.Mesh(csGeo, csMat);
-    cs.position.y = 0.006;
+    cs.position.y = 0.014;
     cs.userData.skipGTAO = true;
     g.add(cs);
 

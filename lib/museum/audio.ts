@@ -4,12 +4,18 @@
  * - Spatial distance-attenuated water shimmer near the 3 pools (Rotunda, Lichthof Rill, Mirror Pool)
  * - Subtle material-aware footsteps on Travertine/Basalt vs warm Smoked Oak
  */
+import type { SurfaceType } from './navigation.ts';
+
+export type SoundEffectKind = 'door' | 'secret' | 'flush' | 'faucet' | 'chime';
+
 export interface MuseumAudio {
   enable: () => void;
   disable: () => void;
   isEnabled: () => boolean;
   update: (x: number, y: number, z: number, dt: number) => void;
-  triggerFootstep: (surface: 'stone' | 'wood') => void;
+  triggerFootstep: (surface: SurfaceType) => void;
+  triggerJumpLanding: (surface: SurfaceType) => void;
+  triggerEffect: (kind: SoundEffectKind) => void;
   dispose: () => void;
 }
 
@@ -104,30 +110,114 @@ export function createMuseumAudio(): MuseumAudio {
     const dRot = Math.hypot(x, y, z);
     const dHelv = Math.hypot(x + 36, y, z + 6);
     const dOneir = Math.hypot(x - 36, y, z + 6);
-    const minD = Math.min(dRot, dHelv, dOneir);
-    const waterLevel = Math.max(0, 1 - Math.max(0, minD - 4.0) / 14.0);
-    waterGain.gain.setTargetAtTime(waterLevel * waterLevel * 0.055, ctx.currentTime, 0.15);
+    const dLake = z < -36 ? Math.max(0, 62 + z) * 0.5 : 99;
+    const dFountain = Math.hypot(x, y + 0.6, z - 38.5);
+    const minD = Math.min(dRot, dHelv, dOneir, dLake, dFountain);
+    const waterLevel = Math.max(0, 1 - Math.max(0, minD - 3.5) / 16.0);
+    waterGain.gain.setTargetAtTime(waterLevel * waterLevel * 0.06, ctx.currentTime, 0.15);
 
-    // Subtle acoustic filter shift between warm oak Helvetia vs vast Rotunda/Oneiric stone
-    const targetFreq = x < -17 ? 210 : x > 17 ? 175 : 310;
+    // Subtle acoustic filter shift: vast outdoors vs warm oak Helvetia vs marble Rotunda/Oneiric
+    const outdoors = z < -37 || z > 25;
+    const targetFreq = outdoors ? 480 : x < -17 ? 210 : x > 17 ? 175 : 310;
     hallFilter.frequency.setTargetAtTime(targetFreq, ctx.currentTime, 0.4);
   };
 
-  const triggerFootstep = (surface: 'stone' | 'wood') => {
+  const triggerFootstep = (surface: SurfaceType) => {
     if (!enabled || !ctx || !masterGain || !stepNoiseBuf || ctx.state !== 'running') return;
     const now = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = stepNoiseBuf;
     const filt = ctx.createBiquadFilter();
-    filt.type = 'bandpass';
-    filt.frequency.value = (surface === 'stone' ? 680 : 320) + (Math.random() - 0.5) * 90;
-    filt.Q.value = surface === 'stone' ? 1.8 : 1.1;
+    filt.type = surface === 'water' ? 'highpass' : 'bandpass';
+    const baseFreq =
+      surface === 'stone' ? 680 :
+      surface === 'wood' ? 320 :
+      surface === 'pier' ? 260 :
+      surface === 'gravel' ? 1450 : 950;
+    filt.frequency.value = baseFreq + (Math.random() - 0.5) * 110;
+    filt.Q.value = surface === 'gravel' ? 0.9 : surface === 'stone' ? 1.8 : 1.1;
     const g = ctx.createGain();
-    g.gain.setValueAtTime(surface === 'stone' ? 0.032 : 0.026, now);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+    const vol = surface === 'water' ? 0.055 : surface === 'gravel' ? 0.042 : surface === 'stone' ? 0.032 : 0.028;
+    g.gain.setValueAtTime(vol, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + (surface === 'water' ? 0.19 : 0.11));
     src.connect(filt).connect(g).connect(masterGain);
     src.start(now);
-    src.stop(now + 0.13);
+    src.stop(now + 0.22);
+  };
+
+  const triggerJumpLanding = (surface: SurfaceType) => {
+    triggerFootstep(surface);
+    if (!enabled || !ctx || !masterGain || !stepNoiseBuf || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = stepNoiseBuf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = surface === 'pier' ? 180 : 240;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.075, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    src.connect(lp).connect(g).connect(masterGain);
+    src.start(now);
+    src.stop(now + 0.18);
+  };
+
+  const triggerEffect = (kind: SoundEffectKind) => {
+    if (!ensureInit() || !ctx || !masterGain) return;
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    if (kind === 'flush') {
+      const buf = createNoiseBuffer(ctx, 2.6);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1650, now);
+      lp.frequency.exponentialRampToValueAtTime(190, now + 2.5);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.32, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 2.6);
+      src.connect(lp).connect(g).connect(ctx.destination);
+      src.start(now);
+    } else if (kind === 'secret') {
+      const buf = createNoiseBuffer(ctx, 1.4);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(160, now);
+      lp.frequency.exponentialRampToValueAtTime(72, now + 1.3);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.28, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 1.4);
+      src.connect(lp).connect(g).connect(ctx.destination);
+      src.start(now);
+    } else if (kind === 'chime') {
+      for (const [f, d] of [[523.25, 0], [659.25, 0.12], [783.99, 0.24], [1046.5, 0.36]]) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = f;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.001, now + d);
+        g.gain.exponentialRampToValueAtTime(0.09, now + d + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + d + 1.4);
+        osc.connect(g).connect(ctx.destination);
+        osc.start(now + d);
+        osc.stop(now + d + 1.5);
+      }
+    } else if (kind === 'door' || kind === 'faucet') {
+      const buf = createNoiseBuffer(ctx, 0.32);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = kind === 'faucet' ? 1400 : 280;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.09, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+      src.connect(bp).connect(g).connect(ctx.destination);
+      src.start(now);
+    }
   };
 
   return {
@@ -136,6 +226,8 @@ export function createMuseumAudio(): MuseumAudio {
     isEnabled: () => enabled,
     update,
     triggerFootstep,
+    triggerJumpLanding,
+    triggerEffect,
     dispose: () => {
       try {
         ctx?.close();

@@ -6,11 +6,23 @@ import {
   VITRINES,
   LECTERNS,
   CATEGORIES,
+  type WingId,
 } from './architecture-spec.ts';
+
+export type SurfaceType = 'stone' | 'wood' | 'gravel' | 'pier' | 'water';
+
+export interface DoorStateOptions {
+  wcOpen?: boolean;
+  vaultOpen?: boolean;
+  courtyardOpen?: boolean;
+  northOpen?: boolean;
+  southOpen?: boolean;
+  pedestalY?: number;
+}
 
 export interface ZoneInfo {
   id: string;
-  wing: 'entry' | 'rotunda' | 'apse' | 'helvetia' | 'oneiric' | 'skybridge';
+  wing: WingId;
   title: string;
   subtitle: string;
   floor: 0 | 1;
@@ -117,11 +129,24 @@ function blockedByObstacles(x: number, z: number, floorY: number, radius: number
 }
 
 /**
- * Single source of truth for walkable surfaces across both levels and twin stairs.
+ * Single source of truth for walkable surfaces across both levels, twin stairs,
+ * WC Temple, Secret Vault, Helvetia Courtyard, North Terrace/Pier, and South Plaza.
  * Returns floor Y height in meters, or null if blocked / non-walkable.
  */
-export function getFloorHeight(x: number, z: number, currentY = 0, radius = 0.0): number | null {
+export function getFloorHeight(
+  x: number,
+  z: number,
+  currentY = 0,
+  radius = 0.0,
+  doors: DoorStateOptions = {},
+): number | null {
   const pad = Math.max(0, radius);
+  const wcOpen = doors.wcOpen ?? true;
+  const vaultOpen = doors.vaultOpen ?? true;
+  const courtyardOpen = doors.courtyardOpen ?? true;
+  const northOpen = doors.northOpen ?? true;
+  const southOpen = doors.southOpen ?? true;
+  const pedestalY = doors.pedestalY ?? 0;
 
   // Check if on twin monumental stairs first
   const stairY = getStairHeight(x, z, pad * 0.55);
@@ -138,6 +163,7 @@ export function getFloorHeight(x: number, z: number, currentY = 0, radius = 0.0)
       if (currentY > 1.8 && stairY === null) continue;
 
       let onGround = false;
+      let groundY: number = DIMENSIONS.GROUND_Y;
 
       // 1. Entry Portico
       if (
@@ -151,6 +177,68 @@ export function getFloorHeight(x: number, z: number, currentY = 0, radius = 0.0)
           pad,
         )
       ) {
+        onGround = true;
+      }
+
+      // 1b. WC Temple "Thronsaal" (East of Entry Hall)
+      if (!onGround && wcOpen && x >= 7.8 && x <= 9.2 && z >= 19.4 + pad * 0.4 && z <= 21.8 - pad * 0.4) {
+        onGround = true;
+      }
+      if (!onGround && insideRect(x, z, 8.6, 17.4, 17.1, 24.7, pad * 0.8)) {
+        const bowlHit = Math.hypot(x - 14.5, z - 20.9) < 0.65 + pad * 0.6;
+        const basinHit = x >= 10.9 - pad * 0.5 && x <= 12.7 + pad * 0.5 && z >= 23.5 - pad * 0.5;
+        if (!bowlHit && !basinHit) {
+          onGround = true;
+          if (Math.hypot(x - 13.6, z - 20.9) <= 1.85) {
+            groundY = pedestalY;
+          }
+        }
+      }
+
+      // 1c. Secret VIP Vault "Schatzkammer" (West of Entry Hall)
+      if (!onGround && vaultOpen && x >= -9.2 && x <= -7.8 && z >= 19.4 + pad * 0.4 && z <= 21.8 - pad * 0.4) {
+        onGround = true;
+      }
+      if (!onGround && vaultOpen && insideRect(x, z, -17.4, -8.6, 17.1, 24.7, pad * 0.8)) {
+        if (Math.hypot(x + 13.2, z - 20.9) >= 1.25 + pad * 0.6) {
+          onGround = true;
+        }
+      }
+
+      // 1d. South Main Portal, Porch, Broad Steps & Monumental Forecourt Plaza
+      if (!onGround && southOpen && Math.abs(x) <= 2.4 - pad * 0.4 && z >= 24.0 && z <= 26.2) {
+        onGround = true;
+      }
+      if (!onGround && insideRect(x, z, -11.0, 11.0, 25.0, 28.0, pad * 0.6)) {
+        onGround = true;
+      }
+      if (!onGround && Math.abs(x) <= 11.0 - pad * 0.5 && z >= 28.0 && z <= 30.6) {
+        const t = (z - 28.0) / (30.6 - 28.0);
+        groundY = -0.60 * Math.max(0, Math.min(1, t));
+        onGround = true;
+      }
+      if (!onGround && insideRect(x, z, -21.0, 21.0, 30.3, 45.0, pad * 0.6)) {
+        if (Math.hypot(x, z - 38.5) >= 3.4 + pad * 0.6) {
+          groundY = -0.60;
+          onGround = true;
+        }
+      }
+
+      // 1e. North Lake Terrace, Steps & Wooden Alpine Pier
+      if (!onGround && northOpen && Math.abs(x) <= 3.2 - pad * 0.4 && z >= -38.0 && z <= -36.0) {
+        onGround = true;
+      }
+      if (!onGround && insideRect(x, z, -17.4, 17.4, -48.6, -37.0, pad * 0.6)) {
+        const inPlanter = Math.abs(x) >= 9.35 - pad * 0.4 && Math.abs(x) <= 12.25 + pad * 0.4 && z >= -47.9 && z <= -45.7;
+        if (!inPlanter) onGround = true;
+      }
+      if (!onGround && Math.abs(x) <= 2.3 - pad * 0.4 && z >= -51.1 && z <= -48.1) {
+        const t = (-48.3 - z) / (50.8 - 48.3);
+        groundY = -0.85 * Math.max(0, Math.min(1, t));
+        onGround = true;
+      }
+      if (!onGround && insideRect(x, z, -2.5, 2.5, -63.5, -50.5, pad * 0.5)) {
+        groundY = -0.85;
         onGround = true;
       }
 
@@ -211,7 +299,21 @@ export function getFloorHeight(x: number, z: number, currentY = 0, radius = 0.0)
         onGround = true;
       }
 
-      // 5. West (Helvetia) & East (Oneiric) Ground Floor Rings (excluding glass courtyard / mirror pool)
+      // 5. Helvetia Botanical Courtyard (walkable via South glass door!)
+      if (!onGround && courtyardOpen && x >= -37.2 + pad * 0.3 && x <= -34.8 - pad * 0.3 && z >= 0.0 && z <= 1.8) {
+        onGround = true;
+      }
+      if (!onGround && insideRect(x, z, -41.6, -30.4, -12.6, 0.6, pad * 0.6)) {
+        const hitOlive = Math.hypot(x + 33.4, z + 7.6) < 0.72 + pad * 0.4;
+        const hitBirch = Math.hypot(x + 39.6, z + 3.2) < 0.65 + pad * 0.4;
+        if (!hitOlive && !hitBirch) {
+          onGround = true;
+          const inRill = x >= -38.2 && x <= -34.4 && z >= -11.5 && z <= -0.9;
+          if (inRill) groundY = -0.02;
+        }
+      }
+
+      // 6. West (Helvetia) & East (Oneiric) Ground Floor Rings (excluding glass courtyard / mirror pool)
       const ax = Math.abs(x);
       if (
         !onGround &&
@@ -228,8 +330,8 @@ export function getFloorHeight(x: number, z: number, currentY = 0, radius = 0.0)
         if (!inAtrium) onGround = true;
       }
 
-      if (onGround && !blockedByObstacles(x, z, 0, pad)) {
-        return DIMENSIONS.GROUND_Y;
+      if (onGround && !blockedByObstacles(x, z, groundY, pad)) {
+        return groundY;
       }
     } else {
       // LEVEL 1: Upper Mezzanine (y = 5.6)
@@ -309,23 +411,35 @@ export function resolveMovement(
   nextX: number,
   nextZ: number,
   radius = DIMENSIONS.PLAYER_RADIUS,
+  doors: DoorStateOptions = {},
 ): { x: number; y: number; z: number } {
-  const full = getFloorHeight(nextX, nextZ, curY, radius);
+  const full = getFloorHeight(nextX, nextZ, curY, radius, doors);
   if (full !== null && Math.abs(full - curY) <= 0.75 + EPS) {
     return { x: nextX, y: full, z: nextZ };
   }
 
-  const slideX = getFloorHeight(nextX, curZ, curY, radius);
+  const slideX = getFloorHeight(nextX, curZ, curY, radius, doors);
   if (slideX !== null && Math.abs(slideX - curY) <= 0.75 + EPS) {
     return { x: nextX, y: slideX, z: curZ };
   }
 
-  const slideZ = getFloorHeight(curX, nextZ, curY, radius);
+  const slideZ = getFloorHeight(curX, nextZ, curY, radius, doors);
   if (slideZ !== null && Math.abs(slideZ - curY) <= 0.75 + EPS) {
     return { x: curX, y: slideZ, z: nextZ };
   }
 
   return { x: curX, y: curY, z: curZ };
+}
+
+export function getSurfaceType(x: number, y: number, z: number): SurfaceType {
+  if (z < -49.5) return 'pier';
+  if (x >= -41.8 && x <= -30.2 && z >= -12.8 && z <= 0.8 && y < 2.0) {
+    const inRill = x >= -38.2 && x <= -34.4 && z >= -11.5 && z <= -0.9;
+    return inRill ? 'water' : 'gravel';
+  }
+  if (x < -18 && y < 11) return 'wood';
+  if (y >= DIMENSIONS.MEZZ_Y * 0.55 && z <= -22.0 && z >= -26.2 && Math.abs(x) <= 18.2) return 'wood';
+  return 'stone';
 }
 
 export function getCurrentZone(x: number, y: number, z: number): ZoneInfo {
@@ -335,8 +449,25 @@ export function getCurrentZone(x: number, y: number, z: number): ZoneInfo {
     return { id: 'skybridge', wing: 'skybridge', title: 'Alpen-Skybridge', subtitle: 'Mezzanin · Panoramabrücke', floor: 1 };
   }
 
+  if (z <= -37.1) {
+    return { id: 'terrace', wing: 'terrace', title: z < -49.0 ? 'Holzsteg am Alpensee' : 'See-Terrasse', subtitle: 'Außenbereich · Alpenpanorama', floor: 0 };
+  }
+
+  if (z >= 25.2) {
+    return { id: 'plaza', wing: 'plaza', title: 'Süd-Vorplatz', subtitle: 'Außenbereich · Hauptfassade & Brunnen', floor: 0 };
+  }
+
+  if (z >= 16.6 && z <= 25.0) {
+    if (x > 8.6) return { id: 'wc', wing: 'wc', title: 'Thronsaal', subtitle: 'WC-Monument · Valser Quarzit', floor: 0 };
+    if (x < -8.6) return { id: 'vault', wing: 'vault', title: 'Schatzkammer', subtitle: 'Geheimraum · Tresor', floor: 0 };
+  }
+
   if (z >= 15.8 && Math.abs(x) <= 9.0) {
     return { id: 'entry', wing: 'entry', title: 'Eingangshalle', subtitle: 'Kunsthalle Trapanotto', floor: 0 };
+  }
+
+  if (floor === 0 && x >= -41.8 && x <= -30.2 && z >= -12.8 && z <= 0.8) {
+    return { id: 'courtyard', wing: 'courtyard', title: 'Botanischer Lichthof', subtitle: 'Helvetia · Außenhof & Wasserlauf', floor: 0 };
   }
 
   if (Math.abs(x) <= 18.0) {

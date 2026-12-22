@@ -1,6 +1,7 @@
-export type WingId = 'entry' | 'rotunda' | 'apse' | 'helvetia' | 'oneiric' | 'skybridge';
+export type WingId = 'entry' | 'rotunda' | 'apse' | 'helvetia' | 'oneiric' | 'skybridge' | 'wc' | 'vault' | 'terrace' | 'plaza' | 'courtyard';
 export type LightingMood = 'morning' | 'golden' | 'evening';
 export type QualityPreset = 'ultra' | 'high' | 'standard';
+export type WeatherMode = 'clear' | 'mist' | 'snow';
 
 export interface VitrineSpec {
   id: string;
@@ -225,6 +226,13 @@ export const BENCHES: BenchSpec[] = [
   { x: 24.5, y: 5.6, z: -6.0, w: 0.95, d: 3.6, style: 'basalt' },
   { x: 48.0, y: 5.6, z: -15.5, w: 3.4, d: 0.9, style: 'basalt' },
   { x: 48.0, y: 5.6, z: 6.0, w: 3.4, d: 0.9, style: 'basalt' },
+  // Outdoor North Lake Terrace & Pier lookout benches
+  { x: -8.0, y: 0, z: -43.5, w: 3.2, d: 0.85, style: 'travertine' },
+  { x: 8.0, y: 0, z: -43.5, w: 3.2, d: 0.85, style: 'travertine' },
+  { x: 0, y: -0.85, z: -62.5, w: 3.0, d: 0.8, style: 'oak' },
+  // South Forecourt Plaza benches
+  { x: -9.5, y: -0.6, z: 36.0, w: 3.2, d: 0.85, style: 'travertine' },
+  { x: 9.5, y: -0.6, z: 36.0, w: 3.2, d: 0.85, style: 'travertine' },
 ];
 
 export interface SculptureSpec {
@@ -528,4 +536,7 @@ export const LANDMARKS: TourLandmark[] = [
   { id: 'rotunda-balcony', label: 'Rotunda-Empore', subtitle: 'Blick in die Kuppel', pos: [0, 5.6, 14.5], lookAt: [0, 6.2, -10], floor: 1 },
   { id: 'helvetia-upper', label: 'Helvetia OG', subtitle: 'Oberlicht-Säle', pos: [-25.5, 5.6, -15.5], lookAt: [-36.0, 7.6, -6.0], floor: 1 },
   { id: 'oneiric-upper', label: 'Oneiric OG', subtitle: 'Obere Nachtgalerie', pos: [25.5, 5.6, -15.5], lookAt: [36.0, 7.4, -6.0], floor: 1 },
+  { id: 'wc-temple', label: 'WC-Tempel', subtitle: 'Thronsaal & Spa', pos: [12.6, 0, 20.8], lookAt: [15.8, 1.5, 20.8], floor: 0 },
+  { id: 'lake-pier', label: 'See-Steg', subtitle: 'Alpensee & Terrasse', pos: [0, -0.85, -58.5], lookAt: [0, 3.0, -140], floor: 0 },
+  { id: 'south-plaza', label: 'Vorplatz', subtitle: 'Süd-Fassade & Brunnen', pos: [0, -0.6, 34.0], lookAt: [0, 3.2, 20.0], floor: 0 },
 ];

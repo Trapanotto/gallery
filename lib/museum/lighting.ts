@@ -7,7 +7,7 @@ import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import type { LightingMood, QualityPreset } from './architecture-spec.ts';
+import type { LightingMood, QualityPreset, WeatherMode } from './architecture-spec.ts';
 import type { BuiltArchitecture } from './builder.ts';
 import type { EnvironmentSystem } from './environment.ts';
 
@@ -28,8 +28,11 @@ export interface LightingSystem {
   smaaPass: SMAAPass;
   sunLight: THREE.DirectionalLight;
   setMood: (mood: LightingMood) => { sunDir: THREE.Vector3; sunColor: THREE.Color };
+  setWeather: (mode: WeatherMode) => void;
   setQuality: (preset: QualityPreset) => void;
   setPhotoParams: (params: Partial<PhotoParams>) => void;
+  refreshShadows: () => void;
+  refreshGtaoCache: () => void;
   resize: (w: number, h: number) => void;
   render: () => void;
   dispose: () => void;
@@ -153,6 +156,8 @@ export function createLightingSystem(
   renderer.toneMappingExposure = 0.88;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   let envRT = buildMoodPMREM(pmrem, 'morning');
@@ -177,50 +182,41 @@ export function createLightingSystem(
   sunLight.shadow.normalBias = 0.032;
   scene.add(sunLight);
 
-  const addPoint = (col: string, intensity: number, dist: number, x: number, y: number, z: number) => {
-    const p = new THREE.PointLight(col, intensity, dist, 2.0);
+  const addPoint = (col: string, intensity: number, dist: number, x: number, y: number, z: number, decay = 2.0) => {
+    const p = new THREE.PointLight(col, intensity, dist, decay);
     p.position.set(x, y, z);
     scene.add(p);
     return p;
   };
 
-  const entryLight = addPoint('#ffdfa8', 24, 18, 0, 4.9, 20.4);
+  // Lean 11-light architectural rig (down from 37 -> ~3× faster fragment shading!)
+  const entryLight = addPoint('#ffdfa8', 28, 22, 0, 4.9, 20.4);
+  const wcLight = addPoint('#ffe0a8', 26, 16, 13.4, 4.6, 20.9, 1.7);
 
-  const rotHeroSpot = new THREE.SpotLight('#fff2d9', 185, 34, Math.PI * 0.21, 0.52, 2.0);
+  const rotHeroSpot = new THREE.SpotLight('#fff2d9', 210, 36, Math.PI * 0.22, 0.52, 2.0);
   rotHeroSpot.position.set(0, 17.5, 0);
   rotHeroSpot.target.position.set(0, 1.4, 0);
   scene.add(rotHeroSpot, rotHeroSpot.target);
 
   const rotWarmRing = [
-    addPoint('#ffe3ba', 24, 22, -11.5, 4.6, 8.8),
-    addPoint('#ffe3ba', 24, 22, 11.5, 4.6, 8.8),
-    addPoint('#ffecd0', 28, 24, 0, 10.6, 8.5),
-    addPoint('#ffecd0', 28, 24, 0, 10.6, -9.0),
+    addPoint('#ffe6c2', 36, 32, -10.5, 8.8, 7.5, 1.65),
+    addPoint('#ffe6c2', 36, 32, 10.5, 8.8, -7.5, 1.65),
   ];
 
   const apseLights = [
-    addPoint('#e6eff7', 26, 26, 0, 9.8, -24.5),
-    addPoint('#ffe5be', 28, 16, 0, 5.2, -29.2),
+    addPoint('#e6eff7', 42, 34, 0, 9.6, -25.0, 1.65),
   ];
 
-  const helvLights: THREE.PointLight[] = [];
-  for (const yL of [4.2, 9.6]) {
-    for (const [lx, lz] of [
-      [-24, 8], [-42, 8], [-48, -6], [-48, -20], [-36, -21], [-24, -20], [-24, -6],
-    ]) {
-      helvLights.push(addPoint('#fff0d6', 22, 22, lx, yL, lz));
-    }
-  }
+  const helvLights: THREE.PointLight[] = [
+    addPoint('#fff0d6', 32, 46, -36, 4.8, -6, 1.35),
+    addPoint('#fff0d6', 34, 46, -36, 10.2, -6, 1.35),
+  ];
 
-  const oneiricLights: THREE.PointLight[] = [];
-  for (const yL of [4.1, 9.5]) {
-    for (const [lx, lz] of [
-      [25, 10.5], [44, 10.5], [50.5, -6], [50.5, -20], [36, -24], [24, -24], [22, -6],
-    ]) {
-      oneiricLights.push(addPoint('#ffd29c', 16, 18, lx, yL, lz));
-    }
-  }
-  const oneiricVaultSpot = new THREE.SpotLight('#ffe0b5', 145, 24, Math.PI * 0.24, 0.58, 2.0);
+  const oneiricLights: THREE.PointLight[] = [
+    addPoint('#ffd29c', 22, 44, 36, 4.6, -6, 1.45),
+    addPoint('#ffd29c', 24, 44, 36, 10.0, -6, 1.45),
+  ];
+  const oneiricVaultSpot = new THREE.SpotLight('#ffe0b5', 165, 26, Math.PI * 0.25, 0.58, 2.0);
   oneiricVaultSpot.position.set(36, 11.2, -6);
   oneiricVaultSpot.target.position.set(36, 1.4, -6);
   scene.add(oneiricVaultSpot, oneiricVaultSpot.target);
@@ -231,25 +227,32 @@ export function createLightingSystem(
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
 
-  // Real-time GTAO with safe skipGTAO visibility filter (prevents black glass/water/decals!)
-  const gtaoPass = new GTAOPass(scene, camera, w, h);
+  // Half-res real-time GTAO with pre-cached skipGTAO array (4× faster, zero per-frame traverse!)
+  const gtaoPass = new GTAOPass(scene, camera, Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
   gtaoPass.output = GTAOPass.OUTPUT.Default;
-  gtaoPass.blendIntensity = 0.68;
+  gtaoPass.blendIntensity = 0.62;
   gtaoPass.updateGtaoMaterial({
     radius: 0.48,
     distanceExponent: 1.85,
     thickness: 1.0,
     scale: 1.0,
-    samples: 14,
+    samples: 8,
   });
   gtaoPass.updatePdMaterial({
     lumaPhi: 10,
     depthPhi: 2,
     normalPhi: 3,
-    radius: 4,
+    radius: 3,
     rings: 2,
-    samples: 12,
+    samples: 8,
   });
+  let skipGtaoCache: THREE.Object3D[] = [];
+  const refreshGtaoCache = () => {
+    skipGtaoCache = [];
+    scene.traverse((obj) => {
+      if (obj.userData?.skipGTAO) skipGtaoCache.push(obj);
+    });
+  };
   const anyGtao = gtaoPass as unknown as {
     _overrideVisibility: () => void;
     _restoreVisibility: () => void;
@@ -259,13 +262,15 @@ export function createLightingSystem(
   anyGtao._overrideVisibility = () => {
     origOverride();
     const cache = anyGtao._visibilityCache;
-    scene.traverse((obj) => {
-      if (obj.visible && obj.userData?.skipGTAO) {
+    for (let i = 0; i < skipGtaoCache.length; i++) {
+      const obj = skipGtaoCache[i];
+      if (obj.visible) {
         obj.visible = false;
         cache.push(obj);
       }
-    });
+    }
   };
+  refreshGtaoCache();
   composer.addPass(gtaoPass);
 
   const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.08, 0.30, 1.45);
@@ -288,26 +293,26 @@ export function createLightingSystem(
 
   composer.addPass(new OutputPass());
 
-  let currentPreset: QualityPreset = 'ultra';
+  let currentPreset: QualityPreset = 'high';
   let currentMood: LightingMood = 'morning';
   let moodBaseExposure = 0.88;
 
   const setQuality = (preset: QualityPreset) => {
     currentPreset = preset;
     if (preset === 'ultra') {
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      gtaoPass.enabled = true;
-      gtaoPass.blendIntensity = 0.68;
-      gtaoPass.updateGtaoMaterial({ samples: 16 });
-      smaaPass.enabled = true;
-      gradePass.uniforms.uCA.value = 0.0004;
-      arch.setFloorReflectionsVisible?.(true);
-    } else if (preset === 'high') {
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       gtaoPass.enabled = true;
-      gtaoPass.blendIntensity = 0.56;
-      gtaoPass.updateGtaoMaterial({ samples: 10 });
+      gtaoPass.blendIntensity = 0.66;
+      gtaoPass.updateGtaoMaterial({ samples: 12 });
       smaaPass.enabled = true;
+      gradePass.uniforms.uCA.value = 0.00035;
+      arch.setFloorReflectionsVisible?.(true);
+    } else if (preset === 'high') {
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+      gtaoPass.enabled = true;
+      gtaoPass.blendIntensity = 0.56;
+      gtaoPass.updateGtaoMaterial({ samples: 8 });
+      smaaPass.enabled = false;
       gradePass.uniforms.uCA.value = 0.0;
       arch.setFloorReflectionsVisible?.(true);
     } else {
@@ -319,6 +324,22 @@ export function createLightingSystem(
     }
     const sz = renderer.getSize(new THREE.Vector2());
     resize(sz.x, sz.y);
+  };
+
+  const setWeather = (mode: WeatherMode) => {
+    env.setWeather(mode);
+    if (scene.fog instanceof THREE.Fog) {
+      if (mode === 'mist') {
+        scene.fog.near = 24;
+        scene.fog.far = 148;
+      } else if (mode === 'snow') {
+        scene.fog.near = 48;
+        scene.fog.far = 235;
+      } else {
+        scene.fog.near = 115;
+        scene.fog.far = 420;
+      }
+    }
   };
 
   const setMood = (mood: LightingMood) => {
@@ -343,14 +364,15 @@ export function createLightingSystem(
       arch.godRayMat.uniforms.uColor.value.set('#fff0d2');
       arch.godRayMat.uniforms.uOpacity.value = 0.055;
       arch.skylightGlowMat.emissiveIntensity = 0.44;
-      entryLight.intensity = 24;
-      rotHeroSpot.intensity = 185;
-      rotWarmRing.forEach((l) => { l.color.set('#ffebd0'); l.intensity = 26; });
-      apseLights.forEach((l) => { l.color.set('#e6eff7'); l.intensity = 26; });
-      helvLights.forEach((l) => { l.color.set('#fff0d6'); l.intensity = 22; });
-      oneiricLights.forEach((l) => { l.color.set('#e4e8f0'); l.intensity = 14; });
+      entryLight.intensity = 28;
+      wcLight.intensity = 26;
+      rotHeroSpot.intensity = 210;
+      rotWarmRing.forEach((l) => { l.color.set('#ffebd0'); l.intensity = 36; });
+      apseLights.forEach((l) => { l.color.set('#e6eff7'); l.intensity = 42; });
+      helvLights.forEach((l) => { l.color.set('#fff0d6'); l.intensity = 32; });
+      oneiricLights.forEach((l) => { l.color.set('#e4e8f0'); l.intensity = 20; });
       oneiricVaultSpot.color.set('#fff1dc');
-      oneiricVaultSpot.intensity = 128;
+      oneiricVaultSpot.intensity = 148;
       arch.coveMaterials.forEach((m) => { m.emissiveIntensity = 0.72; });
       gradePass.uniforms.uWarmTint.value.set(1.01, 1.0, 0.97);
       gradePass.uniforms.uCoolShadow.value.set(0.97, 0.99, 1.03);
@@ -371,15 +393,16 @@ export function createLightingSystem(
       arch.godRayMat.uniforms.uColor.value.set('#ffb466');
       arch.godRayMat.uniforms.uOpacity.value = 0.085;
       arch.skylightGlowMat.emissiveIntensity = 0.30;
-      entryLight.intensity = 30;
+      entryLight.intensity = 34;
+      wcLight.intensity = 30;
       rotHeroSpot.color.set('#ffc884');
-      rotHeroSpot.intensity = 225;
-      rotWarmRing.forEach((l) => { l.color.set('#ffbe78'); l.intensity = 28; });
-      apseLights.forEach((l) => { l.color.set('#b4cce8'); l.intensity = 22; });
-      helvLights.forEach((l) => { l.color.set('#ffd4a4'); l.intensity = 24; });
-      oneiricLights.forEach((l) => { l.color.set('#ffbe7a'); l.intensity = 20; });
+      rotHeroSpot.intensity = 240;
+      rotWarmRing.forEach((l) => { l.color.set('#ffbe78'); l.intensity = 40; });
+      apseLights.forEach((l) => { l.color.set('#b4cce8'); l.intensity = 36; });
+      helvLights.forEach((l) => { l.color.set('#ffd4a4'); l.intensity = 34; });
+      oneiricLights.forEach((l) => { l.color.set('#ffbe7a'); l.intensity = 28; });
       oneiricVaultSpot.color.set('#ffc684');
-      oneiricVaultSpot.intensity = 165;
+      oneiricVaultSpot.intensity = 175;
       arch.coveMaterials.forEach((m) => { m.emissiveIntensity = 1.05; });
       gradePass.uniforms.uWarmTint.value.set(1.04, 0.99, 0.93);
       gradePass.uniforms.uCoolShadow.value.set(0.90, 0.96, 1.09);
@@ -399,15 +422,16 @@ export function createLightingSystem(
       arch.godRayMat.uniforms.uColor.value.set('#84a8d9');
       arch.godRayMat.uniforms.uOpacity.value = 0.032;
       arch.skylightGlowMat.emissiveIntensity = 0.10;
-      entryLight.intensity = 38;
+      entryLight.intensity = 42;
+      wcLight.intensity = 34;
       rotHeroSpot.color.set('#ffd498');
-      rotHeroSpot.intensity = 245;
-      rotWarmRing.forEach((l) => { l.color.set('#ffba70'); l.intensity = 42; });
-      apseLights.forEach((l) => { l.color.set('#7fa0cc'); l.intensity = 22; });
-      helvLights.forEach((l) => { l.color.set('#ffd096'); l.intensity = 32; });
-      oneiricLights.forEach((l) => { l.color.set('#ffbc78'); l.intensity = 36; });
+      rotHeroSpot.intensity = 265;
+      rotWarmRing.forEach((l) => { l.color.set('#ffba70'); l.intensity = 52; });
+      apseLights.forEach((l) => { l.color.set('#7fa0cc'); l.intensity = 34; });
+      helvLights.forEach((l) => { l.color.set('#ffd096'); l.intensity = 42; });
+      oneiricLights.forEach((l) => { l.color.set('#ffbc78'); l.intensity = 46; });
       oneiricVaultSpot.color.set('#ffda9e');
-      oneiricVaultSpot.intensity = 225;
+      oneiricVaultSpot.intensity = 240;
       arch.coveMaterials.forEach((m) => { m.emissiveIntensity = 1.45; });
       gradePass.uniforms.uWarmTint.value.set(1.04, 0.99, 0.92);
       gradePass.uniforms.uCoolShadow.value.set(0.94, 0.98, 1.06);
@@ -417,6 +441,8 @@ export function createLightingSystem(
       bloom.threshold = 1.48;
     }
 
+    renderer.shadowMap.needsUpdate = true;
+    arch.forceReflectorsRefresh?.();
     return { sunDir: envColors.sunDir, sunColor: envColors.sunColor };
   };
 
@@ -439,12 +465,11 @@ export function createLightingSystem(
     const safeH = Math.max(1, Math.round(rh));
     const dpr = renderer.getPixelRatio();
     composer.setSize(safeW, safeH);
-    gtaoPass.setSize(safeW * dpr, safeH * dpr);
-    bloom.setSize(safeW, safeH);
+    gtaoPass.setSize(Math.max(1, Math.floor(safeW * dpr * 0.5)), Math.max(1, Math.floor(safeH * dpr * 0.5)));
+    bloom.setSize(Math.max(1, Math.floor(safeW * 0.5)), Math.max(1, Math.floor(safeH * 0.5)));
     smaaPass.setSize(safeW * dpr, safeH * dpr);
   };
 
-  setMood('morning');
   void currentPreset;
   void currentMood;
 
@@ -457,8 +482,11 @@ export function createLightingSystem(
     smaaPass,
     sunLight,
     setMood,
+    setWeather,
     setQuality,
     setPhotoParams,
+    refreshShadows: () => { renderer.shadowMap.needsUpdate = true; },
+    refreshGtaoCache,
     resize,
     render: () => composer.render(),
     dispose: () => {

@@ -8,11 +8,15 @@ import {
   Camera,
   ChevronDown,
   ChevronUp,
+  CloudFog,
   Compass,
   Download,
   Map as MapIcon,
   Play,
+  Search,
   SlidersHorizontal,
+  Snowflake,
+  Sparkles,
   Square,
   Sun,
   Sunset,
@@ -25,13 +29,16 @@ import {
 } from 'lucide-react';
 import { AnalogStick } from '@/components/analog-stick';
 import {
+  BENCHES,
   CATEGORIES,
   DIMENSIONS,
   LANDMARKS,
+  PAINTING_SLOTS,
   type LightingMood,
   type QualityPreset,
+  type WeatherMode,
 } from '@/lib/museum/architecture-spec';
-import { getCurrentZone, resolveMovement, type ZoneInfo } from '@/lib/museum/navigation';
+import { getCurrentZone, getSurfaceType, resolveMovement, type ZoneInfo } from '@/lib/museum/navigation';
 import { createMaterialLibrary } from '@/lib/museum/materials';
 import { createAlpineEnvironment } from '@/lib/museum/environment';
 import { buildMuseumArchitecture } from '@/lib/museum/builder';
@@ -47,12 +54,17 @@ declare global {
       setCamera: (pos: [number, number, number], lookAt: [number, number, number]) => void;
       setPlayer: (pos: [number, number, number], lookAt?: [number, number, number]) => void;
       setMood: (mood: LightingMood) => void;
+      setWeather: (mode: WeatherMode) => void;
       setQuality: (q: QualityPreset) => void;
       setMinimap: (open: boolean, floor?: 0 | 1) => void;
+      setSearchOpen: (open: boolean) => void;
       setCornerMinimap: (visible: boolean) => void;
       setPhotoMode: (open: boolean, params?: Partial<PhotoParams>) => void;
       openArtwork: (id: string) => void;
       closeArtwork: () => void;
+      interact: (id: string) => void;
+      jump: () => void;
+      setCrouch: (on: boolean) => void;
       stepTime: (dt: number) => void;
       renderNow: () => void;
       getStats: () => {
@@ -61,9 +73,12 @@ declare global {
         pitch: number;
         zone: ZoneInfo;
         mood: LightingMood;
+        weather: WeatherMode;
         quality: QualityPreset;
         ready: boolean;
         entered: boolean;
+        loadMs: number;
+        pointerLocked: boolean;
         drawCalls: number;
         triangles: number;
         loadedArt: { thumbs: number; full: number; total: number };
@@ -93,9 +108,17 @@ export default function Museum() {
   const [entered, setEntered] = useState(false);
   const [error, setError] = useState('');
   const [mood, setMood] = useState<LightingMood>('morning');
-  const [quality, setQuality] = useState<QualityPreset>('ultra');
+  const [weather, setWeather] = useState<WeatherMode>('clear');
+  const [quality, setQuality] = useState<QualityPreset>('high');
   const [audioOn, setAudioOn] = useState(false);
+  const [pointerLocked, setPointerLocked] = useState(false);
+  const [vaultFound, setVaultFound] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchWing, setSearchWing] = useState<'all' | 'helvetia' | 'oneiric'>('all');
   const [cornerMapVisible, setCornerMapVisible] = useState(true);
+  const [activePrompt, setActivePrompt] = useState<{ title: string; subtitle: string; cta: string; kind: 'art' | 'obj' | 'bench' } | null>(null);
   const [photoMode, setPhotoMode] = useState(false);
   const [photoParams, setPhotoParams] = useState<PhotoParams>({
     dofEnabled: false,
@@ -130,40 +153,72 @@ export default function Museum() {
     entered: false,
     inspecting: false,
     minimap: false,
+    search: false,
     photoMode: false,
     tour: false,
     tourT: 0,
     simTime: 0,
+    loadMs: 0,
     manualCam: false,
     playerX: 0,
     playerY: 0,
     playerZ: 22.8,
     yaw: 0,
     pitch: 0.04,
+    jumpOffset: 0,
+    jumpVel: 0,
+    crouching: false,
+    eyeHeight: DIMENSIONS.PLAYER_EYE_HEIGHT as number,
+    sitting: null as null | { x: number; y: number; z: number; yaw: number },
+    strafeTilt: 0,
     keys: new Set<string>(),
     stickMove: { x: 0, y: 0 },
     stickLook: { x: 0, y: 0 },
     dragging: false,
+    dragDist: 0,
     lastMouseX: 0,
     lastMouseY: 0,
     headBobPhase: 0,
     lastStepHalf: 0,
     mood: 'morning' as LightingMood,
-    quality: 'ultra' as QualityPreset,
+    weather: 'clear' as WeatherMode,
+    quality: 'high' as QualityPreset,
     currentZoneId: 'entry',
     nearbyArtId: null as string | null,
+    nearbyInteractId: null as string | null,
+    nearbyBenchIdx: null as number | null,
+    promptKey: '',
   });
 
   const actionsRef = useRef<{
     setMood?: (m: LightingMood) => void;
+    setWeather?: (w: WeatherMode) => void;
     setQuality?: (q: QualityPreset) => void;
     setPhotoParams?: (p: Partial<PhotoParams>) => void;
     toggleAudio?: () => void;
+    requestLock?: () => void;
+    interactById?: (id: string) => void;
     teleport?: (pos: [number, number, number], lookAt?: [number, number, number]) => void;
     openArtById?: (id: string) => void;
     capturePhoto?: () => void;
     renderNow?: () => void;
   }>({});
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 4200);
+  }, []);
+
+  const applyWeather = useCallback((nextW: WeatherMode) => {
+    stateRef.current.weather = nextW;
+    setWeather(nextW);
+    actionsRef.current.setWeather?.(nextW);
+  }, []);
+
+  const cycleWeather = useCallback(() => {
+    const order: WeatherMode[] = ['clear', 'mist', 'snow'];
+    applyWeather(order[(order.indexOf(stateRef.current.weather) + 1) % order.length]);
+  }, [applyWeather]);
 
   const applyMood = useCallback((nextMood: LightingMood) => {
     stateRef.current.mood = nextMood;
@@ -201,6 +256,7 @@ export default function Museum() {
     const next = force !== undefined ? force : !stateRef.current.photoMode;
     stateRef.current.photoMode = next;
     setPhotoMode(next);
+    if (next && document.pointerLockElement) document.exitPointerLock?.();
     if (!next) {
       updatePhotoParams({ dofEnabled: false, fov: 58, exposure: 1.0 });
     }
@@ -252,7 +308,10 @@ export default function Museum() {
     stateRef.current.manualCam = false;
     setEntered(true);
     setMinimapOpen(false);
+    setSearchOpen(false);
     stateRef.current.minimap = false;
+    stateRef.current.search = false;
+    actionsRef.current.requestLock?.();
   }, []);
 
   useEffect(() => {
@@ -261,14 +320,34 @@ export default function Museum() {
     let disposed = false;
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: false,
       powerPreference: 'high-performance',
-      preserveDrawingBuffer: true,
+      preserveDrawingBuffer: false,
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.info.autoReset = false;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     renderer.setSize(host.clientWidth, host.clientHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     host.appendChild(renderer.domElement);
+
+    const requestLock = () => {
+      if (window.matchMedia('(pointer: coarse)').matches) return;
+      try {
+        const res = renderer.domElement.requestPointerLock?.() as unknown as Promise<void> | undefined;
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch {}
+    };
+    actionsRef.current.requestLock = requestLock;
+
+    const onPointerLockChange = () => {
+      const locked = document.pointerLockElement === renderer.domElement;
+      setPointerLocked(locked);
+      if (!locked) {
+        stateRef.current.dragging = false;
+        stateRef.current.keys.clear();
+      }
+    };
+    document.addEventListener('pointerlockchange', onPointerLockChange);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#cfdce8');
@@ -277,8 +356,8 @@ export default function Museum() {
     const camera = new THREE.PerspectiveCamera(
       58,
       host.clientWidth / Math.max(host.clientHeight, 1),
-      0.15,
-      900,
+      0.35,
+      650,
     );
     camera.rotation.order = 'YXZ';
     camera.position.set(0, DIMENSIONS.PLAYER_EYE_HEIGHT, 22.8);
@@ -297,28 +376,48 @@ export default function Museum() {
     const raycaster = new THREE.Raycaster();
     const centerNDC = new THREE.Vector2(0, 0);
 
+    const yieldUI = () => new Promise<void>((r) => setTimeout(r, 0));
+
     const init = async () => {
+      const tStart = performance.now();
       try {
         setLoadProgress(16);
+        await yieldUI();
         mats = createMaterialLibrary(renderer);
-        setLoadProgress(28);
+        setLoadProgress(36);
+        await yieldUI();
         env = createAlpineEnvironment();
         scene.add(env.group);
         arch = buildMuseumArchitecture(mats);
-        scene.add(arch.group);
-        setLoadProgress(42);
-        artworksSys = await buildArtworksAndSculptures(renderer, mats, (pct) => {
-          if (!disposed) setLoadProgress(pct);
+        arch.sanctuary.setCallbacks({
+          onSfx: (k) => audio.triggerEffect(k),
+          onVaultDiscovered: () => {
+            setVaultFound(true);
+            showToast('Geheimraum entdeckt: Die Schatzkammer');
+          },
         });
+        scene.add(arch.group);
+        setLoadProgress(62);
+        await yieldUI();
+        artworksSys = await buildArtworksAndSculptures(
+          renderer,
+          mats,
+          (pct) => { if (!disposed) setLoadProgress(Math.max(62, pct)); },
+          () => { lighting?.refreshShadows(); lighting?.refreshGtaoCache(); },
+        );
         if (disposed) return;
         scene.add(artworksSys.group);
         setOrderedArt(artworksSys.paintings.map((p) => p.art));
 
+        setLoadProgress(88);
+        await yieldUI();
         lighting = createLightingSystem(renderer, scene, camera, arch, env);
-        lighting.setQuality('ultra');
+        lighting.setQuality('high');
         const s0 = lighting.setMood('morning');
         currentSunDir.copy(s0.sunDir);
         currentSunCol.copy(s0.sunColor);
+        lighting.refreshGtaoCache();
+        arch.updateVisibility(camera.position.x, camera.position.z, true);
 
         actionsRef.current.setMood = (m: LightingMood) => {
           if (!lighting) return;
@@ -333,6 +432,16 @@ export default function Museum() {
           scene.background = new THREE.Color(
             m === 'morning' ? '#bcd3e7' : m === 'golden' ? '#d09e7d' : '#162133',
           );
+          arch?.forceReflectorsRefresh();
+        };
+
+        actionsRef.current.setWeather = (wMode: WeatherMode) => {
+          lighting?.setWeather(wMode);
+        };
+
+        actionsRef.current.interactById = (id: string) => {
+          const hit = arch?.interactables.find((x) => x.id === id);
+          if (hit) hit.onInteract();
         };
 
         actionsRef.current.setQuality = (q: QualityPreset) => {
@@ -366,6 +475,9 @@ export default function Museum() {
           const st = stateRef.current;
           st.manualCam = false;
           st.tour = false;
+          st.sitting = null;
+          st.jumpOffset = 0;
+          st.jumpVel = 0;
           setTourActive(false);
           st.playerX = pos[0];
           st.playerY = pos[1];
@@ -379,6 +491,8 @@ export default function Museum() {
           }
           camera.position.set(st.playerX, st.playerY + DIMENSIONS.PLAYER_EYE_HEIGHT, st.playerZ);
           camera.rotation.set(st.pitch, st.yaw, 0);
+          arch?.updateVisibility(camera.position.x, camera.position.z, st.quality !== 'standard');
+          arch?.forceReflectorsRefresh();
           artworksSys?.updateProgressiveTextures(camera.position);
           setPlayer2D({ x: st.playerX, y: st.playerY, z: st.playerZ, yaw: st.yaw });
         };
@@ -390,6 +504,7 @@ export default function Museum() {
 
         const renderFrame = () => {
           if (!lighting) return;
+          renderer.info.reset();
           lighting.render();
         };
         actionsRef.current.renderNow = renderFrame;
@@ -414,6 +529,8 @@ export default function Museum() {
             const zInfo = getCurrentZone(pos[0], Math.max(0, pos[1] - DIMENSIONS.PLAYER_EYE_HEIGHT), pos[2]);
             stateRef.current.currentZoneId = zInfo.id;
             setZone(zInfo);
+            arch?.updateVisibility(camera.position.x, camera.position.z, stateRef.current.quality !== 'standard');
+            arch?.forceReflectorsRefresh();
             artworksSys?.updateProgressiveTextures(camera.position);
             renderFrame();
           },
@@ -425,6 +542,10 @@ export default function Museum() {
             applyMood(m);
             renderFrame();
           },
+          setWeather: (wMode) => {
+            applyWeather(wMode);
+            renderFrame();
+          },
           setQuality: (q) => {
             applyQuality(q);
             renderFrame();
@@ -434,6 +555,10 @@ export default function Museum() {
             setMinimapOpen(open);
             if (floor !== undefined) setMinimapFloor(floor);
           },
+          setSearchOpen: (open) => {
+            stateRef.current.search = open;
+            setSearchOpen(open);
+          },
           setCornerMinimap: (visible) => setCornerMapVisible(visible),
           setPhotoMode: (open, params) => {
             togglePhotoMode(open);
@@ -442,10 +567,18 @@ export default function Museum() {
           },
           openArtwork: (id) => actionsRef.current.openArtById?.(id),
           closeArtwork: () => closeArtwork(),
+          interact: (id) => actionsRef.current.interactById?.(id),
+          jump: () => {
+            if (stateRef.current.jumpOffset < 0.02) {
+              stateRef.current.jumpVel = 5.4;
+              stateRef.current.sitting = null;
+            }
+          },
+          setCrouch: (on) => { stateRef.current.crouching = on; },
           stepTime: (dt) => {
             stateRef.current.simTime += dt;
             env?.update(stateRef.current.simTime);
-            arch?.update(stateRef.current.simTime, currentSunDir, currentSunCol);
+            arch?.update(dt, stateRef.current.simTime, currentSunDir, currentSunCol, camera.position);
             artworksSys?.updateAnimations(stateRef.current.simTime);
             renderFrame();
           },
@@ -453,22 +586,26 @@ export default function Museum() {
           getStats: () => ({
             pos: [
               Number(stateRef.current.playerX.toFixed(2)),
-              Number(stateRef.current.playerY.toFixed(2)),
+              Number((stateRef.current.playerY + stateRef.current.jumpOffset).toFixed(2)),
               Number(stateRef.current.playerZ.toFixed(2)),
             ],
             yaw: Number(stateRef.current.yaw.toFixed(3)),
             pitch: Number(stateRef.current.pitch.toFixed(3)),
             zone: getCurrentZone(stateRef.current.playerX, stateRef.current.playerY, stateRef.current.playerZ),
             mood: stateRef.current.mood,
+            weather: stateRef.current.weather,
             quality: stateRef.current.quality,
             ready: true,
             entered: stateRef.current.entered,
+            loadMs: Math.round(stateRef.current.loadMs),
+            pointerLocked: document.pointerLockElement === renderer.domElement,
             drawCalls: renderer.info.render.calls,
             triangles: renderer.info.render.triangles,
             loadedArt: artworksSys?.getLoadedStats() ?? { thumbs: 0, full: 0, total: 200 },
           }),
         };
 
+        stateRef.current.loadMs = performance.now() - tStart;
         setLoadProgress(100);
         setReady(true);
       } catch (e) {
@@ -480,11 +617,24 @@ export default function Museum() {
     void init();
 
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+        if (e.key === 'Escape') {
+          stateRef.current.search = false;
+          setSearchOpen(false);
+        }
+        return;
+      }
       const k = e.key.toLowerCase();
       if (stateRef.current.inspecting) {
         if (k === 'escape') closeArtwork();
         if (k === 'arrowleft') changeArtworkRef.current(-1);
         if (k === 'arrowright') changeArtworkRef.current(1);
+        return;
+      }
+      if (k === 'escape' && stateRef.current.search) {
+        stateRef.current.search = false;
+        setSearchOpen(false);
         return;
       }
       if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
@@ -496,15 +646,36 @@ export default function Museum() {
           stateRef.current.tour = false;
           setTourActive(false);
         }
+        stateRef.current.sitting = null;
         stateRef.current.manualCam = false;
+      }
+      // Jump with Spacebar!
+      if (k === ' ' && stateRef.current.entered && !stateRef.current.minimap && !stateRef.current.search) {
+        if (stateRef.current.sitting) {
+          stateRef.current.sitting = null;
+        } else if (stateRef.current.jumpOffset < 0.03) {
+          stateRef.current.jumpVel = 5.4;
+        }
+      }
+      // Crouch with C / Control!
+      if ((k === 'c' || k === 'control') && stateRef.current.entered) {
+        stateRef.current.crouching = true;
       }
       if (k === 'm' && stateRef.current.entered) {
         const next = !stateRef.current.minimap;
         stateRef.current.minimap = next;
         setMinimapOpen(next);
+        if (next && document.pointerLockElement) document.exitPointerLock?.();
         setMinimapFloor(stateRef.current.playerY >= DIMENSIONS.MEZZ_Y * 0.55 ? 1 : 0);
       }
+      if (k === 'f' && stateRef.current.entered) {
+        const next = !stateRef.current.search;
+        stateRef.current.search = next;
+        setSearchOpen(next);
+        if (next && document.pointerLockElement) document.exitPointerLock?.();
+      }
       if (k === 'l' && stateRef.current.entered) cycleMood();
+      if (k === 'g' && stateRef.current.entered) cycleWeather();
       if (k === 'p' && stateRef.current.entered) togglePhotoMode();
       if (k === 'v' && stateRef.current.entered) actionsRef.current.toggleAudio?.();
       if (k === 't' && stateRef.current.entered) {
@@ -513,15 +684,29 @@ export default function Museum() {
         stateRef.current.manualCam = false;
         setTourActive(next);
       }
-      if (k === 'e' && stateRef.current.entered && stateRef.current.nearbyArtId) {
-        actionsRef.current.openArtById?.(stateRef.current.nearbyArtId);
+      if (k === 'e' && stateRef.current.entered) {
+        if (stateRef.current.sitting) {
+          stateRef.current.sitting = null;
+        } else if (stateRef.current.nearbyInteractId) {
+          actionsRef.current.interactById?.(stateRef.current.nearbyInteractId);
+        } else if (stateRef.current.nearbyBenchIdx !== null) {
+          const b = BENCHES[stateRef.current.nearbyBenchIdx];
+          stateRef.current.sitting = { x: b.x, y: b.y, z: b.z, yaw: stateRef.current.yaw };
+        } else if (stateRef.current.nearbyArtId) {
+          actionsRef.current.openArtById?.(stateRef.current.nearbyArtId);
+        }
       }
     };
-    const onKeyUp = (e: KeyboardEvent) => stateRef.current.keys.delete(e.key.toLowerCase());
+    const onKeyUp = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      stateRef.current.keys.delete(k);
+      if (k === 'c' || k === 'control') stateRef.current.crouching = false;
+    };
 
     const onMouseDown = (e: MouseEvent) => {
-      if (!stateRef.current.entered || stateRef.current.inspecting || stateRef.current.minimap) return;
+      if (!stateRef.current.entered || stateRef.current.inspecting || stateRef.current.minimap || stateRef.current.search) return;
       stateRef.current.dragging = true;
+      stateRef.current.dragDist = 0;
       stateRef.current.lastMouseX = e.clientX;
       stateRef.current.lastMouseY = e.clientY;
     };
@@ -530,42 +715,60 @@ export default function Museum() {
     };
     const onMouseMove = (e: MouseEvent) => {
       const st = stateRef.current;
-      if (!st.entered || st.inspecting || st.minimap) return;
+      if (!st.entered || st.inspecting || st.minimap || st.search) return;
       if (document.pointerLockElement === renderer.domElement) {
-        st.yaw -= e.movementX * 0.0022;
-        st.pitch = Math.max(-1.1, Math.min(1.1, st.pitch - e.movementY * 0.0022));
-        st.manualCam = false;
+        // Clamp Chromium first-frame pointerlock jump spikes!
+        const mx = Math.max(-140, Math.min(140, e.movementX));
+        const my = Math.max(-140, Math.min(140, e.movementY));
+        if (Math.abs(mx) > 0.5 || Math.abs(my) > 0.5) {
+          st.yaw -= mx * 0.0022;
+          st.pitch = Math.max(-1.15, Math.min(1.15, st.pitch - my * 0.0022));
+          st.manualCam = false;
+          if (st.tour) {
+            st.tour = false;
+            setTourActive(false);
+          }
+        }
       } else if (st.dragging) {
         const dx = e.clientX - st.lastMouseX;
         const dy = e.clientY - st.lastMouseY;
+        st.dragDist += Math.hypot(dx, dy);
         st.lastMouseX = e.clientX;
         st.lastMouseY = e.clientY;
         st.yaw += dx * 0.0042;
-        st.pitch = Math.max(-1.1, Math.min(1.1, st.pitch + dy * 0.0036));
+        st.pitch = Math.max(-1.15, Math.min(1.15, st.pitch + dy * 0.0036));
         st.manualCam = false;
       }
     };
 
     const onClickCanvas = (e: MouseEvent) => {
-      if (!stateRef.current.entered || stateRef.current.inspecting || stateRef.current.minimap || stateRef.current.photoMode || !artworksSys) return;
-      const rect = renderer.domElement.getBoundingClientRect();
-      const ndc =
-        document.pointerLockElement === renderer.domElement
-          ? centerNDC
-          : new THREE.Vector2(
-              ((e.clientX - rect.left) / rect.width) * 2 - 1,
-              1 - ((e.clientY - rect.top) / rect.height) * 2,
-            );
-      raycaster.setFromCamera(ndc, camera);
-      const hit = raycaster.intersectObjects(artworksSys.pickables, false)[0];
-      if (hit && hit.distance <= 8.5 && hit.object.userData.art) {
-        openArtwork(hit.object.userData.art as ArtItem);
+      const st = stateRef.current;
+      if (!st.entered || st.inspecting || st.minimap || st.search || st.photoMode || !artworksSys) return;
+      if (document.pointerLockElement === renderer.domElement) {
+        if (st.nearbyInteractId) {
+          actionsRef.current.interactById?.(st.nearbyInteractId);
+          return;
+        }
+        if (st.nearbyBenchIdx !== null) {
+          const b = BENCHES[st.nearbyBenchIdx];
+          st.sitting = { x: b.x, y: b.y, z: b.z, yaw: st.yaw };
+          return;
+        }
+        raycaster.setFromCamera(centerNDC, camera);
+        const hit = raycaster.intersectObjects(artworksSys.pickables, false)[0];
+        if (hit && hit.distance <= 8.5 && hit.object.userData.art) {
+          openArtwork(hit.object.userData.art as ArtItem);
+        }
+      } else if (st.dragDist < 6) {
+        // Single click on viewport captures mouse pointer cleanly!
+        requestLock();
       }
+      void e;
     };
 
     const onDoubleClick = () => {
-      if (stateRef.current.entered && !stateRef.current.inspecting && !window.matchMedia('(pointer: coarse)').matches) {
-        renderer.domElement.requestPointerLock?.();
+      if (stateRef.current.entered && !stateRef.current.inspecting && !stateRef.current.minimap && !stateRef.current.search) {
+        requestLock();
       }
     };
 
@@ -619,7 +822,8 @@ export default function Museum() {
         st.playerY = Math.max(0, p.y - DIMENSIONS.PLAYER_EYE_HEIGHT);
         st.playerZ = p.z;
       } else if (!st.manualCam) {
-        if (st.entered && !st.inspecting && !st.minimap) {
+        let strafeDir = 0;
+        if (st.entered && !st.inspecting && !st.minimap && !st.search) {
           if (Math.abs(st.stickLook.x) > 0.05 || Math.abs(st.stickLook.y) > 0.05) {
             st.yaw -= st.stickLook.x * dt * 1.9;
             st.pitch = Math.max(-1.05, Math.min(1.05, st.pitch - st.stickLook.y * dt * 1.5));
@@ -632,26 +836,58 @@ export default function Museum() {
           if (st.keys.has('a') || st.keys.has('arrowleft')) strafe -= 1;
           fwd += st.stickMove.y;
           strafe += st.stickMove.x;
+          strafeDir = strafe;
 
-          const moving = Math.hypot(fwd, strafe) > 0.05;
+          // Jump physics (Spacebar!)
+          const wasAirborne = st.jumpOffset > 0.01 || st.jumpVel > 0;
+          if (wasAirborne) {
+            st.jumpVel -= 14.5 * dt;
+            st.jumpOffset += st.jumpVel * dt;
+            if (st.jumpOffset <= 0) {
+              st.jumpOffset = 0;
+              st.jumpVel = 0;
+              audio.triggerJumpLanding(getSurfaceType(st.playerX, st.playerY, st.playerZ));
+            }
+          }
+
+          // Smooth eye height interpolation (standing / crouching / sitting)
+          const targetEye = st.sitting ? 1.22 : st.crouching ? 1.05 : DIMENSIONS.PLAYER_EYE_HEIGHT;
+          st.eyeHeight = THREE.MathUtils.lerp(st.eyeHeight, targetEye, Math.min(1, dt * 10));
+
+          const moving = !st.sitting && Math.hypot(fwd, strafe) > 0.05;
           if (moving) {
             const len = Math.max(1, Math.hypot(fwd, strafe));
             fwd /= len;
             strafe /= len;
-            const speed = st.keys.has('shift') ? 8.2 : 5.1;
+            const speed = st.crouching ? 2.6 : st.keys.has('shift') ? 8.2 : 5.1;
             const sinY = Math.sin(st.yaw);
             const cosY = Math.cos(st.yaw);
             const dx = (-sinY * fwd + cosY * strafe) * speed * dt;
             const dz = (-cosY * fwd - sinY * strafe) * speed * dt;
-            const resolved = resolveMovement(st.playerX, st.playerY, st.playerZ, st.playerX + dx, st.playerZ + dz);
+            const sancState = arch?.sanctuary.getState();
+            const dStates = arch?.getDoorStates();
+            const resolved = resolveMovement(
+              st.playerX, st.playerY, st.playerZ, st.playerX + dx, st.playerZ + dz,
+              DIMENSIONS.PLAYER_RADIUS,
+              {
+                wcOpen: sancState?.wcOpen ?? true,
+                vaultOpen: sancState?.vaultOpen ?? false,
+                pedestalY: sancState?.pedestalY ?? 0,
+                courtyardOpen: dStates?.courtyardOpen ?? true,
+                northOpen: dStates?.northOpen ?? true,
+                southOpen: dStates?.southOpen ?? true,
+              },
+            );
             st.playerX = resolved.x;
             st.playerY = THREE.MathUtils.lerp(st.playerY, resolved.y, Math.min(1, dt * 14));
             st.playerZ = resolved.z;
-            st.headBobPhase += dt * (st.keys.has('shift') ? 10.5 : 7.8);
-            const halfCycle = Math.floor(st.headBobPhase / Math.PI);
-            if (halfCycle !== st.lastStepHalf) {
-              st.lastStepHalf = halfCycle;
-              audio.triggerFootstep(st.playerX < -18 ? 'wood' : 'stone');
+            if (st.jumpOffset <= 0.02) {
+              st.headBobPhase += dt * (st.keys.has('shift') ? 10.5 : st.crouching ? 5.2 : 7.8);
+              const halfCycle = Math.floor(st.headBobPhase / Math.PI);
+              if (halfCycle !== st.lastStepHalf) {
+                st.lastStepHalf = halfCycle;
+                audio.triggerFootstep(getSurfaceType(st.playerX, st.playerY, st.playerZ));
+              }
             }
           }
         } else if (!st.entered) {
@@ -664,26 +900,78 @@ export default function Museum() {
         }
 
         if (st.entered) {
-          const bob = Math.sin(st.headBobPhase) * 0.022 * (st.keys.size > 0 ? 1 : 0);
-          camera.position.set(st.playerX, st.playerY + DIMENSIONS.PLAYER_EYE_HEIGHT + bob, st.playerZ);
-          camera.rotation.set(st.pitch, st.yaw, 0);
+          st.strafeTilt = THREE.MathUtils.lerp(st.strafeTilt, -strafeDir * 0.014, Math.min(1, dt * 8));
+          const bob = st.sitting || st.jumpOffset > 0.02 ? 0 : Math.sin(st.headBobPhase) * 0.022 * (st.keys.size > 0 ? 1 : 0);
+          const camX = st.sitting ? THREE.MathUtils.lerp(camera.position.x, st.sitting.x, Math.min(1, dt * 8)) : st.playerX;
+          const camZ = st.sitting ? THREE.MathUtils.lerp(camera.position.z, st.sitting.z, Math.min(1, dt * 8)) : st.playerZ;
+          const baseY = st.sitting ? st.sitting.y : st.playerY;
+          camera.position.set(camX, baseY + st.eyeHeight + st.jumpOffset + bob, camZ);
+          camera.rotation.set(st.pitch, st.yaw, st.strafeTilt);
         }
       }
 
       env?.update(st.simTime);
-      arch?.update(st.simTime, currentSunDir, currentSunCol);
+      arch?.update(dt, st.simTime, currentSunDir, currentSunCol, camera.position);
+      arch?.updateVisibility(camera.position.x, camera.position.z, st.quality !== 'standard');
       artworksSys?.updateAnimations(st.simTime);
       artworksSys?.updateProgressiveTextures(camera.position);
       audio.update(camera.position.x, camera.position.y, camera.position.z, dt);
 
-      if (st.entered && !st.inspecting && !st.minimap && !st.photoMode && artworksSys) {
+      // Unified crosshair interaction detection (WC/Vault/Doors, Benches, Artworks)
+      if (st.entered && !st.inspecting && !st.minimap && !st.search && !st.photoMode && artworksSys) {
         raycaster.setFromCamera(centerNDC, camera);
-        const hit = raycaster.intersectObjects(artworksSys.pickables, false)[0];
-        const hitArt = hit && hit.distance <= 6.8 ? (hit.object.userData.art as ArtItem) : null;
-        const nextId = hitArt?.id ?? null;
-        if (nextId !== st.nearbyArtId) {
-          st.nearbyArtId = nextId;
-          setNearbyArt(hitArt);
+        let foundPrompt: { title: string; subtitle: string; cta: string; kind: 'art' | 'obj' | 'bench' } | null = null;
+        let nextArtId: string | null = null;
+        let nextInteractId: string | null = null;
+        let nextBenchIdx: number | null = null;
+
+        if (arch) {
+          const iMeshes = arch.interactables.map((it) => it.mesh);
+          const ih = raycaster.intersectObjects(iMeshes, false)[0];
+          if (ih) {
+            const it = arch.interactables.find((x) => x.mesh === ih.object);
+            if (it && ih.distance <= (it.maxDist ?? 4.8)) {
+              nextInteractId = it.id;
+              foundPrompt = { title: it.title, subtitle: 'Interaktion', cta: `${it.getLabel()} · E oder Klick`, kind: 'obj' };
+            }
+          }
+        }
+
+        if (!foundPrompt) {
+          const hit = raycaster.intersectObjects(artworksSys.pickables, false)[0];
+          if (hit && hit.distance <= 6.8 && hit.object.userData.art) {
+            const art = hit.object.userData.art as ArtItem;
+            nextArtId = art.id;
+            setNearbyArt(art);
+            foundPrompt = {
+              title: art.title,
+              subtitle: CATEGORIES.find((c) => c.id === art.category)?.name ?? '',
+              cta: 'Ansehen · Klick oder E',
+              kind: 'art',
+            };
+          } else {
+            setNearbyArt(null);
+          }
+        }
+
+        if (!foundPrompt && !st.sitting) {
+          for (let bi = 0; bi < BENCHES.length; bi++) {
+            const b = BENCHES[bi];
+            if (Math.abs(st.playerY - b.y) < 1.1 && Math.hypot(st.playerX - b.x, st.playerZ - b.z) < 2.15) {
+              nextBenchIdx = bi;
+              foundPrompt = { title: 'Aussichtsbank', subtitle: 'Ruhepause', cta: 'Hinsetzen · E', kind: 'bench' };
+              break;
+            }
+          }
+        }
+
+        st.nearbyArtId = nextArtId;
+        st.nearbyInteractId = nextInteractId;
+        st.nearbyBenchIdx = nextBenchIdx;
+        const pKey = foundPrompt ? `${foundPrompt.kind}:${foundPrompt.title}:${foundPrompt.cta}` : '';
+        if (pKey !== st.promptKey) {
+          st.promptKey = pKey;
+          setActivePrompt(foundPrompt);
         }
       }
 
@@ -703,6 +991,7 @@ export default function Museum() {
         }
       }
 
+      renderer.info.reset();
       lighting?.render();
     };
 
@@ -711,6 +1000,7 @@ export default function Museum() {
     return () => {
       disposed = true;
       cancelAnimationFrame(rafId);
+      document.removeEventListener('pointerlockchange', onPointerLockChange);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('mouseup', onMouseUp);
@@ -729,7 +1019,7 @@ export default function Museum() {
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [applyMood, applyQuality, closeArtwork, cycleMood, enterMuseum, openArtwork, togglePhotoMode, updatePhotoParams]);
+  }, [applyMood, applyQuality, applyWeather, closeArtwork, cycleMood, cycleWeather, enterMuseum, openArtwork, showToast, togglePhotoMode, updatePhotoParams]);
 
   const selectedIdx = selectedArt ? orderedArt.findIndex((a) => a.id === selectedArt.id) : -1;
   const selectedCat = selectedArt ? CATEGORIES.find((c) => c.id === selectedArt.category) : null;
@@ -746,11 +1036,11 @@ export default function Museum() {
       {!entered && (
         <div className="kh-welcome">
           <div className="kh-welcome-card">
-            <p className="kh-kicker">Schweiz · Edition II · Helvetia &amp; Oneiric</p>
+            <p className="kh-kicker">Schweiz · Edition III · Helvetia &amp; Oneiric</p>
             <h1 className="kh-title">Kunsthalle Trapanotto</h1>
             <p className="kh-lead">
-              Ein zweigeschossiges Museum aus Jura-Kalkstein und Valser Quarzit mit
-              GTAO, Echtzeit-Reflexionen, Lichthof, Nachtgewölbe, 200 Gemälden und Alpenblick.
+              Monumentales Museum mit WC-Thronsaal, versteckter Schatzkammer, begehbarem
+              Lichthof, See-Terrasse mit Holzsteg, Süd-Vorplatz, Wetter &amp; 200 Gemälden.
             </p>
             {error && <p className="kh-error">{error}</p>}
             <button className="kh-enter-btn" disabled={!ready} onClick={enterMuseum}>
@@ -759,11 +1049,14 @@ export default function Museum() {
             </button>
             <div className="kh-hints">
               <span><b>WASD</b> Gehen</span>
-              <span><b>Maus</b> Umsehen</span>
+              <span><b>Space</b> Hüpfen</span>
+              <span><b>C</b> Ducken</span>
+              <span><b>E</b> Interagieren</span>
+              <span><b>F</b> Suche</span>
+              <span><b>G</b> Wetter</span>
               <span><b>M</b> Grundriss</span>
               <span><b>L</b> Licht</span>
-              <span><b>P</b> Foto-Modus</span>
-              <span><b>V</b> Ton</span>
+              <span><b>P</b> Foto</span>
             </div>
           </div>
         </div>
@@ -782,9 +1075,25 @@ export default function Museum() {
               {mood === 'morning' ? <Sun size={14} /> : mood === 'golden' ? <Sunset size={14} /> : <Moon size={14} />}
               <span>{mood === 'morning' ? 'Morgen' : mood === 'golden' ? 'Abendlicht' : 'Vernissage'}</span>
             </button>
+            <button className="kh-tool-btn" onClick={cycleWeather} title="Wetter wechseln (G)">
+              {weather === 'clear' ? <Sun size={13} /> : weather === 'mist' ? <CloudFog size={14} /> : mood === 'evening' ? <Sparkles size={13} /> : <Snowflake size={13} />}
+              <span>{weather === 'clear' ? 'Klar' : weather === 'mist' ? 'Nebel' : mood === 'evening' ? 'Glühwürmchen' : 'Schnee'}</span>
+            </button>
             <button className="kh-tool-btn" onClick={cycleQuality} title="Grafikqualität wechseln">
               <SlidersHorizontal size={14} />
               <span>{quality === 'ultra' ? 'Ultra' : quality === 'high' ? 'Hoch' : 'Standard'}</span>
+            </button>
+            <button
+              className={`kh-tool-btn${searchOpen ? ' is-active' : ''}`}
+              onClick={() => {
+                const next = !searchOpen;
+                stateRef.current.search = next;
+                setSearchOpen(next);
+                if (next && document.pointerLockElement) document.exitPointerLock?.();
+              }}
+              title="Werke suchen & hinspringen (F)"
+            >
+              <Search size={14} />
             </button>
             <button
               className={`kh-tool-btn${audioOn ? ' is-active' : ''}`}
@@ -827,15 +1136,31 @@ export default function Museum() {
             </div>
           </div>
 
-          <div className={`kh-reticle${nearbyArt ? ' is-active' : ''}`} aria-hidden="true" />
+          <div className={`kh-reticle${nearbyArt || activePrompt ? ' is-active' : ''}`} aria-hidden="true" />
 
-          {nearbyArt && (
-            <button className="kh-art-prompt" onClick={() => openArtwork(nearbyArt)}>
-              <span className="kh-art-prompt-cat">
-                {CATEGORIES.find((c) => c.id === nearbyArt.category)?.name}
-              </span>
-              <strong>{nearbyArt.title}</strong>
-              <span className="kh-art-prompt-cta">Ansehen · Klick oder E</span>
+          {toast && <div className="kh-toast">{toast}</div>}
+
+          {!pointerLocked && !minimapOpen && !searchOpen && (
+            <div className="kh-lock-hint">Klick ins Bild für Maus-Steuerung · ESC löst Maus · Space Hüpfen · C Ducken</div>
+          )}
+
+          {activePrompt && (
+            <button
+              className="kh-art-prompt"
+              onClick={() => {
+                if (activePrompt.kind === 'obj' && stateRef.current.nearbyInteractId) {
+                  actionsRef.current.interactById?.(stateRef.current.nearbyInteractId);
+                } else if (activePrompt.kind === 'bench' && stateRef.current.nearbyBenchIdx !== null) {
+                  const b = BENCHES[stateRef.current.nearbyBenchIdx];
+                  stateRef.current.sitting = { x: b.x, y: b.y, z: b.z, yaw: stateRef.current.yaw };
+                } else if (nearbyArt) {
+                  openArtwork(nearbyArt);
+                }
+              }}
+            >
+              <span className="kh-art-prompt-cat">{activePrompt.subtitle}</span>
+              <strong>{activePrompt.title}</strong>
+              <span className="kh-art-prompt-cta">{activePrompt.cta}</span>
             </button>
           )}
 
@@ -864,16 +1189,28 @@ export default function Museum() {
             </div>
             {cornerMapVisible && (
               <svg
-                viewBox="0 0 448 280"
+                viewBox="0 -80 448 440"
                 className="kh-corner-svg"
                 onClick={() => {
                   stateRef.current.minimap = true;
                   setMinimapOpen(true);
+                  if (document.pointerLockElement) document.exitPointerLock?.();
                   setMinimapFloor(activeFloor);
                 }}
               >
-                <rect x="0" y="0" width="448" height="16" fill="#3a546d" opacity="0.55" />
-                <text x="224" y="11" textAnchor="middle" className="kh-corner-label" style={{ fill: '#dbe8f5' }}>ALPEN</text>
+                <rect x="0" y="-80" width="448" height="72" fill="#3a546d" opacity="0.5" />
+                <text x="115" y="-58" textAnchor="middle" className="kh-corner-label" style={{ fill: '#dbe8f5' }}>ALPENSEE</text>
+                {/* North Terrace & Wooden Pier */}
+                <rect x={mapX(-17.4)} y={mapY(-48.3)} width={34.8 * 4} height={11.3 * 4} fill="#b9b2a4" opacity="0.85" />
+                <rect x={mapX(-2.5)} y={mapY(-63.5)} width={5.0 * 4} height={15.2 * 4} fill="#8a6d4e" />
+                {/* South Forecourt Plaza & Fountain */}
+                <rect x={mapX(-21.0)} y={mapY(25.0)} width={42.0 * 4} height={20.0 * 4} fill="#a8a296" opacity="0.72" />
+                <circle cx={mapX(0)} cy={mapY(38.5)} r={3.2 * 4} fill="#4d7a8c" />
+                {/* WC Temple & Discovered Secret Vault */}
+                <rect x={mapX(8.5)} y={mapY(17.0)} width={9.0 * 4} height={7.8 * 4} fill="#4a5866" stroke="#c9a667" strokeWidth="1.5" />
+                {vaultFound && (
+                  <rect x={mapX(-17.5)} y={mapY(17.0)} width={9.0 * 4} height={7.8 * 4} fill="#3d3018" stroke="#f0c869" strokeWidth="2" />
+                )}
                 <g transform="translate(0, 12)">
                   {/* Helvetia */}
                   <rect x={mapX(-54)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#e8e2d6" stroke="#8a7e6e" strokeWidth="2" />
@@ -974,6 +1311,80 @@ export default function Museum() {
             <button className="kh-tool-btn" onClick={() => togglePhotoMode(false)}>
               <X size={14} /><span>Beenden</span>
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* 200-Artwork Search & Quick-Jump Modal (F) */}
+      {entered && searchOpen && !selectedArt && (
+        <div
+          className="kh-search-backdrop"
+          onClick={() => {
+            stateRef.current.search = false;
+            setSearchOpen(false);
+          }}
+        >
+          <div className="kh-search-card" onClick={(e) => e.stopPropagation()}>
+            <div className="kh-minimap-header" style={{ marginBottom: 4 }}>
+              <div>
+                <p className="kh-kicker">Sammlung · 200 Werke</p>
+                <h2>Werke-Suche &amp; Schnell-Sprung</h2>
+              </div>
+              <button
+                className="kh-icon-close"
+                onClick={() => {
+                  stateRef.current.search = false;
+                  setSearchOpen(false);
+                }}
+                aria-label="Suche schließen"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <input
+              autoFocus
+              className="kh-search-input"
+              placeholder="Titel oder Saal suchen (z. B. Glacial, Weather, Clock)…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            <div className="kh-search-chips">
+              {(['all', 'helvetia', 'oneiric'] as const).map((w) => (
+                <button key={w} className={searchWing === w ? 'is-active' : ''} onClick={() => setSearchWing(w)}>
+                  {w === 'all' ? 'Alle (200)' : w === 'helvetia' ? 'Helvetia (100)' : 'Oneiric (100)'}
+                </button>
+              ))}
+            </div>
+            <div className="kh-search-grid">
+              {orderedArt
+                .filter((art) => {
+                  const cat = CATEGORIES.find((c) => c.id === art.category);
+                  if (searchWing !== 'all' && cat?.wing !== searchWing) return false;
+                  const q = searchQuery.trim().toLowerCase();
+                  if (!q) return true;
+                  return art.title.toLowerCase().includes(q) || (cat?.name.toLowerCase().includes(q) ?? false);
+                })
+                .slice(0, 60)
+                .map((art) => {
+                  const cat = CATEGORIES.find((c) => c.id === art.category);
+                  const slot = PAINTING_SLOTS.find((s) => s.id === art.id);
+                  return (
+                    <button
+                      key={art.id}
+                      className="kh-search-item"
+                      onClick={() => {
+                        if (slot) actionsRef.current.teleport?.(slot.standPos, slot.inspectionPoint);
+                        stateRef.current.search = false;
+                        setSearchOpen(false);
+                      }}
+                    >
+                      <img src={assetUrl(art.thumb ?? art.src)} alt={art.title} loading="lazy" />
+                      <strong>{art.title}</strong>
+                      <span>{cat?.name} · {slot?.floor === 1 ? 'OG' : 'EG'}</span>
+                    </button>
+                  );
+                })}
+            </div>
           </div>
         </div>
       )}

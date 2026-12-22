@@ -4,6 +4,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 export interface AnimatedWaterSurface {
   mesh: THREE.Object3D;
   update: (time: number, sunDir?: THREE.Vector3, sunColor?: THREE.Color, skyColor?: THREE.Color) => void;
+  forceNextRender?: () => void;
   dispose: () => void;
 }
 
@@ -57,6 +58,8 @@ export interface ReflectivePoolOptions {
   reflectivity?: number;
   opacity?: number;
   causticIntensity?: number;
+  updateInterval?: number;
+  phaseOffset?: number;
 }
 
 /**
@@ -66,7 +69,7 @@ export interface ReflectivePoolOptions {
 export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWaterSurface {
   const {
     geometry,
-    textureSize = 512,
+    textureSize = 384,
     deepColor,
     shallowColor,
     rippleStrength = 0.038,
@@ -75,6 +78,8 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
     reflectivity = 0.88,
     opacity = 0.84,
     causticIntensity = 0.25,
+    updateInterval = 2,
+    phaseOffset = 0,
   } = opts;
 
   const customShader = {
@@ -182,7 +187,22 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
   const mat = reflector.material as THREE.ShaderMaterial;
   mat.transparent = true;
   mat.depthWrite = false;
+  mat.polygonOffset = true;
+  mat.polygonOffsetFactor = -1;
+  mat.polygonOffsetUnits = -1;
   reflector.userData.skipGTAO = true;
+
+  // Frame throttling: re-render reflection every `updateInterval` frames with staggered phase
+  const origBeforeRender = reflector.onBeforeRender;
+  let frameCounter = phaseOffset;
+  let hasRendered = false;
+  reflector.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
+    if (!hasRendered || frameCounter % updateInterval === 0) {
+      hasRendered = true;
+      origBeforeRender.call(this, renderer, scene, camera, geometry, material, group);
+    }
+    frameCounter++;
+  };
 
   return {
     mesh: reflector,
@@ -190,6 +210,9 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
       mat.uniforms.uTime.value = time;
       if (sunDir) mat.uniforms.uSunDir.value.copy(sunDir).normalize();
       if (sunColor) mat.uniforms.uSunColor.value.copy(sunColor);
+    },
+    forceNextRender: () => {
+      hasRendered = false;
     },
     dispose: () => {
       geometry.dispose();
@@ -204,9 +227,9 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
  */
 export function createPolishedFloorReflector(
   geometry: THREE.BufferGeometry,
-  options: { textureSize?: number; strength?: number; tint?: string } = {},
+  options: { textureSize?: number; strength?: number; tint?: string; updateInterval?: number; phaseOffset?: number } = {},
 ): AnimatedWaterSurface {
-  const { textureSize = 512, strength = 0.22, tint = '#d8e0e8' } = options;
+  const { textureSize = 256, strength = 0.22, tint = '#d8e0e8', updateInterval = 3, phaseOffset = 0 } = options;
 
   const floorShader = {
     name: 'MuseumPolishedFloorReflector',
@@ -262,12 +285,29 @@ export function createPolishedFloorReflector(
   const mat = reflector.material as THREE.ShaderMaterial;
   mat.transparent = true;
   mat.depthWrite = false;
+  mat.polygonOffset = true;
+  mat.polygonOffsetFactor = -2;
+  mat.polygonOffsetUnits = -2;
   reflector.userData.skipGTAO = true;
   reflector.userData.isFloorReflector = true;
+
+  const origBeforeRender = reflector.onBeforeRender;
+  let frameCounter = phaseOffset;
+  let hasRendered = false;
+  reflector.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
+    if (!hasRendered || frameCounter % updateInterval === 0) {
+      hasRendered = true;
+      origBeforeRender.call(this, renderer, scene, camera, geometry, material, group);
+    }
+    frameCounter++;
+  };
 
   return {
     mesh: reflector,
     update: () => {},
+    forceNextRender: () => {
+      hasRendered = false;
+    },
     dispose: () => {
       geometry.dispose();
       reflector.dispose();

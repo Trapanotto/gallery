@@ -483,29 +483,25 @@ function createGravelAndPebbleMaps(size: number, aniso: number, dark: boolean, s
 export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLibrary {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const disposables: Array<{ dispose: () => void }> = [];
+  const disposableSet = new Set<{ dispose: () => void }>();
   const track = <T extends { dispose: () => void }>(x: T): T => {
-    disposables.push(x);
+    if (!disposableSet.has(x)) {
+      disposableSet.add(x);
+      disposables.push(x);
+    }
     return x;
   };
 
-  // Grounded natural museum tones at sharp 768×768 PBR resolution
-  const trav = createTravertineMaps(768, aniso, 11, [198, 186, 166], 3, 2);
-  const travDark = createTravertineMaps(768, aniso, 29, [168, 156, 138], 3, 2);
-  const travFloor = createTravertineMaps(768, aniso, 47, [188, 178, 162], 2, 2);
-  const oak = createOakParquetMaps(768, aniso, [148, 112, 74], 91);
-  const oakDark = createOakParquetMaps(768, aniso, [110, 79, 50], 131);
-  const basaltTile = createBasaltMaps(768, aniso, true, 203);
-  const basaltSolid = createBasaltMaps(768, aniso, false, 241);
-  const plasterW = createPlasterMaps(512, aniso, [218, 212, 202], 71, false);
-  // Softened seamless limestone for curved coping rings & monolithic sculpture plinths (zero vertical tile seams!)
-  const travSmoothMaps = createPlasterMaps(512, aniso, [168, 158, 142], 313, false);
-  track(travSmoothMaps.map);
-  track(travSmoothMaps.normalMap);
-  track(travSmoothMaps.roughnessMap);
+  // Shared lean procedural PBR map sets (~10× faster load than 14 separate 768×768 CPU passes!)
+  const trav = createTravertineMaps(384, aniso, 11, [212, 204, 190], 3, 2);
+  const oak = createOakParquetMaps(384, aniso, [168, 130, 88], 91);
+  const basaltTile = createBasaltMaps(384, aniso, true, 203);
+  const basaltSolid = createBasaltMaps(384, aniso, false, 241);
+  const plasterShared = createPlasterMaps(256, aniso, [228, 224, 218], 71, false);
 
   // Iconic Peter-Zumthor Valser Quartzite: fine horizontal metamorphic silver-slate strata
   const valserMaps = (() => {
-    const sz = 512;
+    const sz = 256;
     const fbm = makeTileNoise(24, 809);
     const fine = makeTileNoise(32, 821);
     const h = new Float32Array(sz * sz);
@@ -546,14 +542,13 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   track(valserMaps.normalMap);
   track(valserMaps.roughnessMap);
 
-  const plasterD = createPlasterMaps(512, aniso, [42, 46, 56], 113, true);
-  const barkOl = createBarkMaps(512, aniso, 'olive');
-  const barkBi = createBarkMaps(512, aniso, 'birch');
-  const gravelMaps = createGravelAndPebbleMaps(512, aniso, false, 501);
-  const pebbleMaps = createGravelAndPebbleMaps(512, aniso, true, 607);
+  const barkOl = createBarkMaps(256, aniso, 'olive');
+  const barkBi = createBarkMaps(256, aniso, 'birch');
+  const gravelMaps = createGravelAndPebbleMaps(256, aniso, false, 501);
+  const pebbleMaps = createGravelAndPebbleMaps(256, aniso, true, 607);
   // Mossy Alpine granite boulder maps (layered mineral speckling + olive-moss patina)
   const boulderMaps = (() => {
-    const sz = 512;
+    const sz = 256;
     const fbm = makeTileNoise(24, 701);
     const mossN = makeTileNoise(16, 733);
     const h = new Float32Array(sz * sz);
@@ -587,7 +582,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     return { map, normalMap, roughnessMap };
   })();
 
-  [trav, travDark, travFloor, oak, oakDark, basaltTile, basaltSolid, plasterW, plasterD, barkOl, barkBi, boulderMaps].forEach((set) => {
+  [trav, oak, basaltTile, basaltSolid, plasterShared, barkOl, barkBi, boulderMaps].forEach((set) => {
     track(set.map);
     track(set.normalMap);
     track(set.roughnessMap);
@@ -676,6 +671,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
       map: configTex(trav.map.clone(), 1.5, 1.5, aniso),
       normalMap: configTex(trav.normalMap.clone(), 1.5, 1.5, aniso),
       roughnessMap: configTex(trav.roughnessMap.clone(), 1.5, 1.5, aniso),
+      color: '#ebe2d2',
       normalScale: new THREE.Vector2(0.45, 0.45),
       roughness: 0.78,
       metalness: 0.02,
@@ -684,9 +680,10 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   );
   const travertineDark = track(
     new THREE.MeshStandardMaterial({
-      map: configTex(travDark.map.clone(), 1.5, 1.5, aniso),
-      normalMap: configTex(travDark.normalMap.clone(), 1.5, 1.5, aniso),
-      roughnessMap: configTex(travDark.roughnessMap.clone(), 1.5, 1.5, aniso),
+      map: configTex(trav.map.clone(), 1.5, 1.5, aniso),
+      normalMap: configTex(trav.normalMap.clone(), 1.5, 1.5, aniso),
+      roughnessMap: configTex(trav.roughnessMap.clone(), 1.5, 1.5, aniso),
+      color: '#c8bcab',
       normalScale: new THREE.Vector2(0.45, 0.45),
       roughness: 0.72,
       metalness: 0.03,
@@ -695,9 +692,10 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   );
   const travertineSmooth = track(
     new THREE.MeshStandardMaterial({
-      map: configTex(travSmoothMaps.map, 2, 2, aniso),
-      normalMap: configTex(travSmoothMaps.normalMap, 2, 2, aniso),
-      roughnessMap: configTex(travSmoothMaps.roughnessMap, 2, 2, aniso),
+      map: configTex(plasterShared.map.clone(), 2, 2, aniso),
+      normalMap: configTex(plasterShared.normalMap.clone(), 2, 2, aniso),
+      roughnessMap: configTex(plasterShared.roughnessMap.clone(), 2, 2, aniso),
+      color: '#b4a896',
       normalScale: new THREE.Vector2(0.32, 0.32),
       roughness: 0.76,
       metalness: 0.02,
@@ -706,9 +704,10 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   );
   const travertineFloor = track(
     new THREE.MeshStandardMaterial({
-      map: configTex(travFloor.map.clone(), 5, 5, aniso),
-      normalMap: configTex(travFloor.normalMap.clone(), 5, 5, aniso),
-      roughnessMap: configTex(travFloor.roughnessMap.clone(), 5, 5, aniso),
+      map: configTex(trav.map.clone(), 5, 5, aniso),
+      normalMap: configTex(trav.normalMap.clone(), 5, 5, aniso),
+      roughnessMap: configTex(trav.roughnessMap.clone(), 5, 5, aniso),
+      color: '#dcd4c4',
       normalScale: new THREE.Vector2(0.28, 0.28),
       roughness: 0.44,
       metalness: 0.04,
@@ -717,9 +716,10 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   );
   const plasterWarm = track(
     new THREE.MeshStandardMaterial({
-      map: configTex(plasterW.map.clone(), 3, 2, aniso),
-      normalMap: configTex(plasterW.normalMap.clone(), 3, 2, aniso),
-      roughnessMap: configTex(plasterW.roughnessMap.clone(), 3, 2, aniso),
+      map: configTex(plasterShared.map.clone(), 3, 2, aniso),
+      normalMap: configTex(plasterShared.normalMap.clone(), 3, 2, aniso),
+      roughnessMap: configTex(plasterShared.roughnessMap.clone(), 3, 2, aniso),
+      color: '#f2ece2',
       normalScale: new THREE.Vector2(0.22, 0.22),
       roughness: 0.92,
       metalness: 0.0,
@@ -728,9 +728,10 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   );
   const plasterDark = track(
     new THREE.MeshStandardMaterial({
-      map: configTex(plasterD.map.clone(), 3, 2, aniso),
-      normalMap: configTex(plasterD.normalMap.clone(), 3, 2, aniso),
-      roughnessMap: configTex(plasterD.roughnessMap.clone(), 3, 2, aniso),
+      map: configTex(plasterShared.map.clone(), 3, 2, aniso),
+      normalMap: configTex(plasterShared.normalMap.clone(), 3, 2, aniso),
+      roughnessMap: configTex(plasterShared.roughnessMap.clone(), 3, 2, aniso),
+      color: '#2c303a',
       normalScale: new THREE.Vector2(0.32, 0.32),
       roughness: 0.84,
       metalness: 0.04,
@@ -742,6 +743,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
       map: configTex(oak.map.clone(), 4, 5, aniso),
       normalMap: configTex(oak.normalMap.clone(), 4, 5, aniso),
       roughnessMap: configTex(oak.roughnessMap.clone(), 4, 5, aniso),
+      color: '#dfd5c6',
       normalScale: new THREE.Vector2(0.06, 0.06),
       roughness: 0.68,
       metalness: 0.0,
@@ -750,9 +752,10 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   );
   const oakBench = track(
     new THREE.MeshStandardMaterial({
-      map: configTex(oakDark.map.clone(), 1.2, 1.0, aniso),
-      normalMap: configTex(oakDark.normalMap.clone(), 1.2, 1.0, aniso),
-      roughnessMap: configTex(oakDark.roughnessMap.clone(), 1.2, 1.0, aniso),
+      map: configTex(oak.map.clone(), 1.2, 1.0, aniso),
+      normalMap: configTex(oak.normalMap.clone(), 1.2, 1.0, aniso),
+      roughnessMap: configTex(oak.roughnessMap.clone(), 1.2, 1.0, aniso),
+      color: '#a88664',
       normalScale: new THREE.Vector2(0.22, 0.22),
       roughness: 0.54,
       metalness: 0.01,
@@ -901,7 +904,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     }),
   );
 
-  [travertine, travertineDark, travertineFloor, plasterWarm, plasterDark, oakParquet, oakBench, basaltFloor, basaltWall, cofferedConcrete].forEach((m) => {
+  [travertine, travertineDark, travertineSmooth, travertineFloor, plasterWarm, plasterDark, oakParquet, oakBench, basaltFloor, basaltWall, cofferedConcrete].forEach((m) => {
     if (m.map) track(m.map);
     if (m.normalMap) track(m.normalMap);
     if (m.roughnessMap) track(m.roughnessMap);
