@@ -1,0 +1,100 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { assetUrl } from '../assets.ts';
+
+const loader = new GLTFLoader();
+const cache = new Map<string, Promise<THREE.Group>>();
+let pendingCount = 0;
+let loadedCount = 0;
+let failedCount = 0;
+
+export function getPHModelStats() {
+  return { pending: pendingCount, loaded: loadedCount, failed: failedCount };
+}
+
+/**
+ * Cached loader for studio-scanned CC0 Poly Haven 3D GLB assets in `/models/ph/<id>.glb`.
+ * Automatically enables shadows, anisotropy, proper alphaTest for foliage cutouts,
+ * and normalizes the model so its bottom rests cleanly at `y = 0` with `targetHeight`!
+ */
+export function loadPHModel(
+  id: string,
+  opts: {
+    targetHeight?: number;
+    maxAniso?: number;
+    castShadow?: boolean;
+    receiveShadow?: boolean;
+    materialOverride?: (m: THREE.MeshStandardMaterial) => THREE.Material | void;
+    doubleSideFoliage?: boolean;
+  } = {},
+): Promise<THREE.Group> {
+  if (!cache.has(id)) {
+    pendingCount++;
+    const p = new Promise<THREE.Group>((resolve, reject) => {
+      loader.load(
+        assetUrl(`/models/ph/${id}.glb`),
+        (gltf) => {
+          pendingCount--;
+          loadedCount++;
+          resolve(gltf.scene);
+        },
+        undefined,
+        (err) => {
+          pendingCount--;
+          failedCount++;
+          reject(err);
+        },
+      );
+    });
+    cache.set(id, p);
+  }
+
+  return cache.get(id)!.then((proto) => {
+    const clone = proto.clone(true);
+    const aniso = opts.maxAniso ?? 8;
+
+    clone.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.castShadow = opts.castShadow ?? true;
+      obj.receiveShadow = opts.receiveShadow ?? true;
+      obj.userData.skipReflector = true; // Keep planar mirrors blazing fast (120+ FPS)!
+
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      const nextMats = mats.map((raw) => {
+        const m = raw.clone();
+        if (m instanceof THREE.MeshStandardMaterial) {
+          for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) {
+            if (t) t.anisotropy = aniso;
+          }
+          if (opts.doubleSideFoliage && (m.alphaMap || /leaf|foliage|branch|fern|shrub|calathea|plant/i.test(m.name || id))) {
+            m.side = THREE.DoubleSide;
+            if (m.map && !m.transparent) m.alphaTest = 0.38;
+          }
+          m.envMapIntensity = Math.max(m.envMapIntensity ?? 1, 0.85);
+          if (opts.materialOverride) {
+            const ov = opts.materialOverride(m);
+            if (ov) return ov;
+          }
+        }
+        return m;
+      });
+      obj.material = Array.isArray(obj.material) ? nextMats : nextMats[0];
+    });
+
+    // Normalize scale & ground at y = 0
+    const box = new THREE.Box3().setFromObject(clone);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const wrap = new THREE.Group();
+    wrap.add(clone);
+
+    if (opts.targetHeight && size.y > 0.0001) {
+      const s = opts.targetHeight / size.y;
+      clone.scale.setScalar(s);
+      clone.position.set(-center.x * s, -box.min.y * s, -center.z * s);
+    } else {
+      clone.position.set(-center.x, -box.min.y, -center.z);
+    }
+    return wrap;
+  });
+}

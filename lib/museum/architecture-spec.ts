@@ -36,7 +36,7 @@ export const VITRINES: VitrineSpec[] = [
 ];
 
 export const LECTERNS: LecternSpec[] = [
-  { id: 'lec-rotunda', x: -5.6, y: 0, z: 8.6, rotY: 0.35 + Math.PI, title: 'Kunsthalle Trapanotto', subtitle: 'Katalog · 200 Werke · 20 Säle', wing: 'rotunda' },
+  { id: 'lec-rotunda', x: -5.6, y: 0, z: 8.6, rotY: 0.15 + Math.PI, title: 'Kunsthalle Trapanotto', subtitle: 'Katalog · 200 Werke · 20 Säle', wing: 'rotunda' },
   { id: 'lec-helvetia', x: -24.0, y: 0, z: 3.4, rotY: 0.65 + Math.PI, title: 'Sammlung Helvetia', subtitle: 'Jura-Kalkstein & Botanischer Hof', wing: 'helvetia' },
   { id: 'lec-oneiric', x: 24.0, y: 0, z: 3.4, rotY: -0.65 + Math.PI, title: 'Sammlung Oneiric', subtitle: 'Valser Quarzit & Spiegelhalle', wing: 'oneiric' },
 ];

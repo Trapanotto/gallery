@@ -145,21 +145,21 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
         // Physical Schlick Fresnel tuned for clear dark museum water
         float fresnel = 0.06 + (1.0 - 0.06) * pow(1.0 - NdotV, 3.8);
 
-        // Gently perturb planar reflection UVs by ripple normal
+        // Gently perturb planar reflection UVs by ripple normal & clamp HDR (prevents DoF rainbow spikes!)
         vec4 ruv = vUvReflect;
         float distFade = clamp(ruv.w * 0.09, 0.35, 1.8);
         ruv.xy += n.xz * uRippleStrength * distFade * 4.5;
-        vec3 reflCol = texture2DProj(tDiffuse, ruv).rgb;
+        vec3 reflCol = clamp(texture2DProj(tDiffuse, ruv).rgb, vec3(0.0), vec3(1.8));
 
-        // Soft organic underwater caustic shimmer (never hard pale contour lines!)
-        float c1 = wFbm(vWorldPos.xz * 2.2 + vec2(uTime * 0.22, -uTime * 0.16) + n.xz * 2.1);
-        float c2 = wFbm(vWorldPos.xz * 3.4 + vec2(-uTime * 0.18, uTime * 0.24) - n.xz * 1.9);
-        float caustic = pow(clamp(1.0 - abs(c1 - c2) * 3.1, 0.0, 1.0), 4.2) * (uCaustic * 0.48);
+        // Soft organic underwater shimmer (low-frequency to eliminate moire/rainbow under DoF!)
+        float c1 = wFbm(vWorldPos.xz * 0.85 + vec2(uTime * 0.14, -uTime * 0.11) + n.xz * 1.1);
+        float c2 = wFbm(vWorldPos.xz * 1.35 + vec2(-uTime * 0.11, uTime * 0.15) - n.xz * 1.0);
+        float caustic = pow(clamp(1.0 - abs(c1 - c2) * 2.8, 0.0, 1.0), 4.0) * (uCaustic * 0.25);
 
         vec3 baseWater = mix(uDeepColor, uShallowColor, clamp((1.0 - fresnel) * 0.65, 0.0, 1.0));
-        baseWater += vec3(0.75, 0.88, 0.96) * caustic;
+        baseWater += vec3(0.65, 0.82, 0.92) * caustic;
 
-        vec3 col = mix(baseWater, reflCol, clamp(fresnel * uReflectivity + 0.16, 0.0, 0.96));
+        vec3 col = clamp(mix(baseWater, reflCol, clamp(fresnel * uReflectivity + 0.30, 0.0, 0.97)), vec3(0.0), vec3(2.2));
 
         // Gentle sunlight specular sheen on crests (softened to eliminate distracting white orb dots)
         vec3 halfVec = normalize(uSunDir + viewDir);
@@ -192,14 +192,23 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
   mat.polygonOffsetUnits = -1;
   reflector.userData.skipGTAO = true;
 
-  // Frame throttling: re-render reflection every `updateInterval` frames with staggered phase
+  // Frame throttling + hide high-poly scanned GLBs (`skipReflector`) inside planar mirror passes!
   const origBeforeRender = reflector.onBeforeRender;
   let frameCounter = phaseOffset;
   let hasRendered = false;
   reflector.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
+    if (scene.overrideMaterial) return;
     if (!hasRendered || frameCounter % updateInterval === 0) {
       hasRendered = true;
+      const hidden: THREE.Object3D[] = [];
+      scene.traverse((o) => {
+        if (o.visible && o.userData?.skipReflector) {
+          o.visible = false;
+          hidden.push(o);
+        }
+      });
       origBeforeRender.call(this, renderer, scene, camera, geometry, material, group);
+      for (let i = 0; i < hidden.length; i++) hidden[i].visible = true;
     }
     frameCounter++;
   };
@@ -267,8 +276,8 @@ export function createPolishedFloorReflector(
         vec3 s2 = texture2DProj(tDiffuse, vUvReflect - vec4(inv.x * vUvReflect.w, 0.0, 0.0, 0.0)).rgb;
         vec3 s3 = texture2DProj(tDiffuse, vUvReflect + vec4(0.0, inv.y * vUvReflect.w, 0.0, 0.0)).rgb;
         vec3 s4 = texture2DProj(tDiffuse, vUvReflect - vec4(0.0, inv.y * vUvReflect.w, 0.0, 0.0)).rgb;
-        vec3 refl = (s0 * 0.4 + (s1 + s2 + s3 + s4) * 0.15) * color;
-        float alpha = clamp(fresnel * uStrength, 0.02, 0.34);
+        vec3 refl = clamp((s0 * 0.4 + (s1 + s2 + s3 + s4) * 0.15) * color, vec3(0.0), vec3(1.25));
+        float alpha = clamp(fresnel * uStrength, 0.02, 0.24);
         gl_FragColor = vec4(refl, alpha);
       }
     `,
@@ -295,9 +304,18 @@ export function createPolishedFloorReflector(
   let frameCounter = phaseOffset;
   let hasRendered = false;
   reflector.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
+    if (scene.overrideMaterial) return;
     if (!hasRendered || frameCounter % updateInterval === 0) {
       hasRendered = true;
+      const hidden: THREE.Object3D[] = [];
+      scene.traverse((o) => {
+        if (o.visible && o.userData?.skipReflector) {
+          o.visible = false;
+          hidden.push(o);
+        }
+      });
       origBeforeRender.call(this, renderer, scene, camera, geometry, material, group);
+      for (let i = 0; i < hidden.length; i++) hidden[i].visible = true;
     }
     frameCounter++;
   };
@@ -331,7 +349,7 @@ export function createAlpineLakeSurface(width = 640, depth = 340): AnimatedWater
       uSkyZenith: { value: new THREE.Color('#4a7eb5') },
       uSkyHorizon: { value: new THREE.Color('#dce8f2') },
       uFogColor: { value: new THREE.Color('#cfdce8') },
-      uDeepColor: { value: new THREE.Color('#133344') },
+      uDeepColor: { value: new THREE.Color('#0c2436') },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
@@ -356,22 +374,46 @@ export function createAlpineLakeSurface(width = 640, depth = 340): AnimatedWater
       void main() {
         float dist = length(cameraPosition - vWorldPos);
         float eps = clamp(0.18 + dist * 0.002, 0.18, 1.2);
-        float hC = waterHeight(vWorldPos.xz, uTime, 0.095, 0.14);
-        float hX = waterHeight(vWorldPos.xz + vec2(eps, 0.0), uTime, 0.095, 0.14);
-        float hZ = waterHeight(vWorldPos.xz + vec2(0.0, eps), uTime, 0.095, 0.14);
-        vec3 n = normalize(vec3((hC - hX) * 2.2, 1.0, (hC - hZ) * 2.2));
+        float hC = waterHeight(vWorldPos.xz, uTime, 0.055, 0.09);
+        float hX = waterHeight(vWorldPos.xz + vec2(eps, 0.0), uTime, 0.055, 0.09);
+        float hZ = waterHeight(vWorldPos.xz + vec2(0.0, eps), uTime, 0.055, 0.09);
+        float hCross = waterHeight(mat2(0.54, -0.84, 0.84, 0.54) * vWorldPos.xz, uTime * 1.12, 0.14, 0.10);
+        float hCrossX = waterHeight(mat2(0.54, -0.84, 0.84, 0.54) * (vWorldPos.xz + vec2(eps, 0.0)), uTime * 1.12, 0.14, 0.10);
+        float hCrossZ = waterHeight(mat2(0.54, -0.84, 0.84, 0.54) * (vWorldPos.xz + vec2(0.0, eps)), uTime * 1.12, 0.14, 0.10);
+        vec3 n = normalize(vec3(
+          ((hC - hX) * 0.55 + (hCross - hCrossX) * 0.28),
+          1.0,
+          ((hC - hZ) * 0.55 + (hCross - hCrossZ) * 0.28)
+        ));
 
         vec3 V = normalize(cameraPosition - vWorldPos);
         float NdotV = clamp(dot(n, V), 0.0, 1.0);
         float fresnel = 0.04 + 0.96 * pow(1.0 - NdotV, 4.2);
 
         vec3 R = reflect(-V, n);
-        vec3 skyRefl = mix(uSkyHorizon, uSkyZenith, pow(clamp(R.y, 0.0, 1.0), 0.55));
-        // Hint of distant alpine mountain reflection near far shore
-        float mBand = smoothstep(0.02, 0.14, R.y) * (1.0 - smoothstep(0.14, 0.30, R.y));
-        skyRefl = mix(skyRefl, mix(uDeepColor, vec3(0.45, 0.53, 0.62), 0.6), mBand * 0.55);
+        // Deep crisp alpine mountain & conifer shoreline reflection near banks (zero empty plastic water!)
+        vec3 skyRefl = mix(uSkyHorizon * 0.64, uSkyZenith * 0.84, pow(clamp(R.y, 0.0, 1.0), 0.58));
+        float mBand = smoothstep(0.01, 0.12, R.y) * (1.0 - smoothstep(0.12, 0.34, R.y));
+        skyRefl = mix(skyRefl, vec3(0.04, 0.07, 0.11), mBand * 0.84);
+        float bankMask = smoothstep(22.0, 82.0, abs(vWorldPos.x)) * smoothstep(-46.0, -92.0, vWorldPos.z) * (1.0 - smoothstep(0.08, 0.30, R.y));
+        float pineBreak = 0.72 + 0.28 * wNoise(vec2(vWorldPos.x * 0.28 + n.x * 3.0, vWorldPos.z * 0.08));
+        skyRefl = mix(skyRefl, vec3(0.025, 0.068, 0.048) * pineBreak, bankMask * 0.88);
 
-        vec3 col = mix(uDeepColor * 1.15, skyRefl, clamp(fresnel * 0.95, 0.08, 0.95));
+        // Subtle shoreline depth absorption + faint icy shoreline foam tint right near bank
+        float shoreProx = smoothstep(-78.0, -52.0, vWorldPos.z) + smoothstep(38.0, 74.0, abs(vWorldPos.x)) * 0.65;
+        vec3 waterAbsorb = mix(uDeepColor * 0.28, vec3(0.025, 0.06, 0.09), clamp(shoreProx * 0.62, 0.0, 0.75));
+        float foamNoise = wNoise(vWorldPos.xz * 1.1 + vec2(uTime * 0.08, 0.0));
+        float shoreFoam = smoothstep(0.76, 0.98, shoreProx) * smoothstep(0.45, 0.75, foamNoise) * 0.22;
+        vec3 col = mix(waterAbsorb, skyRefl * 0.74, clamp(fresnel * 0.92, 0.12, 0.90)) + vec3(0.72, 0.78, 0.84) * shoreFoam;
+
+        // Rippled dark Alpine conifer shoreline reflections mirroring BOTH forested lake banks!
+        float reflX = abs(vWorldPos.x) + n.x * 8.5;
+        float treeJag = 0.55 + 0.45 * sin(vWorldPos.z * 0.38 + n.z * 4.2) * cos(vWorldPos.z * 0.86);
+        float rippleBand = 0.62 + 0.38 * sin(vWorldPos.z * 1.15 + n.x * 14.0);
+        float pineReflMask = smoothstep(10.0, 34.0, reflX + treeJag * 8.0)
+          * smoothstep(-56.0, -76.0, vWorldPos.z)
+          * (1.0 - smoothstep(-165.0, -230.0, vWorldPos.z));
+        col = mix(col, vec3(0.018, 0.048, 0.036) * rippleBand, pineReflMask * 0.86);
 
         // Soft broad atmospheric sun sheen (zero harsh floating white pinprick orbs on water!)
         float hFine = waterHeight(vWorldPos.xz, uTime * 1.15, 0.32, 0.18);
@@ -382,7 +424,7 @@ export function createAlpineLakeSurface(width = 640, depth = 340): AnimatedWater
         col += uSunColor * specPath;
 
         // Smooth aerial perspective fog blending seamlessly into distant mountains
-        float fogFactor = smoothstep(130.0, 380.0, dist);
+        float fogFactor = smoothstep(165.0, 440.0, dist) * 0.74;
         col = mix(col, uFogColor, fogFactor);
 
         gl_FragColor = vec4(col, 1.0);

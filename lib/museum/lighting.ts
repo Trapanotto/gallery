@@ -7,6 +7,9 @@ import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import { assetUrl } from '../assets.ts';
 import type { LightingMood, QualityPreset, WeatherMode } from './architecture-spec.ts';
 import type { BuiltArchitecture } from './builder.ts';
 import type { EnvironmentSystem } from './environment.ts';
@@ -72,11 +75,11 @@ const CinematicGradeShader = {
       vec2 centered = vUv - 0.5;
       float r2 = dot(centered, centered);
 
-      // Whisper-fine optical chromatic nuance at far corners only
+      // Whisper-fine optical chromatic nuance at far corners only (clamped to kill edge hairlines!)
       vec2 offset = centered * r2 * uCA * 4.0;
-      float cr = texture2D(tDiffuse, vUv + offset).r;
+      float cr = texture2D(tDiffuse, clamp(vUv + offset, vec2(0.002), vec2(0.998))).r;
       vec4 base = texture2D(tDiffuse, vUv);
-      float cb = texture2D(tDiffuse, vUv - offset).b;
+      float cb = texture2D(tDiffuse, clamp(vUv - offset, vec2(0.002), vec2(0.998))).b;
       vec3 col = uCA > 0.00001 ? vec3(cr, base.g, cb) : base.rgb;
 
       // Subtle split toning (cool architectural shadows, warm sunlit highlights)
@@ -93,7 +96,7 @@ const CinematicGradeShader = {
       float vig = 1.0 - r2 * uVignette * 2.1;
       col *= clamp(vig, 0.55, 1.0);
 
-      gl_FragColor = vec4(col, base.a);
+      gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(3.0)), base.a);
     }
   `,
 };
@@ -152,17 +155,38 @@ export function createLightingSystem(
   arch: BuiltArchitecture,
   env: EnvironmentSystem,
 ): LightingSystem {
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.88;
+  RectAreaLightUniformsLib.init();
+  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMappingExposure = 0.96;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
 
   const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
   let envRT = buildMoodPMREM(pmrem, 'morning');
+  let hdriRT: THREE.WebGLRenderTarget | null = null;
+  let hdriReady = false;
   scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.36;
+  scene.environmentIntensity = 0.48;
+
+  // Stream REAL CC0 Alpine HDRI for physically accurate reflections across metals, glass, ceramic & stone!
+  new RGBELoader().load(
+    assetUrl('/pbr/alps_1k.hdr'),
+    (hdrTex) => {
+      hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+      hdriRT = pmrem.fromEquirectangular(hdrTex);
+      hdrTex.dispose();
+      hdriReady = true;
+      if (currentMood !== 'evening') {
+        scene.environment = hdriRT.texture;
+      }
+      arch.forceReflectorsRefresh?.();
+    },
+    undefined,
+    () => {},
+  );
 
   const hemi = new THREE.HemisphereLight('#c8dcef', '#5e4f3c', 0.34);
   scene.add(hemi);
@@ -208,18 +232,69 @@ export function createLightingSystem(
   ];
 
   const helvLights: THREE.PointLight[] = [
-    addPoint('#fff0d6', 32, 46, -36, 4.8, -6, 1.35),
-    addPoint('#fff0d6', 34, 46, -36, 10.2, -6, 1.35),
+    addPoint('#fff0d6', 32, 46, -36, 4.8, -14.5, 1.35),
+    addPoint('#fff0d6', 34, 46, -36, 10.9, -15.5, 1.35),
   ];
 
   const oneiricLights: THREE.PointLight[] = [
-    addPoint('#ffd29c', 22, 44, 36, 4.6, -6, 1.45),
-    addPoint('#ffd29c', 24, 44, 36, 10.0, -6, 1.45),
+    addPoint('#ffd29c', 18, 46, 36, 5.2, -6, 1.15),
+    addPoint('#ffd29c', 24, 46, 36, 10.0, -6, 1.35),
   ];
-  const oneiricVaultSpot = new THREE.SpotLight('#ffe0b5', 165, 26, Math.PI * 0.25, 0.58, 2.0);
+  const oneiricVaultSpot = new THREE.SpotLight('#ffe0b5', 125, 26, Math.PI * 0.25, 0.58, 2.0);
   oneiricVaultSpot.position.set(36, 11.2, -6);
   oneiricVaultSpot.target.position.set(36, 1.4, -6);
   scene.add(oneiricVaultSpot, oneiricVaultSpot.target);
+
+  // Warm portal bounce into Oneiric so doorway from Rotunda glows invitingly in golden hour & evening
+  addPoint('#ffd9a0', 48, 32, 20.5, 4.2, 0, 1.45);
+  // Soft warm ceiling fill in Helvetia Courtyard wing (behind camera axis -> no bare white glare orb on parquet!)
+  addPoint('#fff2dc', 24, 36, -24.5, 4.9, 10.8, 1.5);
+  addPoint('#fff2dc', 32, 34, -36.0, 4.8, 9.5, 1.5);
+  // Dedicated low plinth fill on the Oneiric SE vitrine so dark stone plinth & brass kickplate gleam!
+  addPoint('#ffdfb5', 16, 10, 44.2, 1.45, 6.8, 1.7);
+  // Secondary soft vault flank bounce so Secret Vault walls show rich stone depth (no harsh orb!)
+  addPoint('#ffdfa8', 14, 16, -11.2, 3.6, 20.9, 1.5);
+
+  // Subtle warm-neutral uplight fills under Oneiric GF perimeter (zero cool-blue glow band or #020202 blackout!)
+  for (const [ox, oz] of [[24, 5], [48, 5], [24, -17], [48, -17]]) {
+    addPoint('#d4c6b2', 11, 24, ox, 4.4, oz, 1.5);
+  }
+
+  // Dedicated Museum Pin-Spot on the Oneiric Corner Vitrine so sculpted vessel & neighboring paintings gleam!
+  const vitrinePinSpot = new THREE.SpotLight('#fff0d2', 110, 14, Math.PI * 0.24, 0.65, 1.8);
+  vitrinePinSpot.position.set(46.5, 4.4, 9.2);
+  vitrinePinSpot.target.position.set(46.5, 1.15, 9.2);
+  scene.add(vitrinePinSpot, vitrinePinSpot.target);
+
+  // Architectural RectAreaLight Skylight & Cove Softboxes (avoids straight-up/down lookAt gimbal-lock singularity!)
+  const makeArea = (col: string, intensity: number, w: number, h: number, px: number, py: number, pz: number, lx: number, ly: number, lz: number) => {
+    const a = new THREE.RectAreaLight(col, intensity, w, h);
+    a.position.set(px, py, pz);
+    if (Math.abs(lx - px) < 0.001 && Math.abs(lz - pz) < 0.001) {
+      // RectAreaLight emits along local -Z: +PI/2 points straight UP (+Y), -PI/2 points straight DOWN (-Y)
+      a.rotation.set(ly > py ? Math.PI / 2 : -Math.PI / 2, 0, 0);
+    } else {
+      a.lookAt(lx, ly, lz);
+    }
+    scene.add(a);
+    return a;
+  };
+  const oculusArea = makeArea('#eef5ff', 1.8, 8.2, 8.2, 0, 16.5, 0, 0, 0, 0);
+  const helvArea = makeArea('#fff6e8', 1.2, 10.0, 10.0, -36, 10.8, -6, -36, 11.5, -6); // Bounce upward softly onto ceiling (no white floor blob!)
+  // Gentle upward warm-white ceiling bounce under Helvetia GF soffit (lean 1-light span -> fast compile!)
+  makeArea('#fff4e2', 1.8, 26.0, 20.0, -36, 3.6, -2, -36, 5.6, -2);
+  const oneiricArea = makeArea('#ffd8a8', 3.2, 9.5, 9.5, 36, 6.2, -6, 36, 11.8, -6); // Strong warm ceiling bounce (kills dead #000000 Oneiric ceiling!)
+  makeArea('#ffe0bc', 0.85, 11.0, 11.0, 36, 10.6, -6, 36, 0, -6); // Gentle downward fill sculpting Oneiric pit & trusses
+  makeArea('#ffdfa8', 2.4, 24.0, 20.0, 36, 3.6, -6, 36, 11.8, -6); // Wide upward outer-ceiling bounce (replaces 6 redundant area lights!)
+  const porticoArea = makeArea('#ffe7c2', 1.4, 9.0, 4.5, 0, 5.2, 20.5, 0, 0, 20.5);
+  makeArea('#ffebd0', 1.4, 9.0, 4.5, 0, 1.4, 20.6, 0, 5.6, 20.6); // Warm limestone soffit bounce in Entry Portico
+  const wcMirrorArea = makeArea('#ffdfb2', 2.4, 2.2, 2.4, 11.8, 2.55, 24.3, 11.8, 1.6, 20.5);
+  // Soft wide backlit architectural niche RectAreaLight (zero fuzzy point-light orb in WC mirror!)
+  makeArea('#ffdfb0', 2.4, 1.7, 3.4, 11.8, 2.4, 17.42, 11.8, 2.4, 17.0);
+  const vaultArea = makeArea('#ffd794', 2.6, 5.2, 5.2, -13.2, 5.1, 20.9, -13.2, 1.0, 20.9);
+  // Soft wide grazing wall-washers in Secret Vault (eliminates bare white-blue glare orbs!)
+  makeArea('#d6dfec', 1.5, 5.6, 4.0, -13.2, 2.8, 22.8, -13.2, 2.8, 25.0);
+  makeArea('#d6dfec', 1.5, 5.6, 4.0, -13.2, 2.8, 19.0, -13.2, 2.8, 17.0);
 
   // Full Modern Post-Processing Stack
   const w = Math.max(renderer.domElement.width, 1);
@@ -230,13 +305,13 @@ export function createLightingSystem(
   // Half-res real-time GTAO with pre-cached skipGTAO array (4× faster, zero per-frame traverse!)
   const gtaoPass = new GTAOPass(scene, camera, Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
   gtaoPass.output = GTAOPass.OUTPUT.Default;
-  gtaoPass.blendIntensity = 0.62;
+  gtaoPass.blendIntensity = 0.58;
   gtaoPass.updateGtaoMaterial({
-    radius: 0.48,
-    distanceExponent: 1.85,
-    thickness: 1.0,
-    scale: 1.0,
-    samples: 8,
+    radius: 0.44,
+    distanceExponent: 1.8,
+    thickness: 0.9,
+    scale: 1.15,
+    samples: 12,
   });
   gtaoPass.updatePdMaterial({
     lumaPhi: 10,
@@ -273,13 +348,13 @@ export function createLightingSystem(
   refreshGtaoCache();
   composer.addPass(gtaoPass);
 
-  const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.08, 0.30, 1.45);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.06, 0.26, 1.65);
   composer.addPass(bloom);
 
   const bokehPass = new BokehPass(scene, camera, {
     focus: 11.4,
-    aperture: 0.00028,
-    maxblur: 0.0048,
+    aperture: 0.00020,
+    maxblur: 0.0020,
   });
   bokehPass.enabled = false;
   composer.addPass(bokehPass);
@@ -311,8 +386,8 @@ export function createLightingSystem(
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
       gtaoPass.enabled = true;
       gtaoPass.blendIntensity = 0.56;
-      gtaoPass.updateGtaoMaterial({ samples: 8 });
-      smaaPass.enabled = false;
+      gtaoPass.updateGtaoMaterial({ samples: 12 });
+      smaaPass.enabled = true;
       gradePass.uniforms.uCA.value = 0.0;
       arch.setFloorReflectionsVisible?.(true);
     } else {
@@ -333,8 +408,8 @@ export function createLightingSystem(
         scene.fog.near = 24;
         scene.fog.far = 148;
       } else if (mode === 'snow') {
-        scene.fog.near = 48;
-        scene.fog.far = 235;
+        scene.fog.near = 72;
+        scene.fog.far = 330;
       } else {
         scene.fog.near = 115;
         scene.fog.far = 420;
@@ -350,95 +425,116 @@ export function createLightingSystem(
 
     const oldRT = envRT;
     envRT = buildMoodPMREM(pmrem, mood);
-    scene.environment = envRT.texture;
+    scene.environment = (hdriReady && hdriRT && mood !== 'evening') ? hdriRT.texture : envRT.texture;
     oldRT.dispose();
 
     if (mood === 'morning') {
-      moodBaseExposure = 0.88;
+      moodBaseExposure = 0.96;
       renderer.toneMappingExposure = moodBaseExposure;
-      sunLight.intensity = 1.85;
-      hemi.color.set('#c8dcef');
-      hemi.groundColor.set('#5e4f3c');
-      hemi.intensity = 0.34;
-      scene.environmentIntensity = 0.36;
+      sunLight.intensity = 2.45;
+      hemi.color.set('#cfe2f6');
+      hemi.groundColor.set('#6b5b47');
+      hemi.intensity = 0.42;
+      scene.environmentIntensity = 0.52;
+      oculusArea.color.set('#eef6ff'); oculusArea.intensity = 1.9;
+      helvArea.color.set('#fff8ec'); helvArea.intensity = 1.2;
+      oneiricArea.color.set('#ffe2be'); oneiricArea.intensity = 3.2;
+      porticoArea.intensity = 1.4;
+      wcMirrorArea.intensity = 2.6;
+      vaultArea.intensity = 2.4;
+      vitrinePinSpot.intensity = 95;
       arch.godRayMat.uniforms.uColor.value.set('#fff0d2');
-      arch.godRayMat.uniforms.uOpacity.value = 0.055;
-      arch.skylightGlowMat.emissiveIntensity = 0.44;
-      entryLight.intensity = 28;
-      wcLight.intensity = 26;
-      rotHeroSpot.intensity = 210;
-      rotWarmRing.forEach((l) => { l.color.set('#ffebd0'); l.intensity = 36; });
-      apseLights.forEach((l) => { l.color.set('#e6eff7'); l.intensity = 42; });
-      helvLights.forEach((l) => { l.color.set('#fff0d6'); l.intensity = 32; });
-      oneiricLights.forEach((l) => { l.color.set('#e4e8f0'); l.intensity = 20; });
+      arch.godRayMat.uniforms.uOpacity.value = 0.052;
+      arch.skylightGlowMat.emissiveIntensity = 0.52;
+      entryLight.intensity = 32;
+      wcLight.intensity = 34;
+      rotHeroSpot.intensity = 235;
+      rotWarmRing.forEach((l) => { l.color.set('#ffebd0'); l.intensity = 42; });
+      apseLights.forEach((l) => { l.color.set('#e6eff7'); l.intensity = 48; });
+      helvLights.forEach((l) => { l.color.set('#fff0d6'); l.intensity = 38; });
+      oneiricLights.forEach((l) => { l.color.set('#e8ecf4'); l.intensity = 28; });
       oneiricVaultSpot.color.set('#fff1dc');
-      oneiricVaultSpot.intensity = 148;
-      arch.coveMaterials.forEach((m) => { m.emissiveIntensity = 0.72; });
-      gradePass.uniforms.uWarmTint.value.set(1.01, 1.0, 0.97);
-      gradePass.uniforms.uCoolShadow.value.set(0.97, 0.99, 1.03);
-      gradePass.uniforms.uContrast.value = 1.07;
-      gradePass.uniforms.uSaturation.value = 1.05;
-      bloom.strength = 0.075;
-      bloom.threshold = 1.48;
+      oneiricVaultSpot.intensity = 125;
+      arch.coveMaterials.forEach((m) => { m.emissiveIntensity = 0.85; });
+      gradePass.uniforms.uWarmTint.value.set(1.01, 1.0, 0.98);
+      gradePass.uniforms.uCoolShadow.value.set(0.97, 0.99, 1.02);
+      gradePass.uniforms.uContrast.value = 1.05;
+      gradePass.uniforms.uSaturation.value = 1.06;
+      bloom.strength = 0.055;
+      bloom.threshold = 1.65;
     } else if (mood === 'golden') {
-      moodBaseExposure = 0.88;
+      moodBaseExposure = 0.94;
       renderer.toneMappingExposure = moodBaseExposure;
-      sunLight.intensity = 2.65;
-      sunLight.color.set('#ffa64d');
+      sunLight.intensity = 2.95;
+      sunLight.color.set('#ff9e42');
       // Rich cool north-sky blue shadow fill creating true warm-amber vs cool-slate chiaroscuro!
       hemi.color.set('#7398cc');
-      hemi.groundColor.set('#403428');
-      hemi.intensity = 0.36;
-      scene.environmentIntensity = 0.32;
+      hemi.groundColor.set('#4a3c2d');
+      hemi.intensity = 0.44;
+      scene.environmentIntensity = 0.46;
+      oculusArea.color.set('#ffd0a2'); oculusArea.intensity = 1.6;
+      helvArea.color.set('#ffe0b8'); helvArea.intensity = 1.1;
+      oneiricArea.color.set('#ffca8c'); oneiricArea.intensity = 3.2;
+      porticoArea.intensity = 1.6;
+      wcMirrorArea.intensity = 2.6;
+      vaultArea.intensity = 2.8;
+      vitrinePinSpot.intensity = 115;
       arch.godRayMat.uniforms.uColor.value.set('#ffb466');
-      arch.godRayMat.uniforms.uOpacity.value = 0.085;
-      arch.skylightGlowMat.emissiveIntensity = 0.30;
-      entryLight.intensity = 34;
-      wcLight.intensity = 30;
+      arch.godRayMat.uniforms.uOpacity.value = 0.082;
+      arch.skylightGlowMat.emissiveIntensity = 0.34;
+      entryLight.intensity = 38;
+      wcLight.intensity = 36;
       rotHeroSpot.color.set('#ffc884');
-      rotHeroSpot.intensity = 240;
-      rotWarmRing.forEach((l) => { l.color.set('#ffbe78'); l.intensity = 40; });
-      apseLights.forEach((l) => { l.color.set('#b4cce8'); l.intensity = 36; });
-      helvLights.forEach((l) => { l.color.set('#ffd4a4'); l.intensity = 34; });
+      rotHeroSpot.intensity = 265;
+      rotWarmRing.forEach((l) => { l.color.set('#ffbe78'); l.intensity = 46; });
+      apseLights.forEach((l) => { l.color.set('#b4cce8'); l.intensity = 42; });
+      helvLights.forEach((l) => { l.color.set('#ffd4a4'); l.intensity = 40; });
       oneiricLights.forEach((l) => { l.color.set('#ffbe7a'); l.intensity = 28; });
       oneiricVaultSpot.color.set('#ffc684');
-      oneiricVaultSpot.intensity = 175;
-      arch.coveMaterials.forEach((m) => { m.emissiveIntensity = 1.05; });
-      gradePass.uniforms.uWarmTint.value.set(1.04, 0.99, 0.93);
+      oneiricVaultSpot.intensity = 140;
+      arch.coveMaterials.forEach((m) => { m.emissiveIntensity = 1.15; });
+      gradePass.uniforms.uWarmTint.value.set(1.05, 0.99, 0.92);
       gradePass.uniforms.uCoolShadow.value.set(0.90, 0.96, 1.09);
-      gradePass.uniforms.uContrast.value = 1.08;
+      gradePass.uniforms.uContrast.value = 1.06;
       gradePass.uniforms.uSaturation.value = 1.09;
-      bloom.strength = 0.085;
-      bloom.threshold = 1.42;
+      bloom.strength = 0.065;
+      bloom.threshold = 1.60;
     } else {
       // Lifted Evening Vernissage: velvety rich twilight gala — ZERO dead #000000 crushed black!
-      moodBaseExposure = 0.92;
+      moodBaseExposure = 1.02;
       renderer.toneMappingExposure = moodBaseExposure;
       sunLight.intensity = 0.45;
-      hemi.color.set('#4f6d9e');
-      hemi.groundColor.set('#3f3224');
-      hemi.intensity = 0.44;
-      scene.environmentIntensity = 0.38;
+      hemi.color.set('#5c7eb2');
+      hemi.groundColor.set('#443728');
+      hemi.intensity = 0.52;
+      scene.environmentIntensity = 0.42;
+      oculusArea.color.set('#84a8d9'); oculusArea.intensity = 0.85;
+      helvArea.color.set('#ffdcb0'); helvArea.intensity = 1.1;
+      oneiricArea.color.set('#ffc88a'); oneiricArea.intensity = 3.6;
+      porticoArea.intensity = 1.9;
+      wcMirrorArea.intensity = 2.8;
+      vaultArea.intensity = 3.0;
+      vitrinePinSpot.intensity = 145;
       arch.godRayMat.uniforms.uColor.value.set('#84a8d9');
-      arch.godRayMat.uniforms.uOpacity.value = 0.032;
-      arch.skylightGlowMat.emissiveIntensity = 0.10;
-      entryLight.intensity = 42;
-      wcLight.intensity = 34;
+      arch.godRayMat.uniforms.uOpacity.value = 0.030;
+      arch.skylightGlowMat.emissiveIntensity = 0.12;
+      entryLight.intensity = 46;
+      wcLight.intensity = 40;
       rotHeroSpot.color.set('#ffd498');
-      rotHeroSpot.intensity = 265;
-      rotWarmRing.forEach((l) => { l.color.set('#ffba70'); l.intensity = 52; });
-      apseLights.forEach((l) => { l.color.set('#7fa0cc'); l.intensity = 34; });
-      helvLights.forEach((l) => { l.color.set('#ffd096'); l.intensity = 42; });
-      oneiricLights.forEach((l) => { l.color.set('#ffbc78'); l.intensity = 46; });
+      rotHeroSpot.intensity = 290;
+      rotWarmRing.forEach((l) => { l.color.set('#ffba70'); l.intensity = 58; });
+      apseLights.forEach((l) => { l.color.set('#7fa0cc'); l.intensity = 38; });
+      helvLights.forEach((l) => { l.color.set('#ffd096'); l.intensity = 46; });
+      oneiricLights.forEach((l) => { l.color.set('#ffc480'); l.intensity = 38; });
       oneiricVaultSpot.color.set('#ffda9e');
-      oneiricVaultSpot.intensity = 240;
-      arch.coveMaterials.forEach((m) => { m.emissiveIntensity = 1.45; });
+      oneiricVaultSpot.intensity = 115;
+      arch.coveMaterials.forEach((m) => { m.emissiveIntensity = 1.55; });
       gradePass.uniforms.uWarmTint.value.set(1.04, 0.99, 0.92);
       gradePass.uniforms.uCoolShadow.value.set(0.94, 0.98, 1.06);
-      gradePass.uniforms.uContrast.value = 1.03;
-      gradePass.uniforms.uSaturation.value = 1.06;
-      bloom.strength = 0.09;
-      bloom.threshold = 1.48;
+      gradePass.uniforms.uContrast.value = 1.04;
+      gradePass.uniforms.uSaturation.value = 1.08;
+      bloom.strength = 0.075;
+      bloom.threshold = 1.60;
     }
 
     renderer.shadowMap.needsUpdate = true;
@@ -450,7 +546,7 @@ export function createLightingSystem(
     const uniforms = bokehPass.uniforms as Record<string, { value: number }>;
     if (params.dofEnabled !== undefined) bokehPass.enabled = params.dofEnabled;
     if (params.focus !== undefined && uniforms.focus) uniforms.focus.value = params.focus;
-    if (params.aperture !== undefined && uniforms.aperture) uniforms.aperture.value = params.aperture;
+    if (params.aperture !== undefined && uniforms.aperture) uniforms.aperture.value = Math.min(params.aperture, 0.0006);
     if (params.exposure !== undefined) {
       renderer.toneMappingExposure = moodBaseExposure * params.exposure;
     }
@@ -491,6 +587,7 @@ export function createLightingSystem(
     render: () => composer.render(),
     dispose: () => {
       envRT.dispose();
+      hdriRT?.dispose();
       pmrem.dispose();
       gtaoPass.dispose();
       bokehPass.dispose();

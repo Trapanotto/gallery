@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { VITRINES, LECTERNS } from './architecture-spec.ts';
+import { loadPHModel } from './ph-models.ts';
 import type { MaterialLibrary } from './materials.ts';
 
 export interface FurnishingsSystem {
@@ -25,24 +26,24 @@ function makeLecternPageTexture(title: string, subtitle: string, dark: boolean):
   ctx.fillRect(246, 0, 20, c.height);
 
   // Left page: typographic header
-  ctx.fillStyle = '#b49055';
-  ctx.fillRect(36, 48, 48, 4);
-  ctx.fillStyle = dark ? '#f5efe6' : '#1b1f1c';
-  ctx.font = '500 28px "Cormorant Garamond", Georgia, serif';
-  ctx.fillText(title, 36, 98, 196);
-  ctx.fillStyle = dark ? '#c2b39a' : '#5f5648';
-  ctx.font = '400 14px Inter, Arial, sans-serif';
-  ctx.fillText(subtitle, 36, 130, 196);
+  ctx.fillStyle = '#9b7438';
+  ctx.fillRect(36, 48, 56, 5);
+  ctx.fillStyle = dark ? '#f5efe6' : '#161916';
+  ctx.font = '600 30px "Cormorant Garamond", Georgia, serif';
+  ctx.fillText(title, 36, 98, 198);
+  ctx.fillStyle = dark ? '#c2b39a' : '#3e362a';
+  ctx.font = '500 15px Inter, Arial, sans-serif';
+  ctx.fillText(subtitle, 36, 130, 198);
 
   // Simulated crisp body lines
-  ctx.fillStyle = dark ? 'rgba(235,228,216,0.34)' : 'rgba(30,32,30,0.28)';
+  ctx.fillStyle = dark ? 'rgba(235,228,216,0.42)' : 'rgba(24,26,24,0.52)';
   for (let i = 0; i < 8; i++) {
-    ctx.fillRect(36, 174 + i * 18, 175 - (i % 3) * 28, 3);
+    ctx.fillRect(36, 174 + i * 18, 175 - (i % 3) * 28, 3.5);
   }
 
-  // Right page: delicate architectural floorplan diagram plate
-  ctx.strokeStyle = dark ? '#c4a165' : '#8a7e6e';
-  ctx.lineWidth = 2;
+  // Right page: crisp architectural floorplan diagram plate
+  ctx.strokeStyle = dark ? '#c4a165' : '#4a4134';
+  ctx.lineWidth = 2.5;
   ctx.strokeRect(292, 58, 180, 180);
   ctx.beginPath();
   ctx.arc(382, 148, 46, 0, Math.PI * 2);
@@ -50,12 +51,12 @@ function makeLecternPageTexture(title: string, subtitle: string, dark: boolean):
   ctx.strokeRect(306, 114, 24, 68);
   ctx.strokeRect(434, 114, 24, 68);
 
-  ctx.fillStyle = dark ? '#d2c09e' : '#5e5548';
-  ctx.font = '500 12px Inter, Arial, sans-serif';
+  ctx.fillStyle = dark ? '#d2c09e' : '#3b3328';
+  ctx.font = '600 12px Inter, Arial, sans-serif';
   ctx.fillText('GRUNDRISS · EG / MEZZANIN', 292, 266);
-  ctx.fillStyle = dark ? 'rgba(235,228,216,0.30)' : 'rgba(30,32,30,0.24)';
+  ctx.fillStyle = dark ? 'rgba(235,228,216,0.36)' : 'rgba(24,26,24,0.44)';
   for (let i = 0; i < 4; i++) {
-    ctx.fillRect(292, 286 + i * 16, 170 - (i % 2) * 35, 3);
+    ctx.fillRect(292, 286 + i * 16, 170 - (i % 2) * 35, 3.5);
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -99,15 +100,17 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
 
   const vitrineGlassMat = track(
     new THREE.MeshPhysicalMaterial({
-      color: '#e6f0f2',
+      color: '#a8d8d2',
       transparent: true,
-      opacity: 0.04,
-      roughness: 0.22,
-      metalness: 0.0,
-      reflectivity: 0.18,
+      opacity: 0.025,
+      roughness: 0.05,
+      metalness: 0.08,
+      clearcoat: 0.4,
+      clearcoatRoughness: 0.06,
+      reflectivity: 0.72,
       depthWrite: false,
-      envMapIntensity: 0.12,
-      side: THREE.DoubleSide,
+      envMapIntensity: 0.55,
+      side: THREE.FrontSide,
     }),
   );
 
@@ -119,6 +122,27 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
       roughness: 0.35,
     }),
   );
+
+  const darkPlinthMat = track(mats.valserMonolith.clone());
+  if (darkPlinthMat.map) {
+    darkPlinthMat.map = darkPlinthMat.map.clone();
+    darkPlinthMat.map.repeat.set(1.8, 1.4);
+    darkPlinthMat.map.needsUpdate = true;
+    track(darkPlinthMat.map);
+  }
+  if (darkPlinthMat.normalMap) {
+    darkPlinthMat.normalMap = darkPlinthMat.normalMap.clone();
+    darkPlinthMat.normalMap.repeat.set(1.8, 1.4);
+    darkPlinthMat.normalMap.needsUpdate = true;
+    track(darkPlinthMat.normalMap);
+  }
+  if (darkPlinthMat.roughnessMap) {
+    darkPlinthMat.roughnessMap = darkPlinthMat.roughnessMap.clone();
+    darkPlinthMat.roughnessMap.repeat.set(1.8, 1.4);
+    darkPlinthMat.roughnessMap.needsUpdate = true;
+    track(darkPlinthMat.roughnessMap);
+  }
+  darkPlinthMat.normalScale.set(0.68, 0.68);
 
   // 1. Illuminated Low-Iron Glass Display Vitrines
   for (const v of VITRINES) {
@@ -132,17 +156,29 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
     toe.position.y = 0.04;
     g.add(toe);
 
-    const plinthGeo = track(new THREE.BoxGeometry(v.w, v.plinthH - 0.08, v.d));
-    const plinth = new THREE.Mesh(plinthGeo, isDark ? mats.valserQuartzite : mats.travertineSmooth);
-    plinth.position.y = 0.08 + (v.plinthH - 0.08) / 2;
+    // Slim brushed-brass recessed kickplate reveal & Valser Quartzite stone plinth
+    const kickGeo = track(new THREE.BoxGeometry(v.w - 0.06, 0.018, v.d - 0.06));
+    const kick = new THREE.Mesh(kickGeo, mats.brass);
+    kick.position.y = 0.085;
+    g.add(kick);
+
+    const plinthGeo = track(new THREE.BoxGeometry(v.w, v.plinthH - 0.095, v.d));
+    const plinth = new THREE.Mesh(plinthGeo, isDark ? darkPlinthMat : mats.travertineSmooth);
+    plinth.position.y = 0.095 + (v.plinthH - 0.095) / 2;
     plinth.castShadow = true;
     plinth.receiveShadow = true;
     g.add(plinth);
 
-    const brassBandGeo = track(new THREE.BoxGeometry(v.w + 0.02, 0.035, v.d + 0.02));
+    const brassBandGeo = track(new THREE.BoxGeometry(v.w + 0.025, 0.036, v.d + 0.025));
     const brassBand = new THREE.Mesh(brassBandGeo, mats.brass);
     brassBand.position.y = v.plinthH + 0.015;
     g.add(brassBand);
+
+    // Recessed bronze deck seating glass hood crisply (eliminates lower front hairline bleed!)
+    const deckGeo = track(new THREE.BoxGeometry(v.w - 0.05, 0.022, v.d - 0.05));
+    const deck = new THREE.Mesh(deckGeo, mats.bronzeDark);
+    deck.position.y = v.plinthH + 0.038;
+    g.add(deck);
 
     // Glass vitrine hood (skipGTAO = true so glass stays crystal-clear!)
     const hoodGeo = track(new THREE.BoxGeometry(v.w - 0.04, v.glassH, v.d - 0.04));
@@ -151,13 +187,27 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
     hood.userData.skipGTAO = true;
     g.add(hood);
 
-    // Fine blackened-bronze corner frame posts + top canopy cap with recessed micro-spotlight
-    const postGeo = track(new THREE.BoxGeometry(0.028, v.glassH + 0.04, 0.028));
+    // Fine blackened-bronze corner frame posts + top/bottom glass perimeter rails + canopy cap
+    const postGeo = track(new THREE.BoxGeometry(0.024, v.glassH + 0.04, 0.024));
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         const post = new THREE.Mesh(postGeo, mats.bronzeDark);
         post.position.set(sx * (v.w / 2 - 0.025), v.plinthH + 0.03 + v.glassH / 2, sz * (v.d / 2 - 0.025));
         g.add(post);
+      }
+    }
+    const railXGeo = track(new THREE.BoxGeometry(v.w - 0.02, 0.022, 0.028));
+    const railZGeo = track(new THREE.BoxGeometry(0.028, 0.022, v.d - 0.02));
+    for (const ry of [v.plinthH + 0.055, v.plinthH + 0.02 + v.glassH]) {
+      for (const sz of [-1, 1]) {
+        const rx = new THREE.Mesh(railXGeo, mats.bronzeDark);
+        rx.position.set(0, ry, sz * (v.d / 2 - 0.025));
+        g.add(rx);
+      }
+      for (const sx of [-1, 1]) {
+        const rz = new THREE.Mesh(railZGeo, mats.bronzeDark);
+        rz.position.set(sx * (v.w / 2 - 0.025), ry, 0);
+        g.add(rz);
       }
     }
     const capGeo = track(new THREE.BoxGeometry(v.w, 0.075, v.d));
@@ -198,55 +248,52 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
     const artPivot = new THREE.Group();
     artPivot.position.y = v.plinthH + 0.16;
     const riserGeo = track(new THREE.CylinderGeometry(0.24, 0.27, 0.12, 32));
-    const riser = new THREE.Mesh(riserGeo, isDark ? mats.basaltWall : mats.travertineSmooth);
+    const riser = new THREE.Mesh(riserGeo, isDark ? mats.bronzeDark : mats.travertineSmooth);
     riser.position.y = -0.06;
     artPivot.add(riser);
+    // Radial contact-shadow decal right beneath artifact foot grounding it solidly!
+    const footCsGeo = track(new THREE.PlaneGeometry(0.42, 0.42));
+    footCsGeo.rotateX(-Math.PI / 2);
+    const footCsMat = track(new THREE.MeshBasicMaterial({
+      map: mats.contactShadowTex, transparent: true, depthWrite: false, opacity: 0.85,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    }));
+    const footCs = new THREE.Mesh(footCsGeo, footCsMat);
+    footCs.position.y = 0.004;
+    footCs.userData.skipGTAO = true;
+    artPivot.add(footCs);
 
-    if (v.artifact === 'crystal') {
-      // Crisp specular crystal without heavy per-frame transmission pass!
-      const cMat = track(new THREE.MeshPhysicalMaterial({
-        color: '#d7eef5', transparent: true, opacity: 0.72, roughness: 0.08,
-        metalness: 0.06, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.8,
-      }));
-      for (const [ox, oz, h, rx, rz] of [[0, 0, 0.58, 0.06, -0.05], [0.12, 0.07, 0.36, -0.25, 0.28], [-0.11, 0.08, 0.32, 0.2, -0.32]]) {
-        const crGeo = track(new THREE.CylinderGeometry(0.015, 0.075, h, 6));
-        const cr = new THREE.Mesh(crGeo, cMat);
-        cr.position.set(ox, h * 0.42, oz);
-        cr.rotation.set(rx, ox * 4, rz);
-        cr.userData.skipGTAO = true;
-        artPivot.add(cr);
-      }
-    } else if (v.artifact === 'astrolabe') {
-      const ringGeo1 = track(new THREE.TorusGeometry(0.28, 0.018, 12, 48));
-      const ringGeo2 = track(new THREE.TorusGeometry(0.22, 0.014, 12, 48));
-      const r1 = new THREE.Mesh(ringGeo1, mats.brass);
-      const r2 = new THREE.Mesh(ringGeo2, mats.bronze);
-      r1.position.y = 0.34;
-      r2.position.y = 0.34;
-      r2.rotation.y = Math.PI / 2;
-      const coreGeo = track(new THREE.SphereGeometry(0.07, 24, 16));
-      const core = new THREE.Mesh(coreGeo, mats.brass);
-      core.position.y = 0.34;
-      artPivot.add(r1, r2, core);
-    } else if (v.artifact === 'vessel') {
-      const pts = [
-        new THREE.Vector2(0.08, 0.0), new THREE.Vector2(0.14, 0.08), new THREE.Vector2(0.20, 0.20),
-        new THREE.Vector2(0.22, 0.30), new THREE.Vector2(0.19, 0.40), new THREE.Vector2(0.13, 0.50),
-        new THREE.Vector2(0.085, 0.57), new THREE.Vector2(0.105, 0.62),
-      ];
-      const latheGeo = track(new THREE.LatheGeometry(pts, 64));
-      const vessel = new THREE.Mesh(latheGeo, mats.valserQuartzite);
-      const rimGeo = track(new THREE.TorusGeometry(0.105, 0.012, 10, 40));
-      rimGeo.rotateX(Math.PI / 2);
-      const rim = new THREE.Mesh(rimGeo, mats.brass);
-      rim.position.y = 0.61;
-      artPivot.add(vessel, rim);
-    } else {
-      const coilGeo = track(new THREE.TorusKnotGeometry(0.19, 0.048, 72, 14, 2, 3));
-      const coil = new THREE.Mesh(coilGeo, mats.travertineSmooth);
-      coil.position.y = 0.34;
-      artPivot.add(coil);
-    }
+    const placeholder = new THREE.Group();
+    artPivot.add(placeholder);
+    const phId = v.artifact === 'vessel'
+      ? 'brass_vase_01'
+      : v.artifact === 'astrolabe'
+        ? 'antique_ceramic_vase_01'
+        : v.artifact === 'crystal'
+          ? 'ceramic_vase_01'
+          : 'bronze_whale_statue';
+    const isCeramic = phId === 'antique_ceramic_vase_01' || phId === 'ceramic_vase_01';
+    loadPHModel(phId, {
+      targetHeight: phId === 'bronze_whale_statue' ? 0.56 : 0.68,
+      castShadow: true,
+      ...(isCeramic ? {
+        materialOverride: (m: THREE.MeshStandardMaterial) => new THREE.MeshPhysicalMaterial({
+          map: m.map,
+          normalMap: m.normalMap,
+          roughnessMap: m.roughnessMap,
+          color: m.color,
+          roughness: 0.16,
+          metalness: 0.04,
+          clearcoat: 0.95,
+          clearcoatRoughness: 0.07,
+          envMapIntensity: 1.2,
+        }),
+      } : {}),
+    })
+      .then((mdl) => {
+        placeholder.add(mdl);
+      })
+      .catch(() => {});
 
     g.add(artPivot);
     animatedArtifacts.push(artPivot);
@@ -265,9 +312,9 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
     base.position.y = 0.022;
     g.add(base);
 
-    const stemGeo = track(new THREE.BoxGeometry(0.075, 1.04, 0.075));
+    const stemGeo = track(new THREE.BoxGeometry(0.075, 0.96, 0.075));
     const stem = new THREE.Mesh(stemGeo, mats.bronze);
-    stem.position.y = 0.54;
+    stem.position.y = 0.50;
     stem.castShadow = true;
     g.add(stem);
 
@@ -279,21 +326,22 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
     const tray = new THREE.Mesh(trayGeo, mats.bronze);
     desk.add(tray);
 
-    const rimGeo = track(new THREE.BoxGeometry(0.68, 0.025, 0.025));
+    const rimGeo = track(new THREE.BoxGeometry(0.68, 0.014, 0.018));
     const rim = new THREE.Mesh(rimGeo, mats.brass);
-    rim.position.set(0, 0.025, 0.24);
+    rim.position.set(0, 0.008, 0.258);
     desk.add(rim);
 
     const pageTex = track(makeLecternPageTexture(lec.title, lec.subtitle, isDark));
     const pageGeo = track(new THREE.PlaneGeometry(0.60, 0.44));
     pageGeo.rotateX(-Math.PI / 2);
+    pageGeo.rotateY(Math.PI); // Orient spread right-side-up toward viewer!
     const pageMat = track(
       new THREE.MeshStandardMaterial({
         map: pageTex,
-        emissiveMap: pageTex,
-        emissive: '#ffffff',
-        emissiveIntensity: 0.09,
-        roughness: 0.88,
+        color: '#e8e1d5',
+        emissiveIntensity: 0.0,
+        roughness: 0.96,
+        envMapIntensity: 0.10,
       }),
     );
     const page = new THREE.Mesh(pageGeo, pageMat);

@@ -519,9 +519,9 @@ body,
 /* Always-Visible Live Corner Minimap */
 .kh-corner-map {
   position: absolute;
-  right: 24px;
-  bottom: 22px;
-  width: 232px;
+  right: 20px;
+  bottom: 18px;
+  width: 204px;
   background: rgba(16, 19, 25, 0.72);
   border: 1px solid rgba(196, 165, 108, 0.42);
   backdrop-filter: blur(12px);
@@ -532,7 +532,7 @@ body,
 }
 
 .kh-corner-map.is-collapsed {
-  width: 170px;
+  width: 196px;
 }
 
 .kh-corner-map-head {
@@ -541,32 +541,36 @@ body,
   justify-content: space-between;
   padding: 6px 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  white-space: nowrap;
 }
 
 .kh-corner-map-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   border: none;
   background: transparent;
   padding: 0;
   color: #f3eee5;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .kh-corner-floor {
   font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: #d6b984;
+  white-space: nowrap;
 }
 
 .kh-corner-expand {
   font-size: 9px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: rgba(243, 238, 229, 0.62);
+  white-space: nowrap;
 }
 
 .kh-corner-toggle {
@@ -675,15 +679,16 @@ body,
 
 .kh-toast {
   position: absolute;
-  top: 76px;
+  bottom: 28px;
+  top: auto;
   left: 50%;
   transform: translateX(-50%);
-  padding: 12px 24px;
+  padding: 8px 18px;
   background: rgba(18, 21, 26, 0.9);
   border: 1px solid #d4af68;
   color: #f6efe2;
   font-family: var(--kh-serif);
-  font-size: 20px;
+  font-size: 16px;
   letter-spacing: 0.04em;
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
   z-index: 20;
@@ -759,7 +764,12 @@ body,
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 10px;
-  padding-right: 4px;
+  padding-right: 6px;
+  padding-bottom: 24px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(201, 166, 103, 0.55) rgba(255, 255, 255, 0.05);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 88%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 88%, transparent 100%);
 }
 
 .kh-search-item {

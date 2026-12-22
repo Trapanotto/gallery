@@ -1,20 +1,23 @@
 import * as THREE from 'three';
+import { assetUrl } from '../assets.ts';
 
 export interface MaterialLibrary {
   travertine: THREE.MeshStandardMaterial;
   travertineDark: THREE.MeshStandardMaterial;
   travertineSmooth: THREE.MeshStandardMaterial;
-  travertineFloor: THREE.MeshStandardMaterial;
-  valserQuartzite: THREE.MeshStandardMaterial;
+  travertineFloor: THREE.MeshPhysicalMaterial;
+  valserQuartzite: THREE.MeshPhysicalMaterial;
+  valserMonolith: THREE.MeshPhysicalMaterial;
   plasterWarm: THREE.MeshStandardMaterial;
   plasterDark: THREE.MeshStandardMaterial;
-  oakParquet: THREE.MeshStandardMaterial;
+  oakParquet: THREE.MeshPhysicalMaterial;
   oakBench: THREE.MeshStandardMaterial;
-  basaltFloor: THREE.MeshStandardMaterial;
+  basaltFloor: THREE.MeshPhysicalMaterial;
   basaltWall: THREE.MeshStandardMaterial;
-  bronze: THREE.MeshStandardMaterial;
+  pierDeck: THREE.MeshPhysicalMaterial;
+  bronze: THREE.MeshPhysicalMaterial;
   bronzeDark: THREE.MeshStandardMaterial;
-  brass: THREE.MeshStandardMaterial;
+  brass: THREE.MeshPhysicalMaterial;
   glassLowIron: THREE.MeshPhysicalMaterial;
   glassSkylight: THREE.MeshPhysicalMaterial;
   cofferedConcrete: THREE.MeshStandardMaterial;
@@ -286,22 +289,22 @@ function createBasaltMaps(size: number, aniso: number, tiled: boolean, seed = 20
         tileVar = ((tx * 3 + ty * 7) % 5 - 2) * 0.006;
         const jU = Math.min(tu, 1 - tu);
         const jV = Math.min(tv, 1 - tv);
-        joint = jU < 0.004 || jV < 0.004 ? 1 : 0;
-        bevel = Math.min(1, Math.min(jU / 0.014, jV / 0.014));
+        joint = jU < 0.008 || jV < 0.008 ? 1 : 0;
+        bevel = 1;
       }
 
-      height[y * size + x] = (0.5 + n * 0.05 + vein * 0.04) * (0.86 + 0.14 * bevel) - joint * 0.25;
+      height[y * size + x] = 0.5 + n * 0.04 + vein * 0.02;
 
-      const base = 24 + n * 12 + sp * 5 + tileVar * 255;
-      const vGlow = vein * 26;
-      const jDark = joint > 0.5 ? 0.65 : 1.0;
+      const base = 24 + n * 14 + sp * 5 + tileVar * 255;
+      const vGlow = vein * (tiled ? 12 : 26);
+      const jDark = joint > 0.5 ? (tiled ? 0.72 : 0.65) : 1.0;
       const idx = (y * size + x) * 4;
       colorData[idx] = Math.min(255, Math.max(0, Math.round((base * 0.96 + vGlow * 0.95) * jDark)));
       colorData[idx + 1] = Math.min(255, Math.max(0, Math.round((base * 1.0 + vGlow * 0.94) * jDark)));
       colorData[idx + 2] = Math.min(255, Math.max(0, Math.round((base * 1.12 + vGlow * 0.85) * jDark)));
       colorData[idx + 3] = 255;
 
-      const rough = Math.min(255, Math.max(70, Math.round((0.40 + n * 0.14 - vein * 0.06 + joint * 0.3) * 255)));
+      const rough = Math.min(255, Math.max(70, Math.round((joint > 0.5 && tiled ? 0.94 : 0.48 + n * 0.14 - vein * 0.04) * 255)));
       roughData[idx] = roughData[idx + 1] = roughData[idx + 2] = rough;
       roughData[idx + 3] = 255;
     }
@@ -481,7 +484,7 @@ function createGravelAndPebbleMaps(size: number, aniso: number, dark: boolean, s
 }
 
 export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLibrary {
-  const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const aniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   const disposables: Array<{ dispose: () => void }> = [];
   const disposableSet = new Set<{ dispose: () => void }>();
   const track = <T extends { dispose: () => void }>(x: T): T => {
@@ -499,33 +502,49 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   const basaltSolid = createBasaltMaps(384, aniso, false, 241);
   const plasterShared = createPlasterMaps(256, aniso, [228, 224, 218], 71, false);
 
-  // Iconic Peter-Zumthor Valser Quartzite: fine horizontal metamorphic silver-slate strata
-  const valserMaps = (() => {
-    const sz = 256;
-    const fbm = makeTileNoise(24, 809);
-    const fine = makeTileNoise(32, 821);
+  // Authentic Peter-Zumthor Therme Vals Quartzite: cool silver-blue-green horizontal sedimentary strata
+  // Variant A: large-format architectural wall slabs (3 courses x 2 wide slabs, ZERO brick look or repeating W-vein)
+  // Variant B: 100% seamless joint-free monolithic honed stone for plinths, curbs, altars & vanities
+  const buildValserMaps = (slabbed: boolean, seed: number) => {
+    const sz = 512;
+    const fbm = makeTileNoise(24, seed);
+    const fine = makeTileNoise(32, seed + 17);
     const h = new Float32Array(sz * sz);
     const c = new Uint8Array(sz * sz * 4);
     const r = new Uint8Array(sz * sz * 4);
+    const courses = 3;
+    const cols = 2;
     for (let y = 0; y < sz; y++) {
       const v = y / sz;
-      const band = Math.floor(v * 14);
-      const bv = (v * 14) % 1;
-      const bandTone = (Math.sin(band * 7.3) * 0.5 + 0.5 - 0.5) * 0.22;
-      const j = bv < 0.03 ? 1 : 0;
+      const row = Math.floor(v * courses);
+      const bv = (v * courses) % 1;
+      const rowOff = (row % 2) * 0.5;
+      const hj = slabbed && bv < 0.0055 ? 1 : 0;
       for (let x = 0; x < sz; x++) {
         const u = x / sz;
-        const n = fbm(u * 0.8, v * 5.2, 4, 5);
-        const sp = fine(u * 2.0, v * 4.0, 3, 12);
-        const mica = sp > 0.72 ? (sp - 0.72) * 1.4 : 0;
-        h[y * sz + x] = (0.5 + (n - 0.5) * 0.25 + mica * 0.15) * (j ? 0.45 : 1);
-        const base = (56 + bandTone * 75 + (n - 0.5) * 24 + mica * 38) * (j ? 0.52 : 1);
+        const su = (u * cols + rowOff) % cols;
+        const col = Math.floor(su);
+        const bu = su % 1;
+        const vj = slabbed && bu < 0.004 ? 1 : 0;
+        const blockHash = slabbed ? Math.sin(row * 17.1 + col * 29.7 + 4.3) * 0.5 + 0.5 : 0.5;
+        const blockTone = slabbed ? (blockHash - 0.5) * 10 : 0;
+        // Pure anisotropic horizontal sedimentary banding (ZERO sinusoidal W-curves!)
+        const n1 = fbm(u * 1.1 + (slabbed ? blockHash * 0.35 : 0), v * 4.5 + (slabbed ? row * 0.21 : 0), 5, 4);
+        const n2 = fbm(u * 2.4 + n1 * 0.25, v * 10.0 + n1 * 0.12, 4, 5);
+        const strata = fbm(u * 0.65, v * 18.0 + n1 * 0.3, 3, 4);
+        const sp = fine(u * 3.0, v * 3.0, 3, 12);
+        const mica = sp > 0.72 ? (sp - 0.72) * 0.72 : 0;
+        const j = hj || vj ? 1 : 0;
+        h[y * sz + x] = (0.5 + (n1 - 0.5) * 0.18 + (n2 - 0.5) * 0.14 + (strata - 0.5) * 0.10 + mica * 0.09) * (j ? 0.66 : 1);
+        const shade = (84 + blockTone + (n1 - 0.5) * 22 + (n2 - 0.5) * 14 + (strata - 0.5) * 12 + mica * 22) * (j ? 0.72 : 1);
         const idx = (y * sz + x) * 4;
-        c[idx] = Math.min(255, Math.max(0, Math.round(base * 0.94)));
-        c[idx + 1] = Math.min(255, Math.max(0, Math.round(base * 0.99)));
-        c[idx + 2] = Math.min(255, Math.max(0, Math.round(base * 1.07)));
+        // True cool silver-blue-green Alpine Peter-Zumthor Valser Quartzite (stays cool even under warm light!)
+        c[idx] = Math.min(255, Math.max(0, Math.round(shade * 0.72)));
+        c[idx + 1] = Math.min(255, Math.max(0, Math.round(shade * 0.88)));
+        c[idx + 2] = Math.min(255, Math.max(0, Math.round(shade * 1.00)));
         c[idx + 3] = 255;
-        const rv = Math.min(255, Math.max(60, Math.round((0.52 - mica * 0.22 + j * 0.35) * 255)));
+        const baseR = slabbed ? 0.70 : 0.66;
+        const rv = Math.min(255, Math.max(106, Math.round((baseR - (strata - 0.5) * 0.16 - mica * 0.24 + j * 0.14) * 255)));
         r[idx] = r[idx + 1] = r[idx + 2] = rv;
         r[idx + 3] = 255;
       }
@@ -534,13 +553,18 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = aniso; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.needsUpdate = true;
     const roughnessMap = new THREE.DataTexture(r, sz, sz, THREE.RGBAFormat);
     roughnessMap.anisotropy = aniso; roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping; roughnessMap.needsUpdate = true;
-    const normalMap = buildNormalFromHeight(h, sz, 3.6);
+    const normalMap = buildNormalFromHeight(h, sz, slabbed ? 2.0 : 1.75);
     normalMap.anisotropy = aniso;
     return { map, normalMap, roughnessMap };
-  })();
+  };
+  const valserMaps = buildValserMaps(true, 809);
+  const valserMonolithMaps = buildValserMaps(false, 853);
   track(valserMaps.map);
   track(valserMaps.normalMap);
   track(valserMaps.roughnessMap);
+  track(valserMonolithMaps.map);
+  track(valserMonolithMaps.normalMap);
+  track(valserMonolithMaps.roughnessMap);
 
   const barkOl = createBarkMaps(256, aniso, 'olive');
   const barkBi = createBarkMaps(256, aniso, 'birch');
@@ -655,14 +679,29 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   iesLightWashTex.wrapS = iesLightWashTex.wrapT = THREE.ClampToEdgeWrapping;
 
   const valserQuartzite = track(
-    new THREE.MeshStandardMaterial({
-      map: configTex(valserMaps.map, 2, 3, aniso),
-      normalMap: configTex(valserMaps.normalMap, 2, 3, aniso),
-      roughnessMap: configTex(valserMaps.roughnessMap, 2, 3, aniso),
-      normalScale: new THREE.Vector2(0.85, 0.85),
-      roughness: 0.62,
-      metalness: 0.12,
-      envMapIntensity: 0.62,
+    new THREE.MeshPhysicalMaterial({
+      map: configTex(valserMaps.map, 1.2, 1.2, aniso),
+      normalMap: configTex(valserMaps.normalMap, 1.2, 1.2, aniso),
+      roughnessMap: configTex(valserMaps.roughnessMap, 1.2, 1.2, aniso),
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughness: 0.74,
+      metalness: 0.06,
+      clearcoat: 0.04,
+      clearcoatRoughness: 0.52,
+      envMapIntensity: 0.42,
+    }),
+  );
+  const valserMonolith = track(
+    new THREE.MeshPhysicalMaterial({
+      map: configTex(valserMonolithMaps.map, 1.0, 1.0, aniso),
+      normalMap: configTex(valserMonolithMaps.normalMap, 1.0, 1.0, aniso),
+      roughnessMap: configTex(valserMonolithMaps.roughnessMap, 1.0, 1.0, aniso),
+      normalScale: new THREE.Vector2(0.52, 0.52),
+      roughness: 0.68,
+      metalness: 0.07,
+      clearcoat: 0.06,
+      clearcoatRoughness: 0.48,
+      envMapIntensity: 0.44,
     }),
   );
 
@@ -703,15 +742,17 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     }),
   );
   const travertineFloor = track(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       map: configTex(trav.map.clone(), 5, 5, aniso),
       normalMap: configTex(trav.normalMap.clone(), 5, 5, aniso),
       roughnessMap: configTex(trav.roughnessMap.clone(), 5, 5, aniso),
-      color: '#dcd4c4',
-      normalScale: new THREE.Vector2(0.28, 0.28),
-      roughness: 0.44,
-      metalness: 0.04,
-      envMapIntensity: 0.65,
+      color: '#e2dacb',
+      normalScale: new THREE.Vector2(0.20, 0.20),
+      roughness: 0.56,
+      metalness: 0.02,
+      clearcoat: 0.06,
+      clearcoatRoughness: 0.52,
+      envMapIntensity: 0.34,
     }),
   );
   const plasterWarm = track(
@@ -731,23 +772,25 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
       map: configTex(plasterShared.map.clone(), 3, 2, aniso),
       normalMap: configTex(plasterShared.normalMap.clone(), 3, 2, aniso),
       roughnessMap: configTex(plasterShared.roughnessMap.clone(), 3, 2, aniso),
-      color: '#2c303a',
-      normalScale: new THREE.Vector2(0.32, 0.32),
+      color: '#4f5666',
+      normalScale: new THREE.Vector2(0.24, 0.24),
       roughness: 0.84,
       metalness: 0.04,
-      envMapIntensity: 0.42,
+      envMapIntensity: 0.60,
     }),
   );
   const oakParquet = track(
-    new THREE.MeshStandardMaterial({
-      map: configTex(oak.map.clone(), 4, 5, aniso),
-      normalMap: configTex(oak.normalMap.clone(), 4, 5, aniso),
-      roughnessMap: configTex(oak.roughnessMap.clone(), 4, 5, aniso),
-      color: '#dfd5c6',
-      normalScale: new THREE.Vector2(0.06, 0.06),
-      roughness: 0.68,
+    new THREE.MeshPhysicalMaterial({
+      map: configTex(oak.map.clone(), 5.5, 6.5, aniso),
+      normalMap: configTex(oak.normalMap.clone(), 5.5, 6.5, aniso),
+      roughnessMap: configTex(oak.roughnessMap.clone(), 5.5, 6.5, aniso),
+      color: '#e8dcc8',
+      normalScale: new THREE.Vector2(0.28, 0.28),
+      roughness: 0.76,
       metalness: 0.0,
-      envMapIntensity: 0.28,
+      clearcoat: 0.0,
+      clearcoatRoughness: 0.65,
+      envMapIntensity: 0.16,
     }),
   );
   const oakBench = track(
@@ -763,14 +806,16 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     }),
   );
   const basaltFloor = track(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       map: configTex(basaltTile.map.clone(), 6, 7, aniso),
       normalMap: configTex(basaltTile.normalMap.clone(), 6, 7, aniso),
       roughnessMap: configTex(basaltTile.roughnessMap.clone(), 6, 7, aniso),
-      normalScale: new THREE.Vector2(0.16, 0.16),
-      roughness: 0.66,
-      metalness: 0.03,
-      envMapIntensity: 0.38,
+      color: '#525a68',
+      normalScale: new THREE.Vector2(0.07, 0.07),
+      roughness: 0.76,
+      metalness: 0.02,
+      clearcoat: 0.0,
+      envMapIntensity: 0.18,
     }),
   );
   const basaltWall = track(
@@ -778,47 +823,99 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
       map: configTex(basaltSolid.map.clone(), 2, 2, aniso),
       normalMap: configTex(basaltSolid.normalMap.clone(), 2, 2, aniso),
       roughnessMap: configTex(basaltSolid.roughnessMap.clone(), 2, 2, aniso),
-      normalScale: new THREE.Vector2(0.3, 0.3),
-      roughness: 0.56,
-      metalness: 0.06,
+      color: '#3e4452',
+      normalScale: new THREE.Vector2(0.16, 0.16),
+      roughness: 0.62,
+      metalness: 0.04,
+      envMapIntensity: 0.48,
+    }),
+  );
+  // Weathered Smoked-Larch Timber Deck (1024x1024 grain + plank joints + stainless bolts) for North Lake Pier!
+  const pierDeckMap = track(
+    makeCanvasTex(1024, (ctx, sz) => {
+      ctx.fillStyle = '#241a12';
+      ctx.fillRect(0, 0, sz, sz);
+      const planks = 10;
+      const ph = sz / planks;
+      for (let p = 0; p < planks; p++) {
+        const y0 = p * ph;
+        const tone = 0.82 + Math.sin(p * 3.7) * 0.14;
+        ctx.fillStyle = `rgb(${Math.round(92 * tone)},${Math.round(68 * tone)},${Math.round(48 * tone)})`;
+        ctx.fillRect(0, y0 + 3, sz, ph - 6);
+        for (let i = 0; i < 42; i++) {
+          const gy = y0 + 6 + ((i * 23 + p * 11) % (ph - 12));
+          const a = 0.08 + ((i * 17 + p * 13) % 10) * 0.015;
+          ctx.strokeStyle = i % 2 === 0 ? `rgba(24,16,10,${a})` : `rgba(148,116,86,${a * 0.7})`;
+          ctx.lineWidth = 1.2 + (i % 2);
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          ctx.bezierCurveTo(sz * 0.33, gy + Math.sin(i + p) * 3.2, sz * 0.66, gy - Math.cos(i * 1.4) * 3.2, sz, gy);
+          ctx.stroke();
+        }
+        const jx = ((p * 297 + 140) % (sz - 120)) + 60;
+        ctx.fillStyle = '#160f0a';
+        ctx.fillRect(jx, y0 + 3, 3, ph - 6);
+        ctx.fillRect(0, y0, sz, 4);
+        ctx.fillStyle = 'rgba(182,188,196,0.6)';
+        for (const dx of [-12, 15]) for (const fy of [0.3, 0.7]) {
+          ctx.beginPath(); ctx.arc(jx + dx, y0 + ph * fy, 2.8, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }, true),
+  );
+  const pierDeck = track(
+    new THREE.MeshPhysicalMaterial({
+      map: configTex(pierDeckMap, 2.2, 2.8, aniso),
+      color: '#e6d8c8',
+      roughness: 0.62,
+      metalness: 0.02,
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.48,
       envMapIntensity: 0.55,
     }),
   );
   const bronze = track(
-    new THREE.MeshStandardMaterial({
-      color: '#9c7742',
-      metalness: 0.88,
-      roughness: 0.30,
-      envMapIntensity: 1.05,
+    new THREE.MeshPhysicalMaterial({
+      color: '#a88248',
+      metalness: 0.90,
+      roughness: 0.26,
+      clearcoat: 0.2,
+      clearcoatRoughness: 0.22,
+      envMapIntensity: 1.25,
     }),
   );
   const bronzeDark = track(
     new THREE.MeshStandardMaterial({
-      color: '#1e1b18',
-      metalness: 0.80,
-      roughness: 0.42,
-      envMapIntensity: 0.65,
+      color: '#3a3835',
+      emissive: '#100f0e',
+      emissiveIntensity: 0.45,
+      metalness: 0.84,
+      roughness: 0.32,
+      envMapIntensity: 1.0,
     }),
   );
   const brass = track(
-    new THREE.MeshStandardMaterial({
-      color: '#c29b59',
-      metalness: 0.90,
-      roughness: 0.24,
-      envMapIntensity: 1.1,
+    new THREE.MeshPhysicalMaterial({
+      color: '#cfa660',
+      metalness: 0.94,
+      roughness: 0.26,
+      clearcoat: 0.20,
+      clearcoatRoughness: 0.22,
+      envMapIntensity: 1.30,
     }),
   );
-  // Ultra-clear low-iron museum glazing — crystal clear with crisp delicate edge reflection!
+  // Ultra-clear low-iron museum glazing — crystal clear with crisp whisper edge reflection (zero milky haze or sun-blob!)
   const glassLowIron = track(
     new THREE.MeshPhysicalMaterial({
-      color: '#dce8ec',
+      color: '#d8ecef',
       transparent: true,
-      opacity: 0.045,
-      roughness: 0.08,
-      metalness: 0.02,
-      reflectivity: 0.45,
+      opacity: 0.022,
+      roughness: 0.015,
+      metalness: 0.0,
+      clearcoat: 0.0,
+      reflectivity: 0.14,
       depthWrite: false,
-      envMapIntensity: 0.28,
+      envMapIntensity: 0.10,
       side: THREE.DoubleSide,
     }),
   );
@@ -878,8 +975,9 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
       map: configTex(boulderMaps.map, 2, 2, aniso),
       normalMap: configTex(boulderMaps.normalMap, 2, 2, aniso),
       roughnessMap: configTex(boulderMaps.roughnessMap, 2, 2, aniso),
-      normalScale: new THREE.Vector2(0.95, 0.95),
-      roughness: 0.92,
+      color: '#9a9e96',
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughness: 0.88,
       metalness: 0.0,
     }),
   );
@@ -910,18 +1008,90 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     if (m.roughnessMap) track(m.roughnessMap);
   });
 
+  // Stream REAL CC0 Poly Haven 1K Photogrammetry PBR textures seamlessly in-place!
+  const texLoader = new THREE.TextureLoader();
+  const applyPolyHavenSet = (
+    name: string,
+    targets: Array<{ mat: THREE.MeshStandardMaterial; rx: number; ry: number; normScale: number; rough?: number }>,
+  ) => {
+    const loadMap = (suffix: string, srgb: boolean, cb: (t: THREE.Texture) => void) => {
+      texLoader.load(
+        assetUrl(`/pbr/${name}_${suffix}.webp`),
+        (tex) => {
+          tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+          tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+          tex.anisotropy = aniso;
+          track(tex);
+          cb(tex);
+        },
+        undefined,
+        () => {},
+      );
+    };
+    loadMap('albedo', true, (base) => {
+      for (const { mat, rx, ry } of targets) {
+        const c = base.clone(); c.repeat.set(rx, ry); c.needsUpdate = true; track(c);
+        mat.map = c; mat.needsUpdate = true;
+      }
+    });
+    loadMap('normal', false, (base) => {
+      for (const { mat, rx, ry, normScale } of targets) {
+        const c = base.clone(); c.repeat.set(rx, ry); c.needsUpdate = true; track(c);
+        mat.normalMap = c; mat.normalScale.set(normScale, normScale); mat.needsUpdate = true;
+      }
+    });
+    loadMap('arm', false, (base) => {
+      for (const { mat, rx, ry, rough } of targets) {
+        const c = base.clone(); c.repeat.set(rx, ry); c.needsUpdate = true; track(c);
+        mat.roughnessMap = c;
+        if (rough !== undefined) mat.roughness = rough;
+        mat.needsUpdate = true;
+      }
+    });
+  };
+
+  applyPolyHavenSet('travertine', [
+    { mat: travertine, rx: 1.4, ry: 1.4, normScale: 0.55, rough: 0.80 },
+    { mat: travertineDark, rx: 1.4, ry: 1.4, normScale: 0.55, rough: 0.74 },
+    { mat: travertineFloor, rx: 4.5, ry: 4.5, normScale: 0.24, rough: 0.58 },
+  ]);
+  applyPolyHavenSet('concrete', [
+    { mat: cofferedConcrete, rx: 3.5, ry: 2.0, normScale: 0.65, rough: 0.88 },
+  ]);
+  // Note: Keep crisp procedural horizontal Valser Quarzit, dark honed basaltWall & seamless herringbone oak!
+  applyPolyHavenSet('plaster', [
+    { mat: plasterWarm, rx: 3.2, ry: 2.2, normScale: 0.30, rough: 0.92 },
+    { mat: plasterDark, rx: 3.2, ry: 2.2, normScale: 0.32, rough: 0.86 },
+    { mat: travertineSmooth, rx: 2.0, ry: 2.0, normScale: 0.20, rough: 0.74 },
+  ]);
+  applyPolyHavenSet('pebbles', [
+    { mat: gravel, rx: 5.5, ry: 6.5, normScale: 0.95, rough: 0.94 },
+    { mat: pebbleBed, rx: 3.5, ry: 3.5, normScale: 0.95, rough: 0.62 },
+  ]);
+  applyPolyHavenSet('bark', [
+    { mat: barkOlive, rx: 2.0, ry: 4.0, normScale: 1.05, rough: 0.92 },
+  ]);
+  applyPolyHavenSet('parquet', [
+    { mat: oakParquet, rx: 5.0, ry: 6.0, normScale: 0.42, rough: 0.76 },
+  ]);
+  applyPolyHavenSet('basalt', [
+    { mat: boulderStone, rx: 2.2, ry: 2.2, normScale: 1.25, rough: 0.88 },
+  ]);
+
   return {
     travertine,
     travertineDark,
     travertineSmooth,
     travertineFloor,
     valserQuartzite,
+    valserMonolith,
     plasterWarm,
     plasterDark,
     oakParquet,
     oakBench,
     basaltFloor,
     basaltWall,
+    pierDeck,
     bronze,
     bronzeDark,
     brass,

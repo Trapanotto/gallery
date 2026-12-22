@@ -30,6 +30,7 @@ export interface ArtworksSystem {
   pickables: THREE.Object3D[];
   rotatingSculptures: THREE.Object3D[];
   updateProgressiveTextures: (playerPos: THREE.Vector3) => void;
+  updateVisibility: (camX: number, camZ: number) => void;
   updateAnimations: (time: number) => void;
   getLoadedStats: () => { thumbs: number; full: number; total: number };
   dispose: () => void;
@@ -44,32 +45,33 @@ function drawPlacardCell(
 ): { u0: number; v0: number; u1: number; v1: number } {
   const cols = 5;
   const rows = 20;
-  const cellW = 1024 / cols;
-  const cellH = 1024 / rows;
+  const atlasSize = 2048;
+  const cellW = atlasSize / cols;
+  const cellH = atlasSize / rows;
   const col = cellIndex % cols;
   const row = Math.floor(cellIndex / cols);
   const x = col * cellW;
   const y = row * cellH;
 
   ctx.fillStyle = dark ? '#1a1e25' : '#eae4d8';
-  ctx.fillRect(x + 1, y + 1, cellW - 2, cellH - 2);
-  ctx.strokeStyle = dark ? '#8d7854' : '#b4ac9e';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(x + 2, y + 2, cellW - 4, cellH - 4);
+  ctx.fillRect(x + 2, y + 2, cellW - 4, cellH - 4);
+  ctx.strokeStyle = dark ? '#a68d5f' : '#b4ac9e';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(x + 4, y + 4, cellW - 8, cellH - 8);
 
-  ctx.fillStyle = dark ? '#d1be98' : '#585044';
-  ctx.font = '600 10px Inter, Arial, sans-serif';
-  ctx.fillText(catalogCode, x + 8, y + 16, cellW - 16);
+  ctx.fillStyle = dark ? '#dcc89f' : '#585044';
+  ctx.font = '600 20px Inter, Arial, sans-serif';
+  ctx.fillText(catalogCode, x + 16, y + 32, cellW - 32);
 
   ctx.fillStyle = dark ? '#f6f1e8' : '#181b19';
-  ctx.font = '600 13px "Cormorant Garamond", Georgia, serif';
-  ctx.fillText(title, x + 8, y + 36, cellW - 16);
+  ctx.font = '600 26px "Cormorant Garamond", Georgia, serif';
+  ctx.fillText(title, x + 16, y + 72, cellW - 32);
 
   // Canvas2D is Y-down; Three.js UV is V-up!
-  const u0 = (x + 1) / 1024;
-  const u1 = (x + cellW - 1) / 1024;
-  const vTop = 1 - (y + 1) / 1024;
-  const vBot = 1 - (y + cellH - 1) / 1024;
+  const u0 = (x + 2) / atlasSize;
+  const u1 = (x + cellW - 2) / atlasSize;
+  const vTop = 1 - (y + 2) / atlasSize;
+  const vBot = 1 - (y + cellH - 2) / atlasSize;
   return { u0, v0: vBot, u1, v1: vTop };
 }
 
@@ -87,6 +89,10 @@ export async function buildArtworksAndSculptures(
   onGlbLoaded?: () => void,
 ): Promise<ArtworksSystem> {
   const group = new THREE.Group();
+  const helvetiaGroup = new THREE.Group();
+  const oneiricGroup = new THREE.Group();
+  const centralGroup = new THREE.Group();
+  group.add(helvetiaGroup, oneiricGroup, centralGroup);
   const paintings: MountedPainting[] = [];
   const pickables: THREE.Object3D[] = [];
   const rotatingSculptures: THREE.Object3D[] = [];
@@ -140,16 +146,16 @@ export async function buildArtworksAndSculptures(
     revealMat, darkRevealMat, shadowLightMat, shadowDarkMat, iesLightMat, iesDarkMat,
   );
 
-  // Two compact 1024×1024 placard texture atlases (100 placards each)
+  // Two sharp 2048×2048 placard texture atlases (100 placards each)
   const atlasLightCan = document.createElement('canvas');
-  atlasLightCan.width = atlasLightCan.height = 1024;
+  atlasLightCan.width = atlasLightCan.height = 2048;
   const atlasLightCtx = atlasLightCan.getContext('2d')!;
-  atlasLightCtx.clearRect(0, 0, 1024, 1024);
+  atlasLightCtx.clearRect(0, 0, 2048, 2048);
 
   const atlasDarkCan = document.createElement('canvas');
-  atlasDarkCan.width = atlasDarkCan.height = 1024;
+  atlasDarkCan.width = atlasDarkCan.height = 2048;
   const atlasDarkCtx = atlasDarkCan.getContext('2d')!;
-  atlasDarkCtx.clearRect(0, 0, 1024, 1024);
+  atlasDarkCtx.clearRect(0, 0, 2048, 2048);
 
   let lightPlacardIdx = 0;
   let darkPlacardIdx = 0;
@@ -248,7 +254,7 @@ export async function buildArtworksAndSculptures(
     canvasMesh.applyMatrix4(worldMat);
     canvasMesh.userData.art = art;
     canvasMesh.userData.slot = slot;
-    group.add(canvasMesh);
+    (isDark ? oneiricGroup : helvetiaGroup).add(canvasMesh);
 
     paintings.push({ slot, art, mesh: canvasMesh, material: canvasMat, loadedLevel: 'none' });
     pickables.push(canvasMesh);
@@ -260,6 +266,7 @@ export async function buildArtworksAndSculptures(
     cast = false,
     receive = false,
     skipGTAO = false,
+    targetParent: THREE.Object3D = group,
   ) => {
     if (!geos.length) return;
     const merged = mergeGeometries(geos, false);
@@ -270,16 +277,16 @@ export async function buildArtworksAndSculptures(
     mesh.castShadow = cast;
     mesh.receiveShadow = receive;
     if (skipGTAO) mesh.userData.skipGTAO = true;
-    group.add(mesh);
+    targetParent.add(mesh);
   };
 
   const atlasLightTex = new THREE.CanvasTexture(atlasLightCan);
   atlasLightTex.colorSpace = THREE.SRGBColorSpace;
-  atlasLightTex.anisotropy = 4;
+  atlasLightTex.anisotropy = 8;
   atlasLightTex.needsUpdate = true;
   const atlasDarkTex = new THREE.CanvasTexture(atlasDarkCan);
   atlasDarkTex.colorSpace = THREE.SRGBColorSpace;
-  atlasDarkTex.anisotropy = 4;
+  atlasDarkTex.anisotropy = 8;
   atlasDarkTex.needsUpdate = true;
   const placardLightMat = new THREE.MeshBasicMaterial({
     map: atlasLightTex, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
@@ -289,16 +296,16 @@ export async function buildArtworksAndSculptures(
   });
   disposables.push(atlasLightTex, atlasDarkTex, placardLightMat, placardDarkMat);
 
-  mountMerged(backingLightGeos, revealMat, false, true, false);
-  mountMerged(backingDarkGeos, darkRevealMat, false, true, false);
-  mountMerged(frameOakGeos, mats.oakBench, false, true, false);
-  mountMerged(frameBronzeGeos, mats.bronze, false, true, false);
-  mountMerged(shadowLightGeos, shadowLightMat, false, false, true);
-  mountMerged(shadowDarkGeos, shadowDarkMat, false, false, true);
-  mountMerged(iesLightGeos, iesLightMat, false, false, true);
-  mountMerged(iesDarkGeos, iesDarkMat, false, false, true);
-  mountMerged(placardLightGeos, placardLightMat, false, false, true);
-  mountMerged(placardDarkGeos, placardDarkMat, false, false, true);
+  mountMerged(backingLightGeos, revealMat, false, true, false, helvetiaGroup);
+  mountMerged(backingDarkGeos, darkRevealMat, false, true, false, oneiricGroup);
+  mountMerged(frameOakGeos, mats.oakBench, false, true, false, helvetiaGroup);
+  mountMerged(frameBronzeGeos, mats.bronze, false, true, false, group);
+  mountMerged(shadowLightGeos, shadowLightMat, false, false, true, helvetiaGroup);
+  mountMerged(shadowDarkGeos, shadowDarkMat, false, false, true, oneiricGroup);
+  mountMerged(iesLightGeos, iesLightMat, false, false, true, helvetiaGroup);
+  mountMerged(iesDarkGeos, iesDarkMat, false, false, true, oneiricGroup);
+  mountMerged(placardLightGeos, placardLightMat, false, false, true, helvetiaGroup);
+  mountMerged(placardDarkGeos, placardDarkMat, false, false, true, oneiricGroup);
 
   onProgress?.(60);
 
@@ -357,13 +364,32 @@ export async function buildArtworksAndSculptures(
       modelRoot.position.z -= center.z;
       modelRoot.position.y -= scaledBox.min.y;
 
+      const isHeavyWingGlb = spec.id === 'helv-alpine' || spec.id === 'helv-fondue' || spec.id === 'oneiric-wheel' || (spec.url ?? '').includes('alpine-house') || (spec.url ?? '').includes('fondue-caquelon') || (spec.url ?? '').includes('dream-wheel');
       modelRoot.traverse((o) => {
         if (o instanceof THREE.Mesh) {
           o.castShadow = true;
           o.receiveShadow = true;
+          if (isHeavyWingGlb) o.userData.skipReflector = true;
           const ms = Array.isArray(o.material) ? o.material : [o.material];
           for (const m of ms) {
-            if (m instanceof THREE.MeshStandardMaterial) m.envMapIntensity = 1.25;
+            if (m instanceof THREE.MeshStandardMaterial) {
+              if (spec.id === 'oneiric-clock') {
+                const luma = m.color.r * 0.299 + m.color.g * 0.587 + m.color.b * 0.114;
+                if (m.metalness > 0.35) {
+                  m.metalness = 0.92;
+                  m.roughness = 0.22;
+                  m.envMapIntensity = 1.6;
+                } else if (luma > 0.5) {
+                  m.color.multiplyScalar(0.80);
+                  m.roughness = 0.44;
+                  m.envMapIntensity = 0.65;
+                } else {
+                  m.envMapIntensity = 1.25;
+                }
+              } else {
+                m.envMapIntensity = 1.25;
+              }
+            }
           }
         }
       });
@@ -386,10 +412,15 @@ export async function buildArtworksAndSculptures(
       const neckGeo = new THREE.CylinderGeometry(0.14, 0.24, 0.48, 32);
       const neck = new THREE.Mesh(neckGeo, mats.brass);
       neck.position.y = 0.88;
-      const coreGeo = new THREE.SphereGeometry(0.52, 40, 28);
-      const coreMat = mats.travertineSmooth.clone();
-      coreMat.roughness = 0.34;
-      coreMat.color.set('#f0ebe1');
+      const coreGeo = new THREE.SphereGeometry(0.52, 48, 32);
+      const coreMat = new THREE.MeshPhysicalMaterial({
+        color: '#252a33',
+        roughness: 0.14,
+        metalness: 0.28,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.08,
+        envMapIntensity: 1.45,
+      });
       const core = new THREE.Mesh(coreGeo, coreMat);
       core.position.y = 1.88;
       const r1Geo = new THREE.TorusGeometry(0.92, 0.048, 16, 72);
@@ -432,7 +463,9 @@ export async function buildArtworksAndSculptures(
       normalizeAndMount(swissSculpture(spec.proceduralCategory ?? 0));
     }
 
-    group.add(scGroup);
+    if (spec.x < -16) helvetiaGroup.add(scGroup);
+    else if (spec.x > 16) oneiricGroup.add(scGroup);
+    else centralGroup.add(scGroup);
   }
 
   onProgress?.(85);
@@ -530,6 +563,16 @@ export async function buildArtworksAndSculptures(
     pickables,
     rotatingSculptures,
     updateProgressiveTextures,
+    updateVisibility: (camX: number, camZ: number) => {
+      const inWC = camX > 8.4 && camZ > 16.4;
+      const inVault = camX < -8.4 && camZ > 16.4;
+      const inSouthOut = camZ > 25.0;
+      const inNorthOut = camZ < -37.2;
+      const inEntry = camZ > 16.2 && Math.abs(camX) < 8.5;
+      helvetiaGroup.visible = !inWC && !inVault && !inSouthOut && !inNorthOut && !inEntry && camX < 16.5;
+      oneiricGroup.visible = !inWC && !inVault && !inSouthOut && !inNorthOut && !inEntry && camX > -16.5;
+      centralGroup.visible = !inWC && !inVault && !inNorthOut;
+    },
     updateAnimations: (time: number) => {
       for (let i = 0; i < rotatingSculptures.length; i++) {
         const sc = rotatingSculptures[i];

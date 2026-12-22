@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { loadPHModel } from './ph-models.ts';
 
 export interface FoliageSystem {
   group: THREE.Group;
@@ -60,8 +61,8 @@ function createBotanicalSprigTexture(species: 'olive' | 'birch'): THREE.CanvasTe
       grad.addColorStop(0, base);
       grad.addColorStop(1, tip);
     } else {
-      const base = shadeMix > 0.55 ? '#5b7b38' : shadeMix > 0.3 ? '#42612b' : '#334d22';
-      const tip = shadeMix > 0.55 ? '#92b053' : '#6c8d3e';
+      const base = shadeMix > 0.55 ? '#446c29' : shadeMix > 0.3 ? '#345622' : '#2d4e1e';
+      const tip = shadeMix > 0.55 ? '#668d36' : '#4f732d';
       grad.addColorStop(0, base);
       grad.addColorStop(1, tip);
     }
@@ -246,8 +247,8 @@ function buildSculpturalTree(opts: TreeOptions) {
 
   for (let i = 0; i < primaryCount; i++) {
     const baseAngle = (i / primaryCount) * Math.PI * 2 + (rand() - 0.5) * 0.55;
-    const spread = species === 'olive' ? 0.56 + rand() * 0.25 : 0.32 + rand() * 0.2;
-    const len = height * (species === 'olive' ? 0.46 + rand() * 0.16 : 0.44 + rand() * 0.18);
+    const spread = species === 'olive' ? 0.44 + rand() * 0.20 : 0.26 + rand() * 0.16;
+    const len = height * (species === 'olive' ? 0.36 + rand() * 0.12 : 0.36 + rand() * 0.14);
 
     const pDir = new THREE.Vector3(Math.cos(baseAngle) * Math.sin(spread), Math.cos(spread), Math.sin(baseAngle) * Math.sin(spread)).normalize();
     const pMid = forkOrigin
@@ -310,18 +311,26 @@ function buildSculpturalTree(opts: TreeOptions) {
     posAttr.setZ(i, -(px * px * 0.24 + py * py * 0.14));
   }
   cardGeo.computeVertexNormals();
+  // Gently bend leaf card normals outward/upward for soft continuous volumetric crown shading
+  const nAttr = cardGeo.attributes.normal as THREE.BufferAttribute;
+  for (let i = 0; i < nAttr.count; i++) {
+    const px = posAttr.getX(i);
+    const v = new THREE.Vector3(px * 0.75 + nAttr.getX(i) * 0.35, 0.72, 0.52).normalize();
+    nAttr.setXYZ(i, v.x, v.y, v.z);
+  }
+  nAttr.needsUpdate = true;
 
   const uTimeUniform = { value: 0 };
   const leafMat = new THREE.MeshStandardMaterial({
     map: sprigTexture,
     alphaTest: 0.42,
     side: THREE.DoubleSide,
-    roughness: species === 'olive' ? 0.68 : 0.60,
+    roughness: species === 'olive' ? 0.68 : 0.62,
     metalness: 0.0,
-    envMapIntensity: 0.55,
+    envMapIntensity: 0.44,
     // Subtle backlit subsurface glow mimicking sunlit skylight shining through translucent leaves
-    emissive: species === 'olive' ? '#364429' : '#355022',
-    emissiveIntensity: 0.24,
+    emissive: species === 'olive' ? '#2c3820' : '#223818',
+    emissiveIntensity: 0.16,
   });
   leafMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = uTimeUniform;
@@ -347,7 +356,7 @@ function buildSculpturalTree(opts: TreeOptions) {
 
   // Compute crown bounding center for realistic sun-top vs interior AO shading
   const crownCenter = new THREE.Vector3(0, height * 0.62, 0);
-  const sprigsPerTip = species === 'olive' ? 22 : 20;
+  const sprigsPerTip = species === 'olive' ? 22 : 26;
   const totalInstances = canopyTips.length * sprigsPerTip;
   const leafInst = new THREE.InstancedMesh(cardGeo, leafMat, totalInstances);
   leafInst.castShadow = true;
@@ -373,7 +382,7 @@ function buildSculpturalTree(opts: TreeOptions) {
         rand() * Math.PI * 2,
         (rand() - 0.5) * 1.15,
       );
-      const scale = 0.86 + rand() * 0.52;
+      const scale = (species === 'birch' ? 0.99 : 0.86) + rand() * 0.56;
       dummy.scale.setScalar(scale);
       dummy.updateMatrix();
       leafInst.setMatrixAt(idx, dummy.matrix);
@@ -381,7 +390,7 @@ function buildSculpturalTree(opts: TreeOptions) {
       // Rich natural botanical color contrast: deep cool-shaded interior, warm sunlit crown
       const distOut = dummy.position.distanceTo(crownCenter) / (height * 0.52);
       const sunLift = THREE.MathUtils.clamp((dummy.position.y - height * 0.4) / (height * 0.45), 0, 1);
-      const ao = THREE.MathUtils.clamp(0.46 + distOut * 0.34 + sunLift * 0.24 + (rand() - 0.5) * 0.14, 0.38, 1.04);
+      const ao = THREE.MathUtils.clamp(0.28 + distOut * 0.44 + sunLift * 0.28 + (rand() - 0.5) * 0.12, 0.28, 0.98);
       if (species === 'olive') {
         color.setRGB(0.66 * ao, 0.74 * ao, 0.56 * ao);
       } else {
@@ -396,6 +405,7 @@ function buildSculpturalTree(opts: TreeOptions) {
 
   const group = new THREE.Group();
   group.add(trunkMesh, leafInst);
+
   return {
     group,
     uTimeUniform,
@@ -407,59 +417,35 @@ function buildSculpturalTree(opts: TreeOptions) {
   };
 }
 
-/**
- * Generates smooth, stratified organic limestone courtyard boulder geometry (subdiv 4, zero faceting).
- */
-function buildBoulder(radius: number, seed: number): THREE.BufferGeometry {
-  const geo = new THREE.IcosahedronGeometry(radius, 4);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  const rand = mulberry32(seed);
-  const p1 = rand() * 6.28;
-  const p2 = rand() * 6.28;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const n =
-      Math.sin(x * 2.2 + p1) * Math.cos(z * 1.9 + p2) * 0.17 +
-      Math.sin(y * 3.8 + x * 1.7) * 0.075 +
-      Math.cos(z * 3.1 - y * 2.2) * 0.055;
-    const flattenY = y < 0 ? 0.42 : 0.68;
-    pos.setXYZ(i, x * (1 + n), y * flattenY * (1 + n * 0.55), z * (1 + n));
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
 export function createCourtyardFoliage(
   barkOlive: THREE.MeshStandardMaterial,
   barkBirch: THREE.MeshStandardMaterial,
-  boulderMat: THREE.MeshStandardMaterial,
+  _boulderMat: THREE.MeshStandardMaterial,
 ): FoliageSystem {
   const group = new THREE.Group();
   const oliveSprig = createBotanicalSprigTexture('olive');
   const birchSprig = createBotanicalSprigTexture('birch');
 
-  // Sculptural Mediterranean Olive Tree seated cleanly on east gravel bed clear of rill curb
+  // Sculptural Mediterranean Olive Tree seated squarely inside courtyard (zero glass poke-through!)
   const olive = buildSculpturalTree({
     species: 'olive',
-    height: 6.8,
+    height: 5.2,
     seed: 101,
     barkMaterial: barkOlive,
     sprigTexture: oliveSprig,
   });
-  olive.group.position.set(-33.4, 0.0, -7.6);
+  olive.group.position.set(-34.8, 0.0, -7.2);
   group.add(olive.group);
 
   // Secondary graceful Silver Alpine Birch framing the opposite side of the rill
   const birch = buildSculpturalTree({
     species: 'birch',
-    height: 8.6,
+    height: 6.2,
     seed: 211,
     barkMaterial: barkBirch,
     sprigTexture: birchSprig,
   });
-  birch.group.position.set(-39.6, 0.0, -3.2);
+  birch.group.position.set(-38.5, 0.0, -3.9);
   group.add(birch.group);
 
   // Soft feathered radial mossy soil decal blending seamlessly into the raked gravel (no hard brown pancake!)
@@ -478,15 +464,31 @@ export function createCourtyardFoliage(
   const soilGeo = new THREE.PlaneGeometry(3.1, 3.1);
   soilGeo.rotateX(-Math.PI / 2);
   const s1 = new THREE.Mesh(soilGeo, soilMat);
-  s1.position.set(-33.4, 0.015, -7.6);
+  s1.position.set(-34.8, 0.015, -7.2);
   s1.userData.skipGTAO = true;
   const s2 = new THREE.Mesh(soilGeo, soilMat);
   s2.scale.setScalar(0.88);
-  s2.position.set(-39.6, 0.015, -3.2);
+  s2.position.set(-38.5, 0.015, -3.9);
   s2.userData.skipGTAO = true;
   group.add(s1, s2);
 
-  // Stratified Jura limestone boulders nestled deep into the gravel (clear of pond curb!)
+  // Soft radial dark gravel contact-shadow decal grounding boulders & shrubs solidly!
+  const csCan = document.createElement('canvas');
+  csCan.width = csCan.height = 128;
+  const csCtx = csCan.getContext('2d')!;
+  const csg = csCtx.createRadialGradient(64, 64, 6, 64, 64, 64);
+  csg.addColorStop(0, 'rgba(28,26,22,0.72)');
+  csg.addColorStop(0.55, 'rgba(28,26,22,0.34)');
+  csg.addColorStop(1, 'rgba(28,26,22,0.0)');
+  csCtx.fillStyle = csg;
+  csCtx.fillRect(0, 0, 128, 128);
+  const boulderCsTex = new THREE.CanvasTexture(csCan);
+  boulderCsTex.colorSpace = THREE.SRGBColorSpace;
+  const boulderCsMat = new THREE.MeshBasicMaterial({ map: boulderCsTex, transparent: true, depthWrite: false });
+  const boulderCsGeo = new THREE.PlaneGeometry(1, 1);
+  boulderCsGeo.rotateX(-Math.PI / 2);
+
+  // Ground contact-shadow decals for photogrammetry mossy rock clusters (real scanned GLBs loaded below!)
   const boulderSpecs: Array<[number, number, number, number, number]> = [
     [-32.1, 0.06, -4.6, 0.68, 11],
     [-39.8, 0.08, -8.8, 0.80, 23],
@@ -494,15 +496,19 @@ export function createCourtyardFoliage(
     [-31.6, 0.05, -1.6, 0.52, 43],
     [-40.2, 0.06, -1.0, 0.60, 59],
   ];
-  const boulderGeos: THREE.BufferGeometry[] = [];
-  for (const [bx, by, bz, br, bs] of boulderSpecs) {
-    const bg = buildBoulder(br, bs);
-    boulderGeos.push(bg);
-    const bm = new THREE.Mesh(bg, boulderMat);
-    bm.position.set(bx, by, bz);
-    bm.castShadow = true;
-    bm.receiveShadow = true;
-    group.add(bm);
+  for (const [bx, , bz, br] of boulderSpecs) {
+    const bcs = new THREE.Mesh(boulderCsGeo, boulderCsMat);
+    bcs.scale.setScalar(br * 2.5);
+    bcs.position.set(bx, 0.012, bz);
+    bcs.userData.skipGTAO = true;
+    group.add(bcs);
+  }
+  for (const [sx, sz, scSz] of [[-31.6, -11.4, 1.55], [-40.6, -11.2, 1.70], [-31.8, -0.8, 1.45]]) {
+    const scs = new THREE.Mesh(boulderCsGeo, boulderCsMat);
+    scs.scale.setScalar(scSz);
+    scs.position.set(sx, 0.012, sz);
+    scs.userData.skipGTAO = true;
+    group.add(scs);
   }
 
   // Dense natural arching ornamental grass tussock clumps nestled around boulders & rill edge
@@ -583,6 +589,44 @@ export function createCourtyardFoliage(
     group.add(m);
   });
 
+  // Stream REAL studio-scanned Poly Haven CC0 Botanical Understory & Mossy Alpine Rocks into Courtyard!
+  loadPHModel('calathea_orbifolia_01', { targetHeight: 0.78, castShadow: true, doubleSideFoliage: true })
+    .then((proto) => {
+      for (const [cx, cz, s, ry] of [[-32.6, -3.4, 1.05, 0.4], [-34.0, -9.8, 0.92, 1.8], [-39.4, -9.2, 1.12, 2.7], [-38.8, -1.8, 0.88, 0.9], [-32.2, -7.2, 0.96, 3.6]]) {
+        const p = proto.clone(true); p.position.set(cx, 0, cz); p.scale.setScalar(s); p.rotation.y = ry; group.add(p);
+      }
+    }).catch(() => {});
+  loadPHModel('fern_02', { targetHeight: 0.68, castShadow: true, doubleSideFoliage: true })
+    .then((proto) => {
+      for (const [fx, fz, s, ry] of [[-33.6, -5.0, 1.0, 0.6], [-34.6, -1.9, 0.85, 2.1], [-38.9, -6.4, 1.08, 1.3], [-40.4, -4.6, 0.9, 3.9], [-32.4, -10.2, 0.92, 0.2], [-39.8, -1.2, 0.82, 4.4]]) {
+        const p = proto.clone(true); p.position.set(fx, 0, fz); p.scale.setScalar(s); p.rotation.y = ry; group.add(p);
+      }
+    }).catch(() => {});
+  loadPHModel('shrub_02', { targetHeight: 1.15, castShadow: true, doubleSideFoliage: true })
+    .then((proto) => {
+      for (const [sx, sz, s, ry] of [[-31.6, -11.4, 1.0, 0.5], [-40.6, -11.2, 1.1, 2.2], [-31.8, -0.8, 0.92, 1.6]]) {
+        const p = proto.clone(true); p.position.set(sx, 0, sz); p.scale.setScalar(s); p.rotation.y = ry; group.add(p);
+      }
+    }).catch(() => {});
+  loadPHModel('rock_moss_set_01', { targetHeight: 0.68, castShadow: true })
+    .then((proto) => {
+      const placements: Array<[number, number, number, number, number]> = [
+        [-32.1, -0.02, -4.6, 1.18, 0.3],
+        [-39.8, -0.02, -8.8, 1.35, 1.9],
+        [-36.5, -0.02, -11.9, 0.92, 3.1],
+        [-31.6, -0.02, -1.6, 0.88, 4.4],
+        [-40.2, -0.02, -1.0, 1.05, 5.2],
+        [-34.1, -0.02, -4.2, 0.95, 0.8],
+      ];
+      for (const [rx, ry, rz, s, rotY] of placements) {
+        const r = proto.clone(true);
+        r.position.set(rx, ry, rz);
+        r.scale.setScalar(s);
+        r.rotation.y = rotY;
+        group.add(r);
+      }
+    }).catch(() => {});
+
   return {
     group,
     update: (time: number) => {
@@ -596,8 +640,10 @@ export function createCourtyardFoliage(
       birchSprig.dispose();
       soilTex.dispose();
       soilGeo.dispose();
+      boulderCsTex.dispose();
+      boulderCsGeo.dispose();
+      boulderCsMat.dispose();
       soilMat.dispose();
-      boulderGeos.forEach((g) => g.dispose());
       bladeGeo.dispose();
       grassMat.dispose();
       stepGeo.dispose();
