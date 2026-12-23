@@ -6,7 +6,7 @@
  */
 import type { SurfaceType } from './navigation.ts';
 
-export type SoundEffectKind = 'door' | 'secret' | 'flush' | 'faucet' | 'chime' | 'bell' | 'switch' | 'splash' | 'oar';
+export type SoundEffectKind = 'door' | 'secret' | 'flush' | 'faucet' | 'chime' | 'bell' | 'switch' | 'splash' | 'oar' | 'page';
 
 export interface MuseumAudio {
   enable: () => void;
@@ -277,6 +277,23 @@ export function createMuseumAudio(): MuseumAudio {
       src.connect(lp).connect(g).connect(ctx.destination);
       src.start(now);
       src.stop(now + 0.48);
+    } else if (kind === 'page') {
+      // Crisp soft paper page-turn rustle
+      const buf = createNoiseBuffer(ctx, 0.14);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1900, now);
+      bp.frequency.exponentialRampToValueAtTime(980, now + 0.11);
+      bp.Q.value = 0.85;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.11, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+      src.connect(bp).connect(g).connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.13);
     } else if (kind === 'door' || kind === 'faucet') {
       const buf = createNoiseBuffer(ctx, 0.32);
       const src = ctx.createBufferSource();

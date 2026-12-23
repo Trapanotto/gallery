@@ -39,6 +39,15 @@ float wFbm(vec2 p) {
   }
   return v;
 }
+float wFbm2(vec2 p) {
+  mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+  return 0.62 * wNoise(p) + 0.38 * wNoise(rot * p * 2.07 + vec2(1.7, 9.2));
+}
+float lakeSwell(vec2 xz, float t, float freq, float speed) {
+  vec2 p1 = xz * freq + vec2(t * speed, t * speed * 0.63);
+  vec2 p2 = mat2(0.76, -0.65, 0.65, 0.76) * xz * (freq * 1.67) + vec2(-t * speed * 0.81, t * speed * 1.12);
+  return wFbm2(p1) * 0.60 + wFbm2(p2) * 0.40;
+}
 float waterHeight(vec2 xz, float t, float freq, float speed) {
   vec2 p1 = xz * freq + vec2(t * speed, t * speed * 0.63);
   vec2 p2 = mat2(0.76, -0.65, 0.65, 0.76) * xz * (freq * 1.67) + vec2(-t * speed * 0.81, t * speed * 1.12);
@@ -377,19 +386,23 @@ export function createAlpineLakeSurface(width = 640, depth = 340): AnimatedWater
       void main() {
         float dist = length(cameraPosition - vWorldPos);
         float eps = clamp(0.18 + dist * 0.002, 0.18, 1.2);
-        float hC = waterHeight(vWorldPos.xz, uTime, 0.055, 0.09);
-        float hX = waterHeight(vWorldPos.xz + vec2(eps, 0.0), uTime, 0.055, 0.09);
-        float hZ = waterHeight(vWorldPos.xz + vec2(0.0, eps), uTime, 0.055, 0.09);
-        float hCross = waterHeight(mat2(0.54, -0.84, 0.84, 0.54) * vWorldPos.xz, uTime * 1.12, 0.14, 0.10);
-        float hCrossX = waterHeight(mat2(0.54, -0.84, 0.84, 0.54) * (vWorldPos.xz + vec2(eps, 0.0)), uTime * 1.12, 0.14, 0.10);
-        float hCrossZ = waterHeight(mat2(0.54, -0.84, 0.84, 0.54) * (vWorldPos.xz + vec2(0.0, eps)), uTime * 1.12, 0.14, 0.10);
-        float hCap = waterHeight(mat2(0.28, 0.96, -0.96, 0.28) * vWorldPos.xz, uTime * 1.45, 0.42, 0.14);
-        float hCapX = waterHeight(mat2(0.28, 0.96, -0.96, 0.28) * (vWorldPos.xz + vec2(eps * 0.5, 0.0)), uTime * 1.45, 0.42, 0.14);
-        float hCapZ = waterHeight(mat2(0.28, 0.96, -0.96, 0.28) * (vWorldPos.xz + vec2(0.0, eps * 0.5)), uTime * 1.45, 0.42, 0.14);
+        float hC = lakeSwell(vWorldPos.xz, uTime, 0.055, 0.09);
+        float hX = lakeSwell(vWorldPos.xz + vec2(eps, 0.0), uTime, 0.055, 0.09);
+        float hZ = lakeSwell(vWorldPos.xz + vec2(0.0, eps), uTime, 0.055, 0.09);
+        vec2 crossXz = mat2(0.54, -0.84, 0.84, 0.54) * vWorldPos.xz * 0.14 + vec2(uTime * 0.09, -uTime * 0.07);
+        float hCross = wFbm2(crossXz);
+        float hCrossX = wFbm2(crossXz + vec2(eps * 0.14, 0.0));
+        float hCrossZ = wFbm2(crossXz + vec2(0.0, eps * 0.14));
+        vec2 capXz = mat2(0.28, 0.96, -0.96, 0.28) * vWorldPos.xz * 0.42 + vec2(uTime * 0.14, uTime * 0.10);
+        float hCap = wNoise(capXz);
+        float hCapX = wNoise(capXz + vec2(eps * 0.21, 0.0));
+        float hCapZ = wNoise(capXz + vec2(0.0, eps * 0.21));
+        // Slow-drifting capillary wind-gust patches alternating glassy mirror lanes with breezy ripples
+        float windGust = mix(0.38, 1.35, smoothstep(0.28, 0.76, wFbm2(vWorldPos.xz * 0.018 + vec2(uTime * 0.04, -uTime * 0.025))));
         vec3 n = normalize(vec3(
-          ((hC - hX) * 0.58 + (hCross - hCrossX) * 0.30 + (hCap - hCapX) * 0.22),
+          ((hC - hX) * 0.58 + (hCross - hCrossX) * 0.30 + (hCap - hCapX) * 0.22 * windGust),
           1.0,
-          ((hC - hZ) * 0.58 + (hCross - hCrossZ) * 0.30 + (hCap - hCapZ) * 0.22)
+          ((hC - hZ) * 0.58 + (hCross - hCrossZ) * 0.30 + (hCap - hCapZ) * 0.22 * windGust)
         ));
 
         vec3 V = normalize(cameraPosition - vWorldPos);
@@ -397,20 +410,28 @@ export function createAlpineLakeSurface(width = 640, depth = 340): AnimatedWater
         float fresnel = 0.04 + 0.96 * pow(1.0 - NdotV, 4.2);
 
         vec3 R = reflect(-V, n);
-        // Deep crisp alpine mountain & conifer shoreline reflection near banks (zero empty plastic water!)
+        // Deep crisp alpine mountain, alpenglow ridge & conifer shoreline reflection near banks
         vec3 skyRefl = mix(uSkyHorizon * 0.64, uSkyZenith * 0.84, pow(clamp(R.y, 0.0, 1.0), 0.58));
         float mBand = smoothstep(0.01, 0.12, R.y) * (1.0 - smoothstep(0.12, 0.34, R.y));
-        skyRefl = mix(skyRefl, vec3(0.04, 0.07, 0.11), mBand * 0.84);
+        float mCrest = smoothstep(0.16, 0.29, R.y) * (1.0 - smoothstep(0.29, 0.36, R.y));
+        float ridgeGlowNoise = smoothstep(0.36, 0.78, wNoise(vec2(vWorldPos.x * 0.045 + R.x * 4.5, vWorldPos.z * 0.012)));
+        vec3 mountainReflCol = mix(vec3(0.04, 0.07, 0.11), uSunColor * 0.30, mCrest * ridgeGlowNoise);
+        skyRefl = mix(skyRefl, mountainReflCol, mBand * 0.84);
         float bankMask = smoothstep(22.0, 82.0, abs(vWorldPos.x)) * smoothstep(-46.0, -92.0, vWorldPos.z) * (1.0 - smoothstep(0.08, 0.30, R.y));
         float pineBreak = 0.72 + 0.28 * wNoise(vec2(vWorldPos.x * 0.28 + n.x * 3.0, vWorldPos.z * 0.08));
         skyRefl = mix(skyRefl, vec3(0.025, 0.068, 0.048) * pineBreak, bankMask * 0.88);
 
-        // Subtle shoreline depth absorption + faint icy shoreline foam tint right near bank
-        float shoreProx = smoothstep(-78.0, -52.0, vWorldPos.z) + smoothstep(38.0, 74.0, abs(vWorldPos.x)) * 0.65;
-        vec3 waterAbsorb = mix(uDeepColor * 0.28, vec3(0.025, 0.06, 0.09), clamp(shoreProx * 0.62, 0.0, 0.75));
-        float foamNoise = wNoise(vWorldPos.xz * 1.1 + vec2(uTime * 0.08, 0.0));
-        float shoreFoam = smoothstep(0.76, 0.98, shoreProx) * smoothstep(0.45, 0.75, foamNoise) * 0.22;
-        vec3 col = mix(waterAbsorb, skyRefl * 0.74, clamp(fresnel * 0.92, 0.12, 0.90)) + vec3(0.72, 0.78, 0.84) * shoreFoam;
+        // Beer-Lambert glacial depth absorption (emerald-turquoise shallows -> Prussian deep alpine blue)
+        float shoreDepth = smoothstep(-50.0, -96.0, vWorldPos.z) * (1.0 - smoothstep(26.0, 76.0, abs(vWorldPos.x)) * 0.72);
+        float depthTrans = exp(-shoreDepth * 2.2);
+        vec3 shallowGlacial = vec3(0.032, 0.115, 0.125);
+        vec3 waterAbsorb = mix(uDeepColor * 0.30, shallowGlacial, depthTrans);
+        // Delicate organic lapping shoreline foam along banks and near pier
+        float shoreProx = smoothstep(-76.0, -51.0, vWorldPos.z) + smoothstep(38.0, 74.0, abs(vWorldPos.x)) * 0.65;
+        float foamWave = wNoise(vWorldPos.xz * 1.15 + vec2(uTime * 0.09, -uTime * 0.05));
+        float foamFine = wNoise(vWorldPos.xz * 3.2 - vec2(uTime * 0.14, uTime * 0.07));
+        float shoreFoam = smoothstep(0.78, 0.99, shoreProx) * smoothstep(0.46, 0.78, foamWave * 0.68 + foamFine * 0.32) * 0.18;
+        vec3 col = mix(waterAbsorb, skyRefl * 0.76, clamp(fresnel * 0.92, 0.12, 0.90)) + vec3(0.76, 0.83, 0.88) * shoreFoam;
 
         // Rippled dark Alpine conifer shoreline reflections mirroring BOTH forested lake banks (domain-warped FBM, ZERO zebra stripes!)
         float reflX = abs(vWorldPos.x) + n.x * 8.5;
@@ -423,9 +444,8 @@ export function createAlpineLakeSurface(width = 640, depth = 340): AnimatedWater
           * (1.0 - smoothstep(-165.0, -230.0, vWorldPos.z));
         col = mix(col, vec3(0.018, 0.048, 0.036) * rippleBand, pineReflMask * 0.86);
 
-        // Soft broad atmospheric sun sheen (zero harsh floating white pinprick orbs on water!)
-        float hFine = waterHeight(vWorldPos.xz, uTime * 1.15, 0.32, 0.18);
-        vec3 nGlint = normalize(n + vec3((hFine - 0.5) * 0.28, 0.0, (hC - 0.5) * 0.20));
+        // Soft broad atmospheric sun sheen (reuses hCap directly — zero redundant waterHeight evaluations!)
+        vec3 nGlint = normalize(n + vec3((hCap - 0.5) * 0.28, 0.0, (hC - 0.5) * 0.20));
         vec3 H = normalize(uSunDir + V);
         float glitterMask = smoothstep(0.40, 0.82, wNoise(vWorldPos.xz * 0.22 + vec2(uTime * 0.28, -uTime * 0.22)));
         float specPath = pow(max(dot(nGlint, H), 0.0), 32.0) * 0.16 * (0.45 + 0.55 * glitterMask);

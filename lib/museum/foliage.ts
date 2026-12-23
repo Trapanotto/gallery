@@ -724,77 +724,184 @@ export function createCourtyardFoliage(
       }
     }).catch(() => {});
 
-  // Lush Sunlit Conservatory Trailing Ivy hugging upper steel transoms & gently draping mullions!
+  // Rebuilt Courtyard Conservatory Ivy: dense heart-shaped ivy cluster texture + horizontal transom runner vines + asymmetrical swags + 6 butterflies!
+  const createIvyClusterTexture = () => {
+    const sz = 512;
+    const c = document.createElement('canvas');
+    c.width = c.height = sz;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, sz, sz);
+    const r = mulberry32(319);
+    const drawIvyLeaf = (cx: number, cy: number, rad: number, ang: number, mixShade: number) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(ang);
+      const g = ctx.createRadialGradient(0, -rad * 0.15, rad * 0.08, 0, 0, rad * 1.15);
+      if (mixShade > 0.55) {
+        g.addColorStop(0, '#5a8238'); g.addColorStop(1, '#315022');
+      } else {
+        g.addColorStop(0, '#3e6228'); g.addColorStop(1, '#203616');
+      }
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(0, rad * 0.72);
+      ctx.bezierCurveTo(-rad * 0.95, rad * 0.45, -rad * 1.1, -rad * 0.1, -rad * 0.62, -rad * 0.34);
+      ctx.bezierCurveTo(-rad * 0.52, -rad * 0.78, -rad * 0.25, -rad * 0.75, 0, -rad * 1.05);
+      ctx.bezierCurveTo(rad * 0.25, -rad * 0.75, rad * 0.52, -rad * 0.78, rad * 0.62, -rad * 0.34);
+      ctx.bezierCurveTo(rad * 1.1, -rad * 0.1, rad * 0.95, rad * 0.45, 0, rad * 0.72);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(182,208,140,0.42)';
+      ctx.lineWidth = Math.max(1.5, rad * 0.045);
+      ctx.beginPath(); ctx.moveTo(0, rad * 0.6); ctx.lineTo(0, -rad * 0.85); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, rad * 0.18); ctx.lineTo(-rad * 0.52, -rad * 0.18); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, rad * 0.18); ctx.lineTo(rad * 0.52, -rad * 0.18); ctx.stroke();
+      ctx.restore();
+    };
+    // Dense overlapping rosette cluster filling ~75% of texture alpha cleanly
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2 + (r() - 0.5) * 0.35;
+      const d = (0.10 + r() * 0.28) * sz;
+      drawIvyLeaf(sz * 0.5 + Math.cos(a) * d, sz * 0.5 + Math.sin(a) * d, 56 + r() * 34, a + (r() - 0.5) * 0.6, r());
+    }
+    drawIvyLeaf(sz * 0.5, sz * 0.5, 72, (r() - 0.5) * 0.5, 0.85);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  };
+  const ivyTex = createIvyClusterTexture();
   const vineGroup = new THREE.Group();
-  const vineStemMat = new THREE.MeshLambertMaterial({ color: '#3b4a2a' });
+  const vineStemMat = new THREE.MeshLambertMaterial({ color: '#3a462a' });
+  const vineTimeUniform = { value: 0 };
   const vineLeafMat = new THREE.MeshLambertMaterial({
-    color: '#7da860',
-    emissive: '#223618',
-    emissiveIntensity: 0.36,
-    map: oliveSprig,
-    alphaTest: 0.32,
+    color: '#86a96a',
+    emissive: '#1e3015',
+    emissiveIntensity: 0.30,
+    map: ivyTex,
+    alphaTest: 0.44,
     side: THREE.DoubleSide,
   });
+  vineLeafMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uVineTime = vineTimeUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nuniform float uVineTime;`)
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         #ifdef USE_INSTANCING
+           vec4 iw = instanceMatrix * vec4(transformed, 1.0);
+           float hangW = clamp((5.40 - iw.y) * 0.55, 0.0, 1.0);
+           float sw = sin(uVineTime * 1.15 + iw.x * 0.7 + iw.z * 0.9) * 0.045 * hangW * hangW;
+           transformed.x += sw;
+         #endif`,
+      );
+  };
   const vineStemGeos: THREE.BufferGeometry[] = [];
-  const vineRand = mulberry32(412);
-  const vineAnchors: Array<[number, number]> = [];
-  for (let i = 0; i < 6; i++) {
-    const z = -11.6 + i * 2.25;
-    vineAnchors.push([-41.78, z], [-30.22, z]);
-  }
-  for (let i = 0; i < 5; i++) {
-    const x = -40.6 + i * 2.35;
-    vineAnchors.push([x, -12.78], [x, 0.78]);
-  }
-  const vineLeafGeo = new THREE.PlaneGeometry(0.38, 0.44);
-  const leavesPerVine = 14;
-  const vineLeafInst = new THREE.InstancedMesh(vineLeafGeo, vineLeafMat, vineAnchors.length * leavesPerVine);
+  const vineRand = mulberry32(819);
+  const vMatrices: THREE.Matrix4[] = [];
+  const vColors: THREE.Color[] = [];
   const vDummy = new THREE.Object3D();
-  const vCol = new THREE.Color();
-  let vli = 0;
-  vineAnchors.forEach(([ax, az]) => {
-    const yTop = 5.18 + (vineRand() - 0.5) * 0.14;
-    const drop = 0.65 + vineRand() * 0.92;
-    const outX = Math.abs(ax + 36) > 4.5 ? (ax < -36 ? 0.22 : -0.22) : (vineRand() - 0.5) * 0.36;
-    const outZ = Math.abs(az + 6) > 5.5 ? (az < -6 ? 0.22 : -0.22) : (vineRand() - 0.5) * 0.36;
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(ax, yTop, az),
-      new THREE.Vector3(ax + outX * 0.5, yTop - drop * 0.28, az + outZ * 0.5),
-      new THREE.Vector3(ax + outX * 0.85, yTop - drop * 0.62, az + outZ * 0.85),
-      new THREE.Vector3(ax + outX * 0.65, yTop - drop, az + outZ * 0.65),
-    ]);
-    const stGeo = new THREE.TubeGeometry(curve, 8, 0.010, 4, false);
-    vineStemGeos.push(stGeo);
-    vineGroup.add(new THREE.Mesh(stGeo, vineStemMat));
-    for (let k = 0; k < leavesPerVine; k++) {
-      const t = (k / (leavesPerVine - 1)) * 0.94;
-      const pt = curve.getPointAt(t);
-      const spread = (1.0 - t * 0.65) * 0.24;
-      vDummy.position.set(pt.x + (vineRand() - 0.5) * spread, pt.y + (vineRand() - 0.5) * 0.10, pt.z + (vineRand() - 0.5) * spread);
-      vDummy.rotation.set((vineRand() - 0.5) * 0.8 + 0.4, vineRand() * Math.PI * 2, (vineRand() - 0.5) * 0.6);
-      const sc = (0.78 + vineRand() * 0.44) * (1.12 - t * 0.45);
-      vDummy.scale.setScalar(sc);
-      vDummy.updateMatrix();
-      vineLeafInst.setMatrixAt(vli, vDummy.matrix);
-      const shade = 0.78 + vineRand() * 0.34;
-      vCol.setRGB(shade * 0.82, shade, shade * 0.68);
-      vineLeafInst.setColorAt(vli, vCol);
-      vli++;
+
+  const pushIvyCluster = (px: number, py: number, pz: number, sc: number, rotX = 0, rotY = 0, rotZ = 0) => {
+    vDummy.position.set(px, py, pz);
+    vDummy.rotation.set(rotX, rotY, rotZ);
+    vDummy.scale.setScalar(sc);
+    vDummy.updateMatrix();
+    vMatrices.push(vDummy.matrix.clone());
+    const shade = 0.72 + vineRand() * 0.38;
+    vColors.push(new THREE.Color().setRGB(shade * 0.84, shade, shade * 0.74));
+  };
+
+  // Horizontal woody runner vines strictly hugging the steel transom header (y = 5.42) along all 4 sides
+  const addRunnerEdge = (p0: THREE.Vector3, p1: THREE.Vector3, inward: THREE.Vector3, lenM: number) => {
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8;
+      pts.push(new THREE.Vector3().lerpVectors(p0, p1, t).addScaledVector(inward, 0.14 + Math.sin(t * Math.PI * 3) * 0.03));
     }
-  });
+    vineStemGeos.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.022, 5, false));
+    const count = Math.floor(lenM * 2.1);
+    for (let i = 0; i <= count; i++) {
+      const t = i / count;
+      const pt = new THREE.Vector3().lerpVectors(p0, p1, t).addScaledVector(inward, 0.15);
+      // Natural fuller clustering near steel corner posts (ends) and lighter airy drape across middle
+      const cornerBoost = 1.0 + Math.pow(Math.abs(t - 0.5) * 2.0, 2.0) * 0.45;
+      pushIvyCluster(pt.x, pt.y - 0.06 + (vineRand() - 0.5) * 0.12, pt.z, (0.58 + vineRand() * 0.28) * cornerBoost, (vineRand() - 0.5) * 0.5, vineRand() * Math.PI, (vineRand() - 0.5) * 0.4);
+      // Asymmetrical short drapes right below runner (only ~45% of stations, organically anchored!)
+      if (vineRand() < 0.48 || t < 0.14 || t > 0.86) {
+        const drop = (0.35 + vineRand() * 0.72) * cornerBoost;
+        const dc = new THREE.CatmullRomCurve3([
+          pt.clone(),
+          pt.clone().add(new THREE.Vector3(0, -drop * 0.5, 0)).addScaledVector(inward, 0.05),
+          pt.clone().add(new THREE.Vector3((vineRand() - 0.5) * 0.12, -drop, (vineRand() - 0.5) * 0.12)).addScaledVector(inward, 0.08),
+        ]);
+        vineStemGeos.push(new THREE.TubeGeometry(dc, 6, 0.011, 4, false));
+        const steps = 3 + Math.floor(drop * 2.5);
+        for (let k = 1; k <= steps; k++) {
+          const dt = k / steps;
+          const dp = dc.getPointAt(dt);
+          pushIvyCluster(dp.x, dp.y, dp.z, (0.52 + vineRand() * 0.24) * (1.05 - dt * 0.45), (vineRand() - 0.5) * 0.45, vineRand() * Math.PI * 2, (vineRand() - 0.5) * 0.4);
+        }
+      }
+    }
+  };
+  addRunnerEdge(new THREE.Vector3(-41.9, 5.42, -12.9), new THREE.Vector3(-30.1, 5.42, -12.9), new THREE.Vector3(0, 0, 1), 11.8);
+  addRunnerEdge(new THREE.Vector3(-41.9, 5.42, 0.9), new THREE.Vector3(-30.1, 5.42, 0.9), new THREE.Vector3(0, 0, -1), 11.8);
+  addRunnerEdge(new THREE.Vector3(-41.9, 5.42, -12.9), new THREE.Vector3(-41.9, 5.42, 0.9), new THREE.Vector3(1, 0, 0), 13.8);
+  addRunnerEdge(new THREE.Vector3(-30.1, 5.42, -12.9), new THREE.Vector3(-30.1, 5.42, 0.9), new THREE.Vector3(-1, 0, 0), 13.8);
+
+  const mergedVineStems = mergeGeometries(vineStemGeos, false);
+  vineStemGeos.forEach((g) => g.dispose());
+  if (mergedVineStems) {
+    const sm = new THREE.Mesh(mergedVineStems, vineStemMat);
+    sm.userData.skipReflector = true;
+    vineGroup.add(sm);
+  }
+  const vineLeafGeo = new THREE.PlaneGeometry(0.42, 0.42);
+  const vineLeafInst = new THREE.InstancedMesh(vineLeafGeo, vineLeafMat, vMatrices.length);
+  for (let i = 0; i < vMatrices.length; i++) {
+    vineLeafInst.setMatrixAt(i, vMatrices[i]);
+    vineLeafInst.setColorAt(i, vColors[i]);
+  }
   vineLeafInst.instanceMatrix.needsUpdate = true;
   if (vineLeafInst.instanceColor) vineLeafInst.instanceColor.needsUpdate = true;
   vineLeafInst.userData.skipGTAO = true;
+  vineLeafInst.userData.skipReflector = true;
   vineGroup.add(vineLeafInst);
   group.add(vineGroup);
+
+  // Delicate sunlit courtyard butterflies drifting softly above ferns & mossy boulders
+  const bfCount = 6;
+  const bfWingGeo = new THREE.PlaneGeometry(0.06, 0.045);
+  const bfMat = new THREE.MeshBasicMaterial({ color: '#f3e1ab', side: THREE.DoubleSide });
+  const bfInst = new THREE.InstancedMesh(bfWingGeo, bfMat, bfCount * 2);
+  bfInst.userData.skipGTAO = true;
+  bfInst.userData.skipReflector = true;
+  group.add(bfInst);
+  const bfDummy = new THREE.Object3D();
 
   return {
     group,
     update: (time: number) => {
       olive.uTimeUniform.value = time;
       birch.uTimeUniform.value = time + 1.4;
-      vineGroup.rotation.z = Math.sin(time * 0.55) * 0.008;
-      vineGroup.position.x = Math.sin(time * 0.48) * 0.02;
+      vineTimeUniform.value = time;
+      for (let i = 0; i < bfCount; i++) {
+        const ph = time * (0.45 + (i % 3) * 0.12) + i * 1.4;
+        const bx = -36.0 + Math.sin(ph) * 2.8 + (i - 2.5) * 0.65;
+        const bz = -6.0 + Math.cos(ph * 0.72) * 3.8;
+        const by = 0.85 + Math.sin(ph * 1.9) * 0.36;
+        const flap = Math.sin(time * 16.0 + i * 2.3) * 0.85;
+        for (const side of [-1, 1]) {
+          bfDummy.position.set(bx + side * 0.024, by, bz);
+          bfDummy.rotation.set(0.35, ph, side * flap);
+          bfDummy.scale.setScalar(1.0);
+          bfDummy.updateMatrix();
+          bfInst.setMatrixAt(i * 2 + (side > 0 ? 1 : 0), bfDummy.matrix);
+        }
+      }
+      bfInst.instanceMatrix.needsUpdate = true;
     },
     dispose: () => {
       olive.dispose();
@@ -816,10 +923,13 @@ export function createCourtyardFoliage(
       dapGeo.dispose();
       leafLitterGeo.dispose();
       leafLitterMat.dispose();
-      vineStemGeos.forEach((g) => g.dispose());
+      ivyTex.dispose();
+      mergedVineStems?.dispose();
       vineStemMat.dispose();
       vineLeafGeo.dispose();
       vineLeafMat.dispose();
+      bfWingGeo.dispose();
+      bfMat.dispose();
     },
   };
 }

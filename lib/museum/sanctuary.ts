@@ -333,25 +333,28 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   wcFootCs.userData.skipGTAO = true;
   throne.add(wcFootCs);
 
+  // Sculpted Swiss Designer Architectural Porcelain Toilet (64-seg smooth undercut pedestal + softly domed lid!)
   const bowlProfile = [
     new THREE.Vector2(0.0, 0.0),
-    new THREE.Vector2(0.19, 0.0),
-    new THREE.Vector2(0.19, 0.16),
-    new THREE.Vector2(0.23, 0.30),
-    new THREE.Vector2(0.255, 0.42),
-    new THREE.Vector2(0.248, 0.45),
-    new THREE.Vector2(0.185, 0.45),
-    new THREE.Vector2(0.155, 0.32),
-    new THREE.Vector2(0.08, 0.22),
+    new THREE.Vector2(0.155, 0.0),
+    new THREE.Vector2(0.165, 0.05),
+    new THREE.Vector2(0.185, 0.14),
+    new THREE.Vector2(0.228, 0.28),
+    new THREE.Vector2(0.256, 0.40),
+    new THREE.Vector2(0.252, 0.445),
+    new THREE.Vector2(0.215, 0.455),
+    new THREE.Vector2(0.182, 0.442),
+    new THREE.Vector2(0.152, 0.31),
+    new THREE.Vector2(0.08, 0.21),
   ];
-  const bowlBase = new THREE.Mesh(track(new THREE.LatheGeometry(bowlProfile, 48)), ceramicMat);
-  bowlBase.scale.set(0.92, 1.0, 1.18);
+  const bowlBase = new THREE.Mesh(track(new THREE.LatheGeometry(bowlProfile, 64)), ceramicMat);
+  bowlBase.scale.set(0.92, 1.0, 1.22);
   bowlBase.position.set(0, 0, 0.14);
   bowlBase.castShadow = true;
   bowlBase.receiveShadow = true;
-  const bowlRim = new THREE.Mesh(track(new THREE.TorusGeometry(0.222, 0.032, 16, 48)), ceramicMat);
+  const bowlRim = new THREE.Mesh(track(new THREE.TorusGeometry(0.220, 0.030, 18, 64)), ceramicMat);
   bowlRim.rotation.x = Math.PI / 2;
-  bowlRim.scale.set(0.92, 1.18, 1.0);
+  bowlRim.scale.set(0.92, 1.22, 1.0);
   bowlRim.position.set(0, 0.454, 0.14);
   const innerDark = new THREE.Mesh(track(new THREE.CylinderGeometry(0.150, 0.075, 0.12, 24)), track(new THREE.MeshPhysicalMaterial({ color: '#283640', roughness: 0.10, metalness: 0.08, clearcoat: 0.9 })));
   innerDark.position.set(0, 0.32, 0.14);
@@ -396,22 +399,28 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   seatRing.position.set(0, 0.478, 0.14);
   throne.add(seatRing);
 
-  // Twin brushed-brass hinges + softly beveled curved porcelain Throne Lid
-  for (const hx of [-0.11, 0.11]) {
-    const hinge = new THREE.Mesh(track(new THREE.CylinderGeometry(0.018, 0.018, 0.06, 12)), mats.brass);
-    hinge.rotation.z = Math.PI / 2;
-    hinge.position.set(hx, 0.485, -0.14);
-    throne.add(hinge);
-  }
+  // Softly domed ergonomic curved porcelain Throne Lid + continuous brass hinge barrel
+  const hingeBarrel = new THREE.Mesh(track(new THREE.CylinderGeometry(0.020, 0.020, 0.26, 16).rotateZ(Math.PI / 2)), mats.brass);
+  hingeBarrel.position.set(0, 0.485, -0.14);
+  throne.add(hingeBarrel);
   const lidPivot = new THREE.Group();
   lidPivot.position.set(0, 0.49, -0.14);
-  const lidMesh = new THREE.Mesh(track(new THREE.CylinderGeometry(0.226, 0.232, 0.020, 36)), ceramicMat);
+  const lidPts = [
+    new THREE.Vector2(0.0, 0.036),
+    new THREE.Vector2(0.11, 0.034),
+    new THREE.Vector2(0.19, 0.026),
+    new THREE.Vector2(0.226, 0.015),
+    new THREE.Vector2(0.232, 0.004),
+    new THREE.Vector2(0.226, 0.0),
+    new THREE.Vector2(0.0, 0.0),
+  ];
+  const lidMesh = new THREE.Mesh(track(new THREE.LatheGeometry(lidPts, 48)), ceramicMat);
   lidMesh.scale.set(0.94, 1.0, 1.24);
-  lidMesh.position.set(0, 0.010, 0.28);
-  const lidAccent = new THREE.Mesh(track(new THREE.TorusGeometry(0.228, 0.009, 8, 36)), mats.brass);
+  lidMesh.position.set(0, 0.004, 0.28);
+  const lidAccent = new THREE.Mesh(track(new THREE.TorusGeometry(0.228, 0.008, 8, 48)), mats.brass);
   lidAccent.rotation.x = Math.PI / 2;
   lidAccent.scale.set(0.94, 1.24, 1.0);
-  lidAccent.position.set(0, 0.020, 0.28);
+  lidAccent.position.set(0, 0.012, 0.28);
   lidPivot.add(lidMesh, lidAccent);
 
   throne.add(bowlBase, bowlRim, innerDark, cistern, cisternCap, flushPlate, flushBtn, flushBtnSmall, lidPivot);
@@ -578,16 +587,15 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
     sp.position.set(17.16, 1.70, bz);
     group.add(sb, sp);
   }
-  // Brushed-brass TP holder mounted cleanly beside cistern on Dais
-  const tpStem = new THREE.Mesh(track(new THREE.BoxGeometry(0.04, 0.04, 0.14)), mats.brass);
-  tpStem.position.set(0.49, 0.66, -0.32);
-  const tpBar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 12)), mats.brass);
-  tpBar.rotation.z = Math.PI / 2;
-  tpBar.position.set(0.56, 0.66, -0.26);
-  const tpRoll = new THREE.Mesh(track(new THREE.CylinderGeometry(0.056, 0.056, 0.10, 20)), towelMat);
+  // Recessed dark-bronze & brass TP wall niche tucked cleanly inside side of cistern monolith (zero loose roll poking out!)
+  const tpBox = new THREE.Mesh(track(new THREE.BoxGeometry(0.09, 0.19, 0.18)), mats.bronzeDark);
+  tpBox.position.set(0.425, 0.72, -0.32);
+  const tpRim = new THREE.Mesh(track(new THREE.BoxGeometry(0.018, 0.205, 0.195)), mats.brass);
+  tpRim.position.set(0.464, 0.72, -0.32);
+  const tpRoll = new THREE.Mesh(track(new THREE.CylinderGeometry(0.048, 0.048, 0.10, 20)), towelMat);
   tpRoll.rotation.z = Math.PI / 2;
-  tpRoll.position.set(0.56, 0.66, -0.26);
-  throne.add(tpStem, tpBar, tpRoll);
+  tpRoll.position.set(0.435, 0.72, -0.32);
+  throne.add(tpBox, tpRim, tpRoll);
   // Wall-mounted brushed-brass towel rail beside vanity
   addBox(0.05, 0.05, 0.08, 10.18, 1.16, 24.58, mats.brass);
   addBox(0.05, 0.05, 0.08, 10.18, 1.16, 24.08, mats.brass);

@@ -16,7 +16,9 @@ export interface EnvironmentSystem {
     onBoardBoat?: () => void;
     onUseTelescope?: () => void;
   }) => void;
-  getBoatTransform: () => { x: number; y: number; z: number; heave: number; roll: number; pitch: number };
+  getBoatTransform: () => { x: number; y: number; z: number; yaw: number; heave: number; roll: number; pitch: number };
+  updateBoatControl: (dt: number, fwd: number, turn: number, inBoat: boolean) => void;
+  resetBoatToPier: () => void;
   setMood: (mood: LightingMood) => {
     sunDir: THREE.Vector3;
     sunColor: THREE.Color;
@@ -24,6 +26,7 @@ export interface EnvironmentSystem {
     skyZenith: THREE.Color;
   };
   setWeather: (mode: WeatherMode) => void;
+  updateVisibility: (camX: number, camZ: number) => void;
   update: (time: number) => void;
   dispose: () => void;
 }
@@ -119,6 +122,17 @@ function ridgedFbm(x: number, z: number, seed: number, octaves = 5): number {
 
 export function createAlpineEnvironment(): EnvironmentSystem {
   const group = new THREE.Group();
+  const northPierGroup = new THREE.Group();
+  const southOutdoorGroup = new THREE.Group();
+  const extDomeGroup = new THREE.Group();
+  const moveRange = (fromIdx: number, target: THREE.Group, skipGtao = false) => {
+    const moved = group.children.slice(fromIdx);
+    for (const ch of moved) target.add(ch);
+    target.traverse((o) => {
+      o.userData.skipReflector = true;
+      if (skipGtao) o.userData.skipGTAO = true;
+    });
+  };
 
   // 1. Physical Procedural Sky Dome with drifting layered cumulus clouds
   const skyGeo = new THREE.SphereGeometry(520, 48, 28);
@@ -601,6 +615,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   const pierWoodMat = new THREE.MeshPhysicalMaterial({ map: pierTex, color: '#eadbc8', roughness: 0.66, metalness: 0.02, clearcoat: 0.14, clearcoatRoughness: 0.45 });
   const pilingMat = new THREE.MeshStandardMaterial({ color: '#24211e', roughness: 0.92, metalness: 0.0 });
   const bollardGlowMat = new THREE.MeshStandardMaterial({ color: '#ffdfaa', emissive: '#ffbc6b', emissiveIntensity: 1.5, roughness: 0.3 });
+  const pierMarkStart = group.children.length;
   for (let st = 0; st < 4; st++) {
     const sy = -0.21 * (st + 1);
     const sz = -48.6 - st * 0.58;
@@ -698,12 +713,16 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     const mB = new THREE.Mesh(cBase, ironMat); mB.position.set(cx, -0.73, cz);
     const mT = new THREE.Mesh(cBar, ironMat); mT.position.set(cx, -0.68, cz);
     group.add(mB, mT);
-    const coil = new THREE.TorusGeometry(0.16, 0.025, 6, 18);
-    coil.rotateX(Math.PI / 2);
-    cleatGeos.push(coil);
-    const cm = new THREE.Mesh(coil, ropeMat);
-    cm.position.set(cx > 0 ? cx - 0.32 : cx + 0.32, -0.825, cz);
-    group.add(cm);
+    const coilX = cx > 0 ? cx - 0.32 : cx + 0.32;
+    for (const rCoil of [0.07, 0.115, 0.16]) {
+      const coil = new THREE.TorusGeometry(rCoil, 0.022, 6, 18);
+      coil.rotateX(Math.PI / 2);
+      cleatGeos.push(coil);
+      const cm = new THREE.Mesh(coil, ropeMat);
+      cm.position.set(coilX, -0.832, cz);
+      cm.userData.skipReflector = true;
+      group.add(cm);
+    }
   }
   // Engraved bronze Alpine Peak Panorama Plaque on pier far end
   const pkCan = document.createElement('canvas');
@@ -761,11 +780,23 @@ export function createAlpineEnvironment(): EnvironmentSystem {
 
   // Moored Hand-Crafted Wooden Swiss Alpine Rowboat gently bobbing off the west pier edge!
   const boatGroup = new THREE.Group();
-  const boatBasePos = { x: -3.7, y: -1.52, z: -59.2 };
-  boatGroup.position.set(boatBasePos.x, boatBasePos.y, boatBasePos.z);
-  boatGroup.rotation.y = 0.28;
+  const boatBasePos = { x: -3.7, y: -1.46, z: -59.2 };
+  const boatBaseYaw = 0.28;
+  let boatX = boatBasePos.x;
+  let boatZ = boatBasePos.z;
+  let boatYaw = boatBaseYaw;
+  let boatVel = 0;
+  let boatTurnVel = 0;
+  let boatUndocked = false;
+  let oarPhase = 0;
+  let isRowingActive = false;
+
+  boatGroup.position.set(boatX, boatBasePos.y, boatZ);
+  boatGroup.rotation.y = boatYaw;
   const boatWoodMat = new THREE.MeshStandardMaterial({ color: '#5c3b24', roughness: 0.72, metalness: 0.02 });
   const boatTrimMat = new THREE.MeshStandardMaterial({ color: '#382214', roughness: 0.64, metalness: 0.04 });
+  const oarAshMat = new THREE.MeshStandardMaterial({ color: '#b28c58', roughness: 0.56, metalness: 0.02 });
+  const oarGripMat = new THREE.MeshStandardMaterial({ color: '#3d2414', roughness: 0.74, metalness: 0.04 });
   const hullPts = [
     new THREE.Vector2(0.01, -0.02),
     new THREE.Vector2(0.46, 0.02),
@@ -786,41 +817,113 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   const gunwale = new THREE.Mesh(gunwaleGeo, boatTrimMat);
   gunwale.position.y = 0.42;
   boatGroup.add(hullMesh, gunwale);
+  const boatExtraGeos: THREE.BufferGeometry[] = [];
   // 3 bench thwarts & wooden floor slats
   for (const bz of [-0.95, 0.0, 0.95]) {
     const bw = bz === 0 ? 1.16 : 0.88;
-    const th = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.045, 0.28), boatTrimMat);
+    const tg = new THREE.BoxGeometry(bw, 0.045, 0.28);
+    boatExtraGeos.push(tg);
+    const th = new THREE.Mesh(tg, boatTrimMat);
     th.position.set(0, 0.28, bz);
     boatGroup.add(th);
   }
-  const boatFloor = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.025, 2.3), boatTrimMat);
+  const boatFloorGeo = new THREE.BoxGeometry(0.66, 0.025, 2.3);
+  boatExtraGeos.push(boatFloorGeo);
+  const boatFloor = new THREE.Mesh(boatFloorGeo, boatTrimMat);
   boatFloor.position.set(0, 0.08, 0);
   boatGroup.add(boatFloor);
-  // Twin resting wooden oars + brass oarlocks
-  for (const side of [-1, 1]) {
-    const oar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.020, 2.35, 8), boatTrimMat);
-    oar.rotation.x = Math.PI * 0.5;
-    oar.rotation.z = side * 0.08;
-    oar.position.set(side * 0.40, 0.36, 0.05);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.018, 0.56), boatWoodMat);
-    blade.position.set(side * 0.33, 0.36, -0.95);
-    blade.rotation.y = side * 0.08;
-    const lock = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.08, 8), telBrassMat);
-    lock.position.set(side * 0.62, 0.46, 0.15);
-    boatGroup.add(oar, blade, lock);
-  }
+  // Twin honey-ash wooden oars with leather grips mounted in brass oarlock pivots
+  const oarShaftGeo = new THREE.CylinderGeometry(0.022, 0.020, 2.25, 8);
+  oarShaftGeo.rotateX(Math.PI * 0.5);
+  const oarGripGeo = new THREE.CylinderGeometry(0.026, 0.025, 0.28, 8);
+  oarGripGeo.rotateX(Math.PI * 0.5);
+  const oarBladeGeo = new THREE.BoxGeometry(0.145, 0.018, 0.56);
+  const oarLockGeo = new THREE.CylinderGeometry(0.016, 0.016, 0.085, 8);
+  boatExtraGeos.push(oarShaftGeo, oarGripGeo, oarBladeGeo, oarLockGeo);
+  const leftOarPivot = new THREE.Group();
+  const rightOarPivot = new THREE.Group();
+  const buildOarSide = (side: -1 | 1, pivot: THREE.Group) => {
+    const lock = new THREE.Mesh(oarLockGeo, telBrassMat);
+    lock.position.set(side * 0.62, 0.45, 0.15);
+    boatGroup.add(lock);
+    pivot.position.set(side * 0.62, 0.45, 0.15);
+    const oar = new THREE.Mesh(oarShaftGeo, oarAshMat);
+    oar.position.set(0, 0, -0.42);
+    const grip = new THREE.Mesh(oarGripGeo, oarGripMat);
+    grip.position.set(0, 0, 0.58);
+    const blade = new THREE.Mesh(oarBladeGeo, oarAshMat);
+    blade.position.set(0, 0, -1.42);
+    pivot.add(oar, grip, blade);
+    // Resting inboard angle along gunwale
+    pivot.rotation.set(0.08, side * 0.22, 0);
+    boatGroup.add(pivot);
+  };
+  buildOarSide(-1, leftOarPivot);
+  buildOarSide(1, rightOarPivot);
   group.add(boatGroup);
-  // Catenary hemp mooring rope tying bow to west pier cleat
-  const moorCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-2.32, -0.68, -60.2),
-    new THREE.Vector3(-2.85, -0.98, -60.35),
-    new THREE.Vector3(-3.32, -1.12, -60.75),
-  ]);
-  const moorGeo = new THREE.TubeGeometry(moorCurve, 12, 0.016, 5, false);
-  group.add(new THREE.Mesh(moorGeo, ropeMat));
+
+  // Subtle stern wake ripple ring trailing behind moving rowboat
+  const boatWakeGeo = new THREE.RingGeometry(0.35, 0.85, 28);
+  boatWakeGeo.rotateX(-Math.PI / 2);
+  const boatWakeMat = new THREE.MeshBasicMaterial({ color: '#d8ecf4', transparent: true, opacity: 0.0, depthWrite: false });
+  const boatWakeMesh = new THREE.Mesh(boatWakeGeo, boatWakeMat);
+  boatWakeMesh.position.set(boatX, -1.56, boatZ + 1.5);
+  boatWakeMesh.visible = false;
+  boatWakeMesh.userData.skipGTAO = true;
+  boatWakeMesh.userData.skipReflector = true;
+  group.add(boatWakeMesh);
+
+  // Pre-allocated zero-GC dynamic catenary hemp mooring rope (10 instanced cylinder segments)
+  const MOOR_SEGS = 10;
+  const moorSegGeo = new THREE.CylinderGeometry(0.015, 0.015, 1.0, 5);
+  const moorInst = new THREE.InstancedMesh(moorSegGeo, ropeMat, MOOR_SEGS);
+  moorInst.userData.skipGTAO = true;
+  moorInst.userData.skipReflector = true;
+  group.add(moorInst);
+  const moorCleatPos = new THREE.Vector3(-2.32, -0.68, -60.2);
+  const moorBowLocal = new THREE.Vector3(0, 0.42, -1.62);
+  const moorBowWorld = new THREE.Vector3();
+  const moorTmpA = new THREE.Vector3();
+  const moorTmpB = new THREE.Vector3();
+  const moorMid = new THREE.Vector3();
+  const moorDir = new THREE.Vector3();
+  const moorUp = new THREE.Vector3(0, 1, 0);
+  const moorQuat = new THREE.Quaternion();
+  const moorScale = new THREE.Vector3();
+  const moorMat4 = new THREE.Matrix4();
+  const updateMooringRope = (heave: number, roll: number, pitch: number) => {
+    moorInst.visible = !boatUndocked;
+    if (boatUndocked) return;
+    moorBowWorld.copy(moorBowLocal);
+    moorBowWorld.applyEuler(new THREE.Euler(pitch, boatYaw, roll));
+    moorBowWorld.x += boatX;
+    moorBowWorld.y += boatBasePos.y + heave;
+    moorBowWorld.z += boatZ;
+    for (let i = 0; i < MOOR_SEGS; i++) {
+      const t0 = i / MOOR_SEGS;
+      const t1 = (i + 1) / MOOR_SEGS;
+      const sag0 = Math.sin(t0 * Math.PI) * 0.28;
+      const sag1 = Math.sin(t1 * Math.PI) * 0.28;
+      moorTmpA.lerpVectors(moorCleatPos, moorBowWorld, t0);
+      moorTmpA.y -= sag0;
+      moorTmpB.lerpVectors(moorCleatPos, moorBowWorld, t1);
+      moorTmpB.y -= sag1;
+      moorMid.addVectors(moorTmpA, moorTmpB).multiplyScalar(0.5);
+      moorDir.subVectors(moorTmpB, moorTmpA);
+      const len = Math.max(0.01, moorDir.length());
+      moorDir.divideScalar(len);
+      moorQuat.setFromUnitVectors(moorUp, moorDir);
+      moorScale.set(1, len + 0.012, 1);
+      moorMat4.compose(moorMid, moorQuat, moorScale);
+      moorInst.setMatrixAt(i, moorMat4);
+    }
+    moorInst.instanceMatrix.needsUpdate = true;
+  };
+  updateMooringRope(0, 0, 0);
+
   const boatHit = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.0, 3.6), new THREE.MeshBasicMaterial({ visible: false }));
   boatHit.position.set(boatBasePos.x, boatBasePos.y + 0.35, boatBasePos.z);
-  boatHit.rotation.y = 0.28;
+  boatHit.rotation.y = boatBaseYaw;
   boatHit.userData.skipGTAO = true;
   group.add(boatHit);
   interactables.push({
@@ -836,6 +939,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   });
 
   // Outdoor Bronze Ring Sculpture on West North Terrace
+  moveRange(pierMarkStart, northPierGroup);
   const terPlinth = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.86, 0.92, 32), copingMat);
   terPlinth.position.set(-12.5, 0.42, -42.5);
   const terRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.085, 16, 64), new THREE.MeshStandardMaterial({ color: '#9c7742', metalness: 0.88, roughness: 0.28 }));
@@ -844,6 +948,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   group.add(terPlinth, terRing);
 
   // MONUMENTAL SOUTH FORECOURT PLAZA (x in [-22, 22], z in [25.0, 46.0])
+  const southMarkA = group.children.length;
   const southPorch = new THREE.Mesh(new THREE.BoxGeometry(22.4, 0.4, 3.2), terraceMat);
   southPorch.position.set(0, -0.205, 26.6);
   southPorch.receiveShadow = true;
@@ -1065,6 +1170,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   group.add(southWall, southCap);
 
   // Rolling southern & flanking Alpine foothills surrounding South Forecourt Plaza (kills empty grey-green void!)
+  moveRange(southMarkA, southOutdoorGroup);
   const makeHillock = (w: number, d: number, x: number, z: number, hScale: number, seed: number) => {
     const g = new THREE.PlaneGeometry(w, d, 48, 32);
     g.rotateX(-Math.PI / 2);
@@ -1089,6 +1195,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   );
 
   // Matte weathered architectural patinated zinc-bronze dome shell (high-res 48x96 curve + subtle micro-grain!)
+  const domeMarkStart = group.children.length;
   const domeNorm = facNorm.clone();
   domeNorm.wrapS = domeNorm.wrapT = THREE.RepeatWrapping;
   domeNorm.repeat.set(8, 3);
@@ -1119,7 +1226,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   for (const rt of [0.22, 0.44, 0.66, 0.86]) {
     const rr = THREE.MathUtils.lerp(17.78, 4.78, rt * 0.88 + rt * rt * 0.12);
     const ry = 11.45 + Math.sin(rt * Math.PI * 0.5) * 8.48;
-    const hRing = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.045, 6, 72).rotateX(Math.PI / 2), seamMat);
+    const hRing = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.032, 6, 72).rotateX(Math.PI / 2), seamMat);
     hRing.position.y = ry;
     group.add(hRing);
   }
@@ -1138,10 +1245,12 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       const y = 11.45 + Math.sin(t * Math.PI * 0.5) * 8.50;
       pts.push(new THREE.Vector3(Math.cos(ang) * r, y, Math.sin(ang) * r));
     }
-    group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 32, 0.09, 6, false), seamMat));
+    group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 32, 0.065, 6, false), seamMat));
   }
 
   // Architectural transparent brushed-bronze serif lettering mounted DIRECTLY onto the Jura-limestone architrave!
+  moveRange(domeMarkStart, extDomeGroup, true);
+  const southMarkB = group.children.length;
   const extCan = document.createElement('canvas');
   extCan.width = 1536;
   extCan.height = 160;
@@ -1246,45 +1355,45 @@ export function createAlpineEnvironment(): EnvironmentSystem {
 
   const fExtraGeos: THREE.BufferGeometry[] = [];
   const fWaterMat = new THREE.MeshStandardMaterial({
-    color: '#153b48',
+    color: '#11303c',
     normalMap: fWaterNormalTex,
-    normalScale: new THREE.Vector2(0.28, 0.28),
-    roughness: 0.32,
-    metalness: 0.06,
-    envMapIntensity: 0.22,
+    normalScale: new THREE.Vector2(0.14, 0.14),
+    roughness: 0.44,
+    metalness: 0.03,
+    envMapIntensity: 0.14,
   });
   const fWater = new THREE.Mesh(new THREE.CircleGeometry(3.18, 48), fWaterMat);
   fWater.rotation.x = -Math.PI / 2;
   fWater.position.set(0, -0.30, 38.5);
-  // Soft feathered damp specular stone apron encircling the South Plaza fountain base!
+  // Soft feathered damp stone apron encircling the South Plaza fountain base (matte-calmed glare!)
   const wetCan = document.createElement('canvas');
   wetCan.width = wetCan.height = 256;
   const wACtx = wetCan.getContext('2d')!;
   const wgA = wACtx.createRadialGradient(128, 128, 72, 128, 128, 126);
-  wgA.addColorStop(0.0, 'rgba(24,22,19,0.58)');
-  wgA.addColorStop(0.52, 'rgba(28,26,22,0.34)');
+  wgA.addColorStop(0.0, 'rgba(24,22,19,0.40)');
+  wgA.addColorStop(0.52, 'rgba(28,26,22,0.22)');
   wgA.addColorStop(1.0, 'rgba(28,26,22,0.0)');
   wACtx.fillStyle = wgA; wACtx.fillRect(0, 0, 256, 256);
   const wetTex = new THREE.CanvasTexture(wetCan);
   const wetApronGeo = new THREE.RingGeometry(3.60, 5.55, 64);
   wetApronGeo.rotateX(-Math.PI / 2);
-  const wetApronMat = new THREE.MeshStandardMaterial({ map: wetTex, transparent: true, roughness: 0.28, metalness: 0.08, depthWrite: false });
+  const wetApronMat = new THREE.MeshStandardMaterial({ map: wetTex, transparent: true, roughness: 0.56, metalness: 0.02, envMapIntensity: 0.14, depthWrite: false });
   const wetApron = new THREE.Mesh(wetApronGeo, wetApronMat);
   wetApron.position.set(0, -0.592, 38.5);
   wetApron.receiveShadow = true;
   wetApron.userData.skipGTAO = true;
   group.add(wetApron);
-  const fRippleMat = new THREE.MeshBasicMaterial({ color: '#d8ebf2', transparent: true, opacity: 0.08, depthWrite: false });
+  const fRippleMat = new THREE.MeshBasicMaterial({ color: '#d8ebf2', transparent: true, opacity: 0.04, depthWrite: false });
   const fRipple = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.72, 32), fRippleMat);
   fRipple.rotation.x = -Math.PI / 2;
   fRipple.position.set(0, -0.292, 38.5);
   fRipple.userData.skipGTAO = true;
-  const fRippleOuterMat = new THREE.MeshBasicMaterial({ color: '#d8ebf2', transparent: true, opacity: 0.05, depthWrite: false });
+  const fRippleOuterMat = new THREE.MeshBasicMaterial({ color: '#d8ebf2', transparent: true, opacity: 0.03, depthWrite: false });
   const fRippleOuter = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.38, 36), fRippleOuterMat);
   fRippleOuter.rotation.x = -Math.PI / 2;
   fRippleOuter.position.set(0, -0.292, 38.5);
   fRippleOuter.userData.skipGTAO = true;
-  const fImpactRingMat = new THREE.MeshBasicMaterial({ color: '#e6f5fb', transparent: true, opacity: 0.07, depthWrite: false });
+  const fImpactRingMat = new THREE.MeshBasicMaterial({ color: '#e6f5fb', transparent: true, opacity: 0.04, depthWrite: false });
   const fImpactRing = new THREE.Mesh(new THREE.RingGeometry(1.24, 1.48, 40), fImpactRingMat);
   fImpactRing.rotation.x = -Math.PI / 2;
   fImpactRing.position.set(0, -0.291, 38.5);
@@ -1304,7 +1413,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   fBowlWater.position.set(0, 0.524, 38.5);
   const fBowlFoamGeo = new THREE.RingGeometry(0.16, 0.62, 32);
   fExtraGeos.push(fBowlFoamGeo);
-  const fBowlFoamMat = new THREE.MeshBasicMaterial({ color: '#eef8fc', transparent: true, opacity: 0.20, depthWrite: false });
+  const fBowlFoamMat = new THREE.MeshBasicMaterial({ color: '#eef8fc', transparent: true, opacity: 0.12, depthWrite: false });
   const fBowlFoam = new THREE.Mesh(fBowlFoamGeo, fBowlFoamMat);
   fBowlFoam.rotation.x = -Math.PI / 2;
   fBowlFoam.position.set(0, 0.529, 38.5);
@@ -1318,11 +1427,11 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   const fStreamMat = new THREE.MeshPhysicalMaterial({
     color: '#e8f6ff',
     emissive: '#a8d4ec',
-    emissiveIntensity: 0.16,
+    emissiveIntensity: 0.06,
     roughness: 0.08,
     metalness: 0.0,
     transparent: true,
-    opacity: 0.52,
+    opacity: 0.44,
     depthWrite: false,
   });
   const fStreamGroup = new THREE.Group();
@@ -1471,15 +1580,40 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     soil.receiveShadow = true;
     group.add(trough, soil);
   }
+  const markFoliageSkip = (root: THREE.Object3D, disableCast = false) => {
+    root.traverse((o) => {
+      o.userData.skipGTAO = true;
+      o.userData.skipReflector = true;
+      if (disableCast && o instanceof THREE.Mesh) o.castShadow = false;
+    });
+  };
+  const parkShrubSpots: Array<[number, number, number]> = [
+    [-24.8, 35.4, 1.15], [24.8, 36.0, 1.15],
+  ];
   loadPHModel('shrub_02', { targetHeight: 1.08, castShadow: true, doubleSideFoliage: true }).then((proto) => {
     for (const [px, pz] of plazaPlanterSpecs) {
-      const p1 = proto.clone(true); p1.position.set(px - 0.58, 0.0, pz); p1.rotation.y = px * 0.4; group.add(p1);
-      const p2 = proto.clone(true); p2.position.set(px + 0.62, 0.0, pz); p2.scale.setScalar(0.84); p2.rotation.y = pz * 0.5; group.add(p2);
+      const p1 = proto.clone(true); p1.position.set(px, 0.0, pz); p1.scale.setScalar(1.06); p1.rotation.y = px * 0.4; markFoliageSkip(p1); southOutdoorGroup.add(p1);
+    }
+    for (const [px, pz, sc] of parkShrubSpots) {
+      const ps = proto.clone(true);
+      ps.position.set(px, -1.06, pz);
+      ps.scale.setScalar(sc);
+      ps.rotation.y = px * 0.31 + pz * 0.19;
+      markFoliageSkip(ps);
+      southOutdoorGroup.add(ps);
     }
   }).catch(() => {});
-  loadPHModel('fern_02', { targetHeight: 0.58, castShadow: true, doubleSideFoliage: true }).then((proto) => {
+  loadPHModel('fern_02', { targetHeight: 0.58, castShadow: false, doubleSideFoliage: true }).then((proto) => {
     for (const [px, pz] of plazaPlanterSpecs) {
-      const f = proto.clone(true); f.position.set(px, 0.0, pz + 0.16); f.rotation.y = px; group.add(f);
+      const f = proto.clone(true); f.position.set(px, 0.0, pz + 0.16); f.rotation.y = px; markFoliageSkip(f, true); southOutdoorGroup.add(f);
+    }
+    for (const [px, pz] of [[-24.2, 39.2], [24.2, 39.6]] as Array<[number, number]>) {
+      const pf = proto.clone(true);
+      pf.position.set(px, -1.08, pz);
+      pf.scale.setScalar(0.95);
+      pf.rotation.y = pz * 0.7;
+      markFoliageSkip(pf, true);
+      southOutdoorGroup.add(pf);
     }
   }).catch(() => {});
 
@@ -1528,7 +1662,8 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   loadPHModel('bronze_whale_statue', { targetHeight: 1.55, castShadow: true }).then((w) => {
     w.position.set(-13.8, 0.60, 39.2);
     w.rotation.y = 0.65;
-    group.add(w);
+    w.traverse((o) => { o.userData.skipReflector = true; });
+    southOutdoorGroup.add(w);
   }).catch(() => {});
 
   // Outdoor monolithic dark-bronze Exhibition Stele + twin litter bins + switchable Exterior Lamps!
@@ -1554,13 +1689,34 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   const outSteleFace = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 1.36), new THREE.MeshStandardMaterial({ map: outSteleTex, roughness: 0.44, metalness: 0.25 }));
   outSteleFace.position.set(-4.7, 0.62, 32.085);
   group.add(outStele, outSteleFace);
-  for (const bx of [-11.2, 11.2]) {
+  for (const [bx, bz] of [[-10.2, 34.4], [11.2, 36.4]] as Array<[number, number]>) {
     const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.20, 0.82, 14), bronzeRailMat);
-    bin.position.set(bx, -0.19, 36.4);
+    bin.position.set(bx, -0.19, bz);
     bin.castShadow = true;
     const binRim = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.02, 6, 16).rotateX(Math.PI / 2), telBrassMat);
-    binRim.position.set(bx, 0.22, 36.4);
+    binRim.position.set(bx, 0.22, bz);
     group.add(bin, binRim);
+  }
+  // Fondation Beyeler manicured Berower Park framing walks & low Jura-limestone border walls (strictly outside plaza walls!)
+  const gravelMat = new THREE.MeshStandardMaterial({ color: '#aba497', roughness: 0.94, metalness: 0.0 });
+  const parkWalkGeo = new THREE.BoxGeometry(3.2, 0.08, 22.0);
+  const parkWallGeo = new THREE.BoxGeometry(0.38, 0.58, 15.0);
+  const parkCapGeo = new THREE.BoxGeometry(0.48, 0.09, 15.2);
+  for (const side of [-1, 1]) {
+    const pWalk = new THREE.Mesh(parkWalkGeo, gravelMat);
+    pWalk.position.set(side * 25.0, -1.09, 38.0);
+    pWalk.receiveShadow = true;
+    pWalk.userData.skipReflector = true;
+    const pBorderWall = new THREE.Mesh(parkWallGeo, facadeMat);
+    pBorderWall.position.set(side * 27.5, -0.82, 38.5);
+    pBorderWall.castShadow = true;
+    pBorderWall.receiveShadow = true;
+    pBorderWall.userData.skipReflector = true;
+    const pBorderCap = new THREE.Mesh(parkCapGeo, copingMat);
+    pBorderCap.position.set(side * 27.5, -0.49, 38.5);
+    pBorderCap.receiveShadow = true;
+    pBorderCap.userData.skipReflector = true;
+    group.add(pWalk, pBorderWall, pBorderCap);
   }
   const extSwitchHit = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.0, 0.35), new THREE.MeshBasicMaterial({ visible: false }));
   extSwitchHit.position.set(-4.7, 0.4, 32.0);
@@ -1595,6 +1751,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   }
 
   // Organic Clustered Alpine Spruces (golden-angle phyllotaxis drooping & crossed needle plumes — ZERO flat accordion discs!)
+  moveRange(southMarkB, southOutdoorGroup);
   const makeSpruceBoughTex = (snowy: boolean) => {
     const c = document.createElement('canvas');
     c.width = 512; c.height = 384;
@@ -1841,6 +1998,10 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   spruceTrunkInst.instanceMatrix.needsUpdate = true;
   spruceCoreInst.instanceMatrix.needsUpdate = true;
   if (spruceInst.instanceColor) spruceInst.instanceColor.needsUpdate = true;
+  spruceInst.userData.skipReflector = true;
+  spruceTrunkInst.userData.skipGTAO = true;
+  spruceTrunkInst.userData.skipReflector = true;
+  spruceCoreInst.userData.skipReflector = true;
   group.add(spruceInst, spruceTrunkInst, spruceCoreInst);
 
   // 36 Golden-Olive Alpine Larches & Park Conifers using real feathery needle-bough geometry (ZERO low-poly egg blobs!)
@@ -1872,6 +2033,9 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   bTrunkInst.instanceMatrix.needsUpdate = true;
   bCrownInst.instanceMatrix.needsUpdate = true;
   if (bCrownInst.instanceColor) bCrownInst.instanceColor.needsUpdate = true;
+  bTrunkInst.userData.skipGTAO = true;
+  bTrunkInst.userData.skipReflector = true;
+  bCrownInst.userData.skipReflector = true;
   group.add(bTrunkInst, bCrownInst);
 
   // 300 Instanced Lakeside Marsh Reeds / Sedge Stalks clustered tightly around rocky shoreline bays (zero open-water toothpicks!)
@@ -1896,6 +2060,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     reedInst.setMatrixAt(i, dummy.matrix);
   }
   reedInst.instanceMatrix.needsUpdate = true;
+  reedInst.userData.skipReflector = true;
   group.add(reedInst);
 
   // 140 fractured Alpine granite shoreline boulders with ridged crags, basalt normal map & dark wet skirts!
@@ -1982,7 +2147,64 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   }
   shoreRockInst.instanceMatrix.needsUpdate = true;
   if (shoreRockInst.instanceColor) shoreRockInst.instanceColor.needsUpdate = true;
+  shoreRockInst.userData.skipGTAO = true;
+  shoreRockInst.userData.skipReflector = true;
   group.add(shoreRockInst);
+
+  // 14 mossy park boulders framing the flanking Beyeler gravel walks & limestone borders
+  const parkRockCount = 14;
+  const parkRockInst = new THREE.InstancedMesh(shoreRockGeo, shoreRockMat, parkRockCount);
+  parkRockInst.userData.skipReflector = true;
+  for (let i = 0; i < parkRockCount; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const idxS = Math.floor(i / 2);
+    const rx = side * (23.6 + hash2D(idxS, side + 4, 21.7) * 5.2);
+    const rz = 29.8 + idxS * 2.55 + (hash2D(idxS, 9, 51.3) - 0.5) * 1.1;
+    const sc = 0.26 + hash2D(i, 3, 66.1) * 0.34;
+    dummy.position.set(rx, -1.04 + sc * 0.14, rz);
+    dummy.rotation.set(0, hash2D(i, 5, 12.9) * Math.PI * 2, 0);
+    dummy.scale.set(sc * 1.25, sc * 0.68, sc);
+    dummy.updateMatrix();
+    parkRockInst.setMatrixAt(i, dummy.matrix);
+    const rt = 0.72 + hash2D(i, 7, 33.4) * 0.24;
+    rColor.setRGB(rt * 0.92, rt * 1.0, rt * 0.90);
+    parkRockInst.setColorAt(i, rColor);
+  }
+  parkRockInst.instanceMatrix.needsUpdate = true;
+  if (parkRockInst.instanceColor) parkRockInst.instanceColor.needsUpdate = true;
+  parkRockInst.userData.skipGTAO = true;
+  parkRockInst.userData.skipReflector = true;
+  southOutdoorGroup.add(parkRockInst);
+
+  // 7 soaring Alpine birds circling gracefully over the glacial lake (hidden in evening mood)
+  const birdCount = 7;
+  const birdGeo = new THREE.BufferGeometry();
+  birdGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+    0.0, 0.0, -0.26,  -0.78, 0.14, 0.18,   0.0, 0.02, 0.16,
+    0.0, 0.0, -0.26,   0.0, 0.02, 0.16,    0.78, 0.14, 0.18,
+    -0.78, 0.14, 0.18, -1.25, -0.05, 0.36, -0.42, 0.06, 0.22,
+    0.78, 0.14, 0.18,  0.42, 0.06, 0.22,   1.25, -0.05, 0.36,
+  ], 3));
+  birdGeo.computeVertexNormals();
+  const birdMat = new THREE.MeshLambertMaterial({ color: '#24262b', side: THREE.DoubleSide, fog: true });
+  const birdInst = new THREE.InstancedMesh(birdGeo, birdMat, birdCount);
+  birdInst.userData.skipGTAO = true;
+  birdInst.userData.skipReflector = true;
+  group.add(birdInst);
+
+  // 6 outdoor plaza butterflies fluttering above planters & fountain border (clear daytime only)
+  const plazaBfCount = 6;
+  const plazaBfGeo = new THREE.BufferGeometry();
+  plazaBfGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+    0.0, 0.0, 0.0,  -0.06, 0.04, -0.04,  -0.05, 0.01, 0.04,
+    0.0, 0.0, 0.0,   0.05, 0.01, 0.04,    0.06, 0.04, -0.04,
+  ], 3));
+  plazaBfGeo.computeVertexNormals();
+  const plazaBfMat = new THREE.MeshBasicMaterial({ color: '#f5e4b8', side: THREE.DoubleSide });
+  const plazaBfInst = new THREE.InstancedMesh(plazaBfGeo, plazaBfMat, plazaBfCount);
+  plazaBfInst.userData.skipGTAO = true;
+  plazaBfInst.userData.skipReflector = true;
+  southOutdoorGroup.add(plazaBfInst);
 
   // Delicate translucent Alpine valley mist ribbon hovering softly along the far shoreline
   const mistCanvas = document.createElement('canvas');
@@ -2009,6 +2231,9 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   const shoreMistB = new THREE.Mesh(new THREE.PlaneGeometry(640, 18), mistMat);
   shoreMistB.position.set(0, 4.4, -188);
   shoreMistB.userData.skipGTAO = true;
+  mistRibbon.userData.skipReflector = true;
+  shoreMistA.userData.skipReflector = true;
+  shoreMistB.userData.skipReflector = true;
   group.add(mistRibbon, shoreMistA, shoreMistB);
 
   // 48 tiny warm twinkling distant Alpine chalet / lakeside village lights along far shoreline
@@ -2031,9 +2256,10 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   vlg.addColorStop(1, 'rgba(255,180,80,0)');
   vlCtx.fillStyle = vlg; vlCtx.fillRect(0, 0, 32, 32);
   const vlDotTex = new THREE.CanvasTexture(vlDotCan);
-  const vlMat = new THREE.PointsMaterial({ color: '#ffcb74', map: vlDotTex, size: 1.45, transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending });
+  const vlMat = new THREE.PointsMaterial({ color: '#ffcb74', map: vlDotTex, size: 1.85, transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending });
   const vlPoints = new THREE.Points(vlGeo, vlMat);
   vlPoints.userData.skipGTAO = true;
+  vlPoints.userData.skipReflector = true;
   group.add(vlPoints);
 
   const setMood = (mood: LightingMood) => {
@@ -2056,13 +2282,15 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     mountainMat.uniforms.uFogColor.value.set(p.fogColor);
     mountainMat.uniforms.uAmbientColor.value.set(mood === 'evening' ? '#2c4166' : mood === 'golden' ? '#b89488' : '#7391b5');
     mistMat.color.set(p.fogColor);
-    vlMat.opacity = mood === 'evening' ? 0.92 : mood === 'golden' ? 0.68 : 0.14;
+    vlMat.opacity = mood === 'evening' ? 0.98 : mood === 'golden' ? 0.82 : 0.18;
+    birdInst.visible = mood !== 'evening';
 
     lake.update(skyMat.uniforms.uTime.value, sunDir, sunColor, skyHorizon);
     return { sunDir, sunColor, skyHorizon, skyZenith };
   };
 
   // South Forecourt Plaza dwarf-pine planters flanking the exterior fountain
+  const southMarkC = group.children.length;
   for (const sx of [-15.2, 15.2]) {
     const planter = new THREE.Mesh(planterGeo, copingMat);
     planter.position.set(sx, -0.30, 42.5);
@@ -2083,6 +2311,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   }
 
   // Outdoor Weather Particles (1,600 fine delicate depth-varied snowflakes / fireflies!)
+  moveRange(southMarkC, southOutdoorGroup);
   const weatherCount = 1600;
   const wPos = new Float32Array(weatherCount * 3);
   const wSeed = new Float32Array(weatherCount);
@@ -2129,7 +2358,9 @@ export function createAlpineEnvironment(): EnvironmentSystem {
   const weatherPoints = new THREE.Points(weatherGeo, weatherMat);
   weatherPoints.visible = false;
   weatherPoints.userData.skipGTAO = true;
+  weatherPoints.userData.skipReflector = true;
   group.add(weatherPoints);
+  group.add(northPierGroup, southOutdoorGroup, extDomeGroup);
 
   let weatherMode: WeatherMode = 'clear';
   let currentMoodKey: LightingMood = 'morning';
@@ -2138,6 +2369,7 @@ export function createAlpineEnvironment(): EnvironmentSystem {
     const isSnow = weatherMode === 'snow';
     weatherPoints.visible = isSnow;
     snowTrimGroup.visible = isSnow;
+    plazaBfInst.visible = weatherMode === 'clear' && currentMoodKey !== 'evening';
     mountainMat.uniforms.uSnowAmount.value = isSnow ? 1.0 : 0.0;
     bollardGlowMat.emissiveIntensity = (currentMoodKey === 'morning' && weatherMode === 'clear') ? 0.35 : 1.5;
     const activeSpruceMat = isSnow ? spruceSnowMat : spruceGreenMat;
@@ -2192,7 +2424,71 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       if (cbs.onBoardBoat) onBoardBoat = cbs.onBoardBoat;
       if (cbs.onUseTelescope) onUseTelescope = cbs.onUseTelescope;
     },
-    getBoatTransform: () => ({ x: boatBasePos.x, y: boatBasePos.y, z: boatBasePos.z, heave: boatHeave, roll: boatRoll, pitch: boatPitch }),
+    getBoatTransform: () => ({ x: boatX, y: boatBasePos.y, z: boatZ, yaw: boatYaw, heave: boatHeave, roll: boatRoll, pitch: boatPitch }),
+    updateBoatControl: (dt: number, fwd: number, turn: number, inBoat: boolean) => {
+      if (!inBoat) {
+        isRowingActive = false;
+        return;
+      }
+      const cDt = Math.max(0, Math.min(0.05, dt));
+      const rowing = Math.abs(fwd) > 0.05 || Math.abs(turn) > 0.05;
+      isRowingActive = rowing;
+      if (rowing) {
+        boatUndocked = true;
+        oarPhase += cDt * (3.6 + Math.abs(fwd) * 1.4);
+      }
+      const targetTurn = -turn * 1.25;
+      boatTurnVel = THREE.MathUtils.lerp(boatTurnVel, targetTurn, Math.min(1, cDt * 4.2));
+      boatYaw += boatTurnVel * cDt;
+
+      const accel = fwd * 4.6;
+      boatVel += accel * cDt;
+      boatVel *= Math.exp(-cDt * 1.85);
+      boatVel = THREE.MathUtils.clamp(boatVel, -2.1, 4.2);
+
+      // Boat bow faces local -Z; yaw rotates around +Y
+      const nextX = THREE.MathUtils.clamp(boatX - Math.sin(boatYaw) * boatVel * cDt, -36, 36);
+      const nextZ = THREE.MathUtils.clamp(boatZ - Math.cos(boatYaw) * boatVel * cDt, -112, -53);
+
+      // Push cleanly outside wooden pier footprint (|x| < 3.45 && z > -65.2)
+      if (Math.abs(nextX) < 3.45 && nextZ > -65.2) {
+        if (Math.abs(boatX) >= 3.45) {
+          boatX = boatX < 0 ? -3.45 : 3.45;
+          boatZ = nextZ;
+        } else {
+          boatX = nextX;
+          boatZ = -65.2;
+        }
+        boatVel *= 0.25;
+      } else {
+        boatX = nextX;
+        boatZ = nextZ;
+      }
+
+      boatGroup.position.set(boatX, boatBasePos.y + boatHeave, boatZ);
+      boatGroup.rotation.set(boatPitch, boatYaw, boatRoll - boatTurnVel * 0.06);
+      boatHit.position.set(boatX, boatBasePos.y + 0.35, boatZ);
+      boatHit.rotation.y = boatYaw;
+    },
+    resetBoatToPier: () => {
+      boatX = boatBasePos.x;
+      boatZ = boatBasePos.z;
+      boatYaw = boatBaseYaw;
+      boatVel = 0;
+      boatTurnVel = 0;
+      boatUndocked = false;
+      isRowingActive = false;
+      oarPhase = 0;
+      leftOarPivot.rotation.set(0.08, -0.22, 0);
+      rightOarPivot.rotation.set(0.08, 0.22, 0);
+      boatWakeMesh.visible = false;
+      boatWakeMat.opacity = 0;
+      boatGroup.position.set(boatX, boatBasePos.y + boatHeave, boatZ);
+      boatGroup.rotation.set(boatPitch, boatYaw, boatRoll);
+      boatHit.position.set(boatX, boatBasePos.y + 0.35, boatZ);
+      boatHit.rotation.y = boatYaw;
+      updateMooringRope(boatHeave, boatRoll, boatPitch);
+    },
     setMood: (mood) => {
       currentMoodKey = mood;
       const r = setMood(mood);
@@ -2206,18 +2502,86 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       weatherMode = mode;
       applyWeatherVisuals();
     },
+    updateVisibility: (_camX: number, camZ: number) => {
+      const inSouthView = camZ > 17.5;
+      const inNorthView = camZ < -14.0;
+      const isOutdoors = camZ > 24.4 || camZ < -36.5;
+      southOutdoorGroup.visible = inSouthView;
+      northPierGroup.visible = inNorthView;
+      extDomeGroup.visible = isOutdoors;
+    },
     update: (time: number) => {
       const dt = Math.max(0, Math.min(0.05, time - lastEnvTime));
       lastEnvTime = time;
       skyMat.uniforms.uTime.value = time;
       lake.update(time, curSunDir, curSunCol, curHorizon);
-      // Gentle Wooden Alpine Rowboat wave heave/roll
+      // Gentle Wooden Alpine Rowboat wave heave/roll + live mooring rope & oar rowing stroke
       boatHeave = Math.sin(time * 1.15) * 0.048 + Math.sin(time * 2.1) * 0.015;
       boatRoll = Math.sin(time * 0.92 + 0.6) * 0.036;
       boatPitch = Math.cos(time * 1.08) * 0.022;
-      boatGroup.position.y = boatBasePos.y + boatHeave;
-      boatGroup.rotation.z = boatRoll;
-      boatGroup.rotation.x = boatPitch;
+      boatGroup.position.set(boatX, boatBasePos.y + boatHeave, boatZ);
+      boatGroup.rotation.set(boatPitch, boatYaw, boatRoll - boatTurnVel * 0.06);
+      updateMooringRope(boatHeave, boatRoll, boatPitch);
+      if (isRowingActive) {
+        const sweep = Math.sin(oarPhase) * 0.42;
+        const dip = Math.cos(oarPhase) * 0.14;
+        leftOarPivot.rotation.set(dip, -0.95 + sweep, 0);
+        rightOarPivot.rotation.set(dip, 0.95 - sweep, 0);
+      } else {
+        leftOarPivot.rotation.x = THREE.MathUtils.lerp(leftOarPivot.rotation.x, 0.08, Math.min(1, dt * 4));
+        leftOarPivot.rotation.y = THREE.MathUtils.lerp(leftOarPivot.rotation.y, -0.22, Math.min(1, dt * 4));
+        rightOarPivot.rotation.x = THREE.MathUtils.lerp(rightOarPivot.rotation.x, 0.08, Math.min(1, dt * 4));
+        rightOarPivot.rotation.y = THREE.MathUtils.lerp(rightOarPivot.rotation.y, 0.22, Math.min(1, dt * 4));
+      }
+      if (boatUndocked && Math.abs(boatVel) > 0.15) {
+        boatWakeMesh.visible = true;
+        boatWakeMesh.position.set(boatX + Math.sin(boatYaw) * 1.55, -1.56, boatZ + Math.cos(boatYaw) * 1.55);
+        const wPulse = (time * 1.1) % 1.0;
+        boatWakeMesh.scale.setScalar(0.8 + wPulse * 1.6);
+        boatWakeMat.opacity = (1 - wPulse) * Math.min(0.28, Math.abs(boatVel) * 0.08);
+      } else {
+        boatWakeMesh.visible = false;
+        boatWakeMat.opacity = 0;
+      }
+      // 7 soaring Alpine birds circling gently over the lake
+      if (birdInst.visible) {
+        for (let i = 0; i < birdCount; i++) {
+          const spd = 0.075 + (i % 3) * 0.018;
+          const ph = time * spd + i * 0.95;
+          const rx = 44 + (i % 4) * 15;
+          const rz = 26 + (i % 3) * 11;
+          const bx = Math.cos(ph) * rx + Math.sin(ph * 0.5) * 14;
+          const bz = -118 + Math.sin(ph) * rz;
+          const by = 19 + (i % 4) * 3.8 + Math.sin(ph * 1.7) * 2.2;
+          const vx = -Math.sin(ph) * rx + Math.cos(ph * 0.5) * 7;
+          const vz = Math.cos(ph) * rz;
+          dummy.position.set(bx, by, bz);
+          dummy.rotation.set(0, Math.atan2(-vx, -vz), Math.sin(ph) * 0.24);
+          const wingBeat = 0.92 + Math.sin(time * (2.6 + (i % 3) * 0.5) + i * 1.9) * 0.18;
+          const sc = 0.85 + (i % 3) * 0.22;
+          dummy.scale.set(sc * wingBeat, sc, sc);
+          dummy.updateMatrix();
+          birdInst.setMatrixAt(i, dummy.matrix);
+        }
+        birdInst.instanceMatrix.needsUpdate = true;
+      }
+      // 6 fluttering outdoor plaza butterflies above planters & fountain
+      if (plazaBfInst.visible) {
+        for (let i = 0; i < plazaBfCount; i++) {
+          const a = time * (0.42 + (i % 3) * 0.14) + i * 1.2;
+          const side = i % 2 === 0 ? -1 : 1;
+          const bx = side * (8.2 + Math.sin(a * 0.8) * 5.2);
+          const bz = 34.5 + Math.cos(a * 0.65) * 6.5;
+          const by = 0.65 + (i % 3) * 0.38 + Math.sin(time * 2.8 + i * 2.1) * 0.35;
+          const flap = 0.28 + Math.abs(Math.sin(time * 16.0 + i * 1.7)) * 0.95;
+          dummy.position.set(bx, by, bz);
+          dummy.rotation.set(0, a + Math.PI * 0.5, 0);
+          dummy.scale.set(flap, 1.0, 1.0);
+          dummy.updateMatrix();
+          plazaBfInst.setMatrixAt(i, dummy.matrix);
+        }
+        plazaBfInst.instanceMatrix.needsUpdate = true;
+      }
       // Gentle wind ripple on South Forecourt museum banners
       for (let fi = 0; fi < flagMeshes.length; fi++) {
         flagMeshes[fi].rotation.y = Math.sin(time * 1.45 + fi * 1.7) * 0.14;
@@ -2392,9 +2756,24 @@ export function createAlpineEnvironment(): EnvironmentSystem {
       telBrassMat.dispose();
       boatWoodMat.dispose();
       boatTrimMat.dispose();
+      oarAshMat.dispose();
+      oarGripMat.dispose();
+      boatExtraGeos.forEach((g) => g.dispose());
+      boatWakeGeo.dispose();
+      boatWakeMat.dispose();
       hullGeo.dispose();
       gunwaleGeo.dispose();
-      moorGeo.dispose();
+      moorSegGeo.dispose();
+      gravelMat.dispose();
+      parkWalkGeo.dispose();
+      parkWallGeo.dispose();
+      parkCapGeo.dispose();
+      shoreRockGeo.dispose();
+      shoreRockMat.dispose();
+      birdGeo.dispose();
+      birdMat.dispose();
+      plazaBfGeo.dispose();
+      plazaBfMat.dispose();
       wetTex.dispose();
       wetApronGeo.dispose();
       wetApronMat.dispose();

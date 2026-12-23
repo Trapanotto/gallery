@@ -62,6 +62,8 @@ declare global {
       setPhotoMode: (open: boolean, params?: Partial<PhotoParams>) => void;
       openArtwork: (id: string) => void;
       closeArtwork: () => void;
+      openCatalog: (id: string) => void;
+      closeCatalog: () => void;
       interact: (id: string) => void;
       jump: () => void;
       setCrouch: (on: boolean) => void;
@@ -86,6 +88,125 @@ declare global {
     };
   }
 }
+
+const CATALOG_ID_MAP: Record<string, number> = {
+  architecture: 0,
+  rotunda: 1,
+  helvetia: 2,
+  oneiric: 3,
+  park: 4,
+};
+
+const CATALOG_SPREADS: Array<{
+  id: string;
+  chapter: string;
+  pages: string;
+  kicker: string;
+  title: string;
+  subtitle: string;
+  body: string;
+  quote: string;
+  specs: Array<[string, string]>;
+  plateWing: 'helvetia' | 'oneiric';
+  plateOffset: number;
+  plateCaption: string;
+}> = [
+  {
+    id: 'architecture',
+    chapter: 'I',
+    pages: '02 — 03',
+    kicker: 'Architektur & Raumfolge',
+    title: 'Fondation Beyeler × Therme Vals',
+    subtitle: 'Schweizer Präzision zwischen Tageslicht und Stille',
+    body: 'Die Architektur der Kunsthalle Trapanotto verbindet zwei maßgebliche Haltungen der Schweizer Moderne: das schwebende Oberlichtgefüge und die ruhige Landschaftseinbindung der Fondation Beyeler mit der präzisen, monolithischen Materialität aus Valser Quarzit und Jura-Kalkstein.',
+    quote: '«Licht ist kein Effekt, sondern das eigentliche Baumaterial des Museums.»',
+    specs: [
+      ['Fassade', 'Geschliffener Jura-Kalkstein'],
+      ['Sockel & Becken', 'Valser Quarzit, spaltrau'],
+      ['Kuppel', 'Patinierte Zink-Bronze'],
+      ['Ebenen', '2 (EG 0 m · Mezzanin +5.6 m)'],
+    ],
+    plateWing: 'helvetia',
+    plateOffset: 0,
+    plateCaption: 'Abb. 1 · Raumstudie aus dem Bestand der Sammlung Helvetia',
+  },
+  {
+    id: 'rotunda',
+    chapter: 'II',
+    pages: '04 — 05',
+    kicker: 'Zentralraum',
+    title: 'Die Rotunda & das Alpenbelvedere',
+    subtitle: 'Vom Pantheon-Okulus bis zum nördlichen Seeblick',
+    body: 'Das runde Zentrum ordnet alle Sichtachsen. Unter dem offenen Okulus ruht die kinetische Skulptur im stillen Lichtkegel, während der geschwungene Mezzanin-Umgang den Blick über die Empfangszone, den Büchertisch und das breite Panoramafenster auf den Alpensee öffnet.',
+    quote: '«Ein stiller Übergang vom steinernen Innenraum in die Weite des Hochgebirges.»',
+    specs: [
+      ['Höhe Okulus', '19.9 m über Boden'],
+      ['Brüstung', 'Bronze-Handlauf mit Endflanschen'],
+      ['Bibliothek', 'Monografien & Sondereditionen'],
+      ['Sichtachse', 'Südportal → Alpensee → Nordkette'],
+    ],
+    plateWing: 'helvetia',
+    plateOffset: 12,
+    plateCaption: 'Abb. 2 · Horizont- und Lichtstudie der Rotunda-Achse',
+  },
+  {
+    id: 'helvetia',
+    chapter: 'III',
+    pages: '06 — 07',
+    kicker: 'Westflügel',
+    title: 'Sammlung Helvetia',
+    subtitle: 'Nordlicht, Lichthof & botanische Ruhe',
+    body: 'Hundert Werke versammeln sich rund um den verglasten Lichthof. Gefiltertes Tageslicht fällt durch die hochgesetzten Stahl-Oberlichter auf geschliffene Steinflächen. Entlang der Transome windet sich Efeu im sanften Windzug, während Schmetterlinge das stille Atrium beleben.',
+    quote: '«Das Atrium hält den Atem der Landschaft im Inneren des Hauses fest.»',
+    specs: [
+      ['Umfang', '100 Werke (EG & Mezzanin)'],
+      ['Lichthof', 'Stahl-Glas-Konstruktion mit Efeu'],
+      ['Bodenbelag', 'Heller Kalkstein, matt geschliffen'],
+      ['Atmosphäre', 'Diffuses Schweizer Nordlicht'],
+    ],
+    plateWing: 'helvetia',
+    plateOffset: 28,
+    plateCaption: 'Abb. 3 · Ausgewählte Tafel aus der Sammlung Helvetia',
+  },
+  {
+    id: 'oneiric',
+    chapter: 'IV',
+    pages: '08 — 09',
+    kicker: 'Ostflügel',
+    title: 'Sammlung Oneiric',
+    subtitle: 'Nachtgewölbe, Schatten & Vitrine',
+    body: 'Im östlichen Flügel weicht das Tageslicht einer konzentrierten Abendstimmung. Dunkler Basalt, mattschwarze Trennwände und punktuelle Museumsspots rahmen hundert nächtliche Arbeiten. Die freistehende Glasvitrine lenkt den Blick auf ausgewählte Preziosen ohne Streulicht.',
+    quote: '«Im gedämpften Raum gewinnt jede Nuance von Gold, Schatten und Pigment an Tiefe.»',
+    specs: [
+      ['Umfang', '100 Werke (EG & Mezzanin)'],
+      ['Trennwände', 'Anthrazit-Bronze, reflexarm'],
+      ['Vitrine', 'Engstrahlender Museumsspot'],
+      ['Bodenbelag', 'Dunkler Basalt, satiniert'],
+    ],
+    plateWing: 'oneiric',
+    plateOffset: 6,
+    plateCaption: 'Abb. 4 · Ausgewählte Tafel aus der Sammlung Oneiric',
+  },
+  {
+    id: 'park',
+    chapter: 'V',
+    pages: '10 — 11',
+    kicker: 'Landschaft & See',
+    title: 'Alpenpark, Holzsteg & Wasserbecken',
+    subtitle: 'Freies Rudern zwischen Uferfelsen und Alpenglühen',
+    body: 'Vor der Südfassade empfangen ein beruhigter Kalkstein-Brunnen, Kieswege und niedrige Jura-Mauern die Besucher. Nach Norden führt der Steg aus geräucherter Lärche hinaus an den Gletschersee. Das Holz-Ruderboot mit Eschenrudern lädt zu einer stillen Fahrt über das spiegelnde Wasser ein.',
+    quote: '«Wasser, Wind und Stein vollenden das Haus erst unter freiem Himmel.»',
+    specs: [
+      ['Steg', 'Geräucherte Lärche & Bronze-Poller'],
+      ['Boot', 'Handgefertigtes Holz-Ruderboot'],
+      ['Park', 'Kieswege, Findlinge & Farne'],
+      ['Tierwelt', 'Alpine Vögel & Schmetterlinge'],
+    ],
+    plateWing: 'oneiric',
+    plateOffset: 24,
+    plateCaption: 'Abb. 5 · Spiegelung und Dämmerung in der Sammlung Oneiric',
+  },
+];
 
 const TOUR_WAYPOINTS: Array<{ pos: [number, number, number]; look: [number, number, number] }> = [
   { pos: [0, 1.74, 22.8], look: [0, 3.2, -12] },
@@ -116,6 +237,7 @@ export default function Museum() {
   const [vaultFound, setVaultFound] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [catalogSpread, setCatalogSpread] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchWing, setSearchWing] = useState<'all' | 'helvetia' | 'oneiric'>('all');
   const [cornerMapVisible, setCornerMapVisible] = useState(true);
@@ -157,6 +279,7 @@ export default function Museum() {
     inspecting: false,
     minimap: false,
     search: false,
+    catalogOpen: false,
     photoMode: false,
     tour: false,
     tourT: 0,
@@ -206,6 +329,9 @@ export default function Museum() {
     interactById?: (id: string) => void;
     teleport?: (pos: [number, number, number], lookAt?: [number, number, number]) => void;
     openArtById?: (id: string) => void;
+    openCatalogById?: (id: string) => void;
+    closeCatalog?: () => void;
+    turnCatalog?: (dir: number) => void;
     capturePhoto?: () => void;
     renderNow?: () => void;
   }>({});
@@ -404,7 +530,7 @@ export default function Museum() {
             st.pitch = 0.04;
             setInBoatActive(true);
             setTelescopeActive(false);
-            showToast('Im Holz-Ruderboot · E / WASD steigt aus');
+            showToast('Im Holz-Ruderboot · WASD Rudern · E / Space zurück zum Steg');
           },
           onUseTelescope: () => {
             const st = stateRef.current;
@@ -426,6 +552,9 @@ export default function Museum() {
             const on = lighting?.toggleAccentLights(zone) ?? true;
             showToast(`${zone === 'rotunda' ? 'Rotunda' : zone === 'helvetia' ? 'Helvetia' : 'Oneiric'}: Saallicht ${on ? 'eingeschaltet' : 'gedimmt'}`);
             return on;
+          },
+          onOpenCatalog: (id) => {
+            actionsRef.current.openCatalogById?.(id);
           },
         });
         arch.sanctuary.setCallbacks({
@@ -458,6 +587,7 @@ export default function Museum() {
         currentSunCol.copy(s0.sunColor);
         lighting.refreshGtaoCache();
         arch.updateVisibility(camera.position.x, camera.position.z, true);
+        env.updateVisibility(camera.position.x, camera.position.z);
         artworksSys?.updateVisibility(camera.position.x, camera.position.z);
 
         actionsRef.current.setMood = (m: LightingMood) => {
@@ -483,6 +613,7 @@ export default function Museum() {
         actionsRef.current.interactById = (id: string) => {
           const all = [
             ...(arch?.interactables ?? []),
+            ...(arch?.furnishingsInteractables ?? []),
             ...(env?.interactables ?? []),
             ...(artworksSys?.interactables ?? []),
           ];
@@ -522,6 +653,9 @@ export default function Museum() {
           st.manualCam = false;
           st.tour = false;
           st.sitting = null;
+          if (st.inBoat) {
+            env?.resetBoatToPier();
+          }
           st.inBoat = false;
           st.telescope = false;
           setInBoatActive(false);
@@ -544,6 +678,7 @@ export default function Museum() {
           camera.position.set(st.playerX, st.playerY + DIMENSIONS.PLAYER_EYE_HEIGHT, st.playerZ);
           camera.rotation.set(st.pitch, st.yaw, 0);
           arch?.updateVisibility(camera.position.x, camera.position.z, st.quality !== 'standard', camera.position.y);
+          env?.updateVisibility(camera.position.x, camera.position.z);
           artworksSys?.updateVisibility(camera.position.x, camera.position.z);
           arch?.forceReflectorsRefresh();
           artworksSys?.updateProgressiveTextures(camera.position);
@@ -553,6 +688,28 @@ export default function Museum() {
         actionsRef.current.openArtById = (id: string) => {
           const found = artworksSys?.paintings.find((p) => p.art.id === id);
           if (found) openArtwork(found.art);
+        };
+
+        actionsRef.current.openCatalogById = (id: string) => {
+          const idx = CATALOG_ID_MAP[id] ?? 0;
+          stateRef.current.catalogOpen = true;
+          stateRef.current.keys.clear();
+          if (document.pointerLockElement) document.exitPointerLock?.();
+          setCatalogSpread(idx);
+          audio.triggerEffect('page');
+        };
+
+        actionsRef.current.closeCatalog = () => {
+          stateRef.current.catalogOpen = false;
+          setCatalogSpread(null);
+        };
+
+        actionsRef.current.turnCatalog = (dir: number) => {
+          setCatalogSpread((prev) => {
+            if (prev === null) return null;
+            return (prev + dir + CATALOG_SPREADS.length) % CATALOG_SPREADS.length;
+          });
+          audio.triggerEffect('page');
         };
 
         const renderFrame = () => {
@@ -584,6 +741,7 @@ export default function Museum() {
             stateRef.current.currentZoneId = zInfo.id;
             setZone(zInfo);
             arch?.updateVisibility(camera.position.x, camera.position.z, stateRef.current.quality !== 'standard', camera.position.y);
+            env?.updateVisibility(camera.position.x, camera.position.z);
             artworksSys?.updateVisibility(camera.position.x, camera.position.z);
             arch?.forceReflectorsRefresh();
             artworksSys?.updateProgressiveTextures(camera.position);
@@ -622,6 +780,8 @@ export default function Museum() {
           },
           openArtwork: (id) => actionsRef.current.openArtById?.(id),
           closeArtwork: () => closeArtwork(),
+          openCatalog: (id) => actionsRef.current.openCatalogById?.(id),
+          closeCatalog: () => actionsRef.current.closeCatalog?.(),
           interact: (id) => actionsRef.current.interactById?.(id),
           jump: () => {
             if (stateRef.current.jumpOffset < 0.02) {
@@ -681,10 +841,26 @@ export default function Museum() {
         return;
       }
       const k = e.key.toLowerCase();
+      if (stateRef.current.catalogOpen) {
+        if (k === 'escape') actionsRef.current.closeCatalog?.();
+        if (k === 'arrowleft') actionsRef.current.turnCatalog?.(-1);
+        if (k === 'arrowright') actionsRef.current.turnCatalog?.(1);
+        return;
+      }
       if (stateRef.current.inspecting) {
         if (k === 'escape') closeArtwork();
         if (k === 'arrowleft') changeArtworkRef.current(-1);
         if (k === 'arrowright') changeArtworkRef.current(1);
+        return;
+      }
+      if (k === 'escape' && stateRef.current.inBoat) {
+        stateRef.current.inBoat = false;
+        env?.resetBoatToPier();
+        stateRef.current.playerX = -1.6;
+        stateRef.current.playerY = -0.85;
+        stateRef.current.playerZ = -59.2;
+        setInBoatActive(false);
+        audio.triggerEffect('oar');
         return;
       }
       if (k === 'escape' && stateRef.current.telescope) {
@@ -707,24 +883,17 @@ export default function Museum() {
           setTourActive(false);
         }
         stateRef.current.sitting = null;
-        if (stateRef.current.inBoat) {
-          stateRef.current.inBoat = false;
-          stateRef.current.playerX = -1.6;
-          stateRef.current.playerY = -0.85;
-          stateRef.current.playerZ = -59.2;
-          setInBoatActive(false);
-          audio.triggerEffect('oar');
-        }
         if (stateRef.current.telescope) {
           stateRef.current.telescope = false;
           setTelescopeActive(false);
         }
         stateRef.current.manualCam = false;
       }
-      // Jump with Spacebar!
+      // Jump with Spacebar (or exit rowboat cleanly back to pier!)
       if (k === ' ' && stateRef.current.entered && !stateRef.current.minimap && !stateRef.current.search) {
         if (stateRef.current.inBoat) {
           stateRef.current.inBoat = false;
+          env?.resetBoatToPier();
           stateRef.current.playerX = -1.6;
           stateRef.current.playerY = -0.85;
           stateRef.current.playerZ = -59.2;
@@ -769,6 +938,7 @@ export default function Museum() {
       if (k === 'e' && stateRef.current.entered) {
         if (stateRef.current.inBoat) {
           stateRef.current.inBoat = false;
+          env?.resetBoatToPier();
           stateRef.current.playerX = -1.6;
           stateRef.current.playerY = -0.85;
           stateRef.current.playerZ = -59.2;
@@ -796,7 +966,7 @@ export default function Museum() {
     };
 
     const onMouseDown = (e: MouseEvent) => {
-      if (!stateRef.current.entered || stateRef.current.inspecting || stateRef.current.minimap || stateRef.current.search) return;
+      if (!stateRef.current.entered || stateRef.current.inspecting || stateRef.current.catalogOpen || stateRef.current.minimap || stateRef.current.search) return;
       stateRef.current.dragging = true;
       stateRef.current.dragDist = 0;
       stateRef.current.lastMouseX = e.clientX;
@@ -807,7 +977,7 @@ export default function Museum() {
     };
     const onMouseMove = (e: MouseEvent) => {
       const st = stateRef.current;
-      if (!st.entered || st.inspecting || st.minimap || st.search) return;
+      if (!st.entered || st.inspecting || st.catalogOpen || st.minimap || st.search) return;
       if (document.pointerLockElement === renderer.domElement) {
         // Clamp Chromium first-frame pointerlock jump spikes!
         const mx = Math.max(-140, Math.min(140, e.movementX));
@@ -841,7 +1011,7 @@ export default function Museum() {
 
     const onClickCanvas = (e: MouseEvent) => {
       const st = stateRef.current;
-      if (!st.entered || st.inspecting || st.minimap || st.search || st.photoMode || !artworksSys) return;
+      if (!st.entered || st.inspecting || st.catalogOpen || st.minimap || st.search || st.photoMode || !artworksSys) return;
       if (document.pointerLockElement === renderer.domElement) {
         if (st.nearbyInteractId) {
           actionsRef.current.interactById?.(st.nearbyInteractId);
@@ -865,7 +1035,7 @@ export default function Museum() {
     };
 
     const onDoubleClick = () => {
-      if (stateRef.current.entered && !stateRef.current.inspecting && !stateRef.current.minimap && !stateRef.current.search) {
+      if (stateRef.current.entered && !stateRef.current.inspecting && !stateRef.current.catalogOpen && !stateRef.current.minimap && !stateRef.current.search) {
         requestLock();
       }
     };
@@ -921,7 +1091,7 @@ export default function Museum() {
         st.playerZ = p.z;
       } else if (!st.manualCam) {
         let strafeDir = 0;
-        if (st.entered && !st.inspecting && !st.minimap && !st.search) {
+        if (st.entered && !st.inspecting && !st.catalogOpen && !st.minimap && !st.search) {
           if (Math.abs(st.stickLook.x) > 0.05 || Math.abs(st.stickLook.y) > 0.05) {
             st.yaw -= st.stickLook.x * dt * 1.9;
             st.pitch = Math.max(-1.05, Math.min(1.05, st.pitch - st.stickLook.y * dt * 1.5));
@@ -935,6 +1105,10 @@ export default function Museum() {
           fwd += st.stickMove.y;
           strafe += st.stickMove.x;
           strafeDir = strafe;
+
+          if (st.inBoat && env) {
+            env.updateBoatControl(dt, fwd, strafe, true);
+          }
 
           // Jump physics (Spacebar!)
           const wasAirborne = st.jumpOffset > 0.01 || st.jumpVel > 0;
@@ -1006,8 +1180,11 @@ export default function Museum() {
           }
           if (st.inBoat && env) {
             const bt = env.getBoatTransform();
-            camera.position.set(bt.x, bt.y + 1.12 + bt.heave, bt.z);
-            camera.rotation.set(st.pitch + bt.pitch, st.yaw, bt.roll * 0.65);
+            st.playerX = bt.x;
+            st.playerY = -1.1;
+            st.playerZ = bt.z;
+            camera.position.set(bt.x, bt.y + 1.18 + bt.heave, bt.z);
+            camera.rotation.set(st.pitch + bt.pitch, st.yaw, bt.roll * 0.55);
           } else if (st.telescope) {
             camera.position.set(1.92, 0.72, -62.2);
             camera.rotation.set(st.pitch, st.yaw, 0);
@@ -1026,12 +1203,13 @@ export default function Museum() {
       env?.update(st.simTime);
       arch?.update(dt, st.simTime, currentSunDir, currentSunCol, camera.position);
       arch?.updateVisibility(camera.position.x, camera.position.z, st.quality !== 'standard');
+      env?.updateVisibility(camera.position.x, camera.position.z);
       artworksSys?.updateAnimations(st.simTime);
       artworksSys?.updateProgressiveTextures(camera.position);
       audio.update(camera.position.x, camera.position.y, camera.position.z, dt);
 
-      // Unified crosshair interaction detection (WC/Vault/Doors, Benches, Artworks)
-      if (st.entered && !st.inspecting && !st.minimap && !st.search && !st.photoMode && artworksSys) {
+      // Unified crosshair interaction detection (WC/Vault/Doors, Catalogs, Benches, Artworks)
+      if (st.entered && !st.inspecting && !st.catalogOpen && !st.minimap && !st.search && !st.photoMode && artworksSys) {
         raycaster.setFromCamera(centerNDC, camera);
         let foundPrompt: { title: string; subtitle: string; cta: string; kind: 'art' | 'obj' | 'bench' } | null = null;
         let nextArtId: string | null = null;
@@ -1040,6 +1218,7 @@ export default function Museum() {
 
         const allInteractables = [
           ...(arch?.interactables ?? []),
+          ...(arch?.furnishingsInteractables ?? []),
           ...(env?.interactables ?? []),
           ...(artworksSys?.interactables ?? []),
         ];
@@ -1154,11 +1333,11 @@ export default function Museum() {
       {!entered && (
         <div className="kh-welcome">
           <div className="kh-welcome-card">
-            <p className="kh-kicker">Schweiz · Edition VIII · Helvetia &amp; Oneiric</p>
+            <p className="kh-kicker">Schweiz · Edition IX · Fondation Beyeler × Therme Vals</p>
             <h1 className="kh-title">Kunsthalle Trapanotto</h1>
             <p className="kh-lead">
-              Detailreiches Schweizer Museum mit Empfang, kinetischer Kunst, Lichthof,
-              Nachtgewölbe, WC-Thronsaal, Brunnen, Holz-Ruderboot &amp; Panorama-Fernrohr am Alpensee.
+              Ruhiges Schweizer Museum aus Jura-Kalkstein und Valser Quarzit: blätterbare
+              Ausstellungskataloge, Efeu-Lichthof, Nachtgewölbe, Parklandschaft &amp; freies Rudern auf dem Alpensee.
             </p>
             {error && <p className="kh-error">{error}</p>}
             <button className="kh-enter-btn" disabled={!ready} onClick={enterMuseum}>
@@ -1264,7 +1443,7 @@ export default function Museum() {
           )}
 
           {inBoatActive && (
-            <div className="kh-boat-hint">Holz-Ruderboot · Maus zum Umsehen · E / WASD / Space steigt aus</div>
+            <div className="kh-boat-hint">Holz-Ruderboot · WASD Rudern · Maus Umsehen · E / Space zurück zum Steg</div>
           )}
 
           {pointerLocked && <div className={`kh-reticle${nearbyArt || activePrompt ? ' is-active' : ''}`} aria-hidden="true" />}
@@ -1445,6 +1624,109 @@ export default function Museum() {
           </div>
         </div>
       )}
+
+      {/* 2-Page Museum Exhibition Catalog Reader Modal */}
+      {entered && catalogSpread !== null && !selectedArt && (() => {
+        const sp = CATALOG_SPREADS[catalogSpread] ?? CATALOG_SPREADS[0];
+        const wingItems = orderedArt.filter((a) => {
+          const cat = CATEGORIES.find((c) => c.id === a.category);
+          return cat?.wing === sp.plateWing;
+        });
+        const plateArt = wingItems[sp.plateOffset % Math.max(1, wingItems.length)] ?? orderedArt[0];
+        return (
+          <div
+            className="kh-catalog-backdrop"
+            onClick={() => actionsRef.current.closeCatalog?.()}
+          >
+            <div className="kh-catalog-shell" onClick={(e) => e.stopPropagation()}>
+              <button
+                className="kh-catalog-close"
+                onClick={() => actionsRef.current.closeCatalog?.()}
+                aria-label="Katalog schließen"
+              >
+                <X size={18} />
+              </button>
+              <div className="kh-catalog-book" role="dialog" aria-label="Ausstellungskatalog">
+                <div className="kh-catalog-page is-left">
+                  <div className="kh-catalog-head">
+                    <span>Kunsthalle Trapanotto · Edition IX</span>
+                    <span>Kapitel {sp.chapter}</span>
+                  </div>
+                  <p className="kh-catalog-kicker">{sp.kicker}</p>
+                  <h2 className="kh-catalog-title">{sp.title}</h2>
+                  <p className="kh-catalog-subtitle">{sp.subtitle}</p>
+                  <div className="kh-catalog-rule" />
+                  <p className="kh-catalog-body">{sp.body}</p>
+                  <blockquote className="kh-catalog-quote">{sp.quote}</blockquote>
+                  <dl className="kh-catalog-specs">
+                    {sp.specs.map(([k, v]) => (
+                      <div key={k}>
+                        <dt>{k}</dt>
+                        <dd>{v}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <div className="kh-catalog-folio">{sp.pages.split(' — ')[0]}</div>
+                </div>
+                <div className="kh-catalog-spine" aria-hidden="true" />
+                <div className="kh-catalog-page is-right">
+                  <div className="kh-catalog-head">
+                    <span>Monografie · Sammlung</span>
+                    <span>2026</span>
+                  </div>
+                  <div className="kh-catalog-plate-wrap">
+                    {plateArt && (
+                      <img
+                        className="kh-catalog-plate"
+                        src={assetUrl(plateArt.src)}
+                        alt={plateArt.title}
+                      />
+                    )}
+                    <div className="kh-catalog-plate-meta">
+                      <strong>{plateArt ? plateArt.title : sp.title}</strong>
+                      <span>{sp.plateCaption}</span>
+                    </div>
+                  </div>
+                  <div className="kh-catalog-folio is-right">{sp.pages.split(' — ')[1]}</div>
+                </div>
+              </div>
+              <div className="kh-catalog-nav">
+                <button
+                  className="kh-catalog-nav-btn"
+                  onClick={() => actionsRef.current.turnCatalog?.(-1)}
+                  aria-label="Vorherige Doppelseite"
+                >
+                  <ArrowLeft size={16} />
+                  <span>Zurück</span>
+                </button>
+                <div className="kh-catalog-dots" role="tablist" aria-label="Katalog-Kapitel">
+                  {CATALOG_SPREADS.map((item, idx) => (
+                    <button
+                      key={item.id}
+                      role="tab"
+                      aria-selected={idx === catalogSpread}
+                      className={`kh-catalog-dot${idx === catalogSpread ? ' is-active' : ''}`}
+                      onClick={() => {
+                        setCatalogSpread(idx);
+                        actionsRef.current.turnCatalog?.(0);
+                      }}
+                      title={item.title}
+                    />
+                  ))}
+                </div>
+                <button
+                  className="kh-catalog-nav-btn"
+                  onClick={() => actionsRef.current.turnCatalog?.(1)}
+                  aria-label="Nächste Doppelseite"
+                >
+                  <span>Weiter</span>
+                  <ArrowRight size={16} />
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 200-Artwork Search & Quick-Jump Modal (F) */}
       {entered && searchOpen && !selectedArt && (

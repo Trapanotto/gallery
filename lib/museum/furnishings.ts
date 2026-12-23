@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { VITRINES, LECTERNS } from './architecture-spec.ts';
 import { loadPHModel } from './ph-models.ts';
 import type { MaterialLibrary } from './materials.ts';
+import type { InteractiveTarget } from './sanctuary.ts';
 
 export interface FurnishingsSystem {
   group: THREE.Group;
+  interactables: InteractiveTarget[];
+  setCatalogCallback: (cb: (catalogId: string) => void) => void;
   update: (time: number) => void;
   dispose: () => void;
 }
@@ -92,6 +95,8 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
   const animatedArtifacts: THREE.Object3D[] = [];
+  const interactables: InteractiveTarget[] = [];
+  let onOpenCatalog: ((catalogId: string) => void) | null = null;
 
   const track = <T extends { dispose: () => void }>(x: T): T => {
     disposables.push(x);
@@ -362,6 +367,22 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
 
     g.add(desk);
 
+    const hitGeo = track(new THREE.BoxGeometry(0.86, 0.55, 0.72));
+    const hitMat = track(new THREE.MeshBasicMaterial({ visible: false }));
+    const hit = new THREE.Mesh(hitGeo, hitMat);
+    hit.position.set(0, 1.15, 0.02);
+    hit.userData.skipGTAO = true;
+    hit.userData.skipReflector = true;
+    g.add(hit);
+    interactables.push({
+      id: `catalog-${lec.wing}`,
+      mesh: hit,
+      title: lec.title,
+      getLabel: () => 'Katalog aufschlagen',
+      maxDist: 4.6,
+      onInteract: () => onOpenCatalog?.(lec.wing),
+    });
+
     const csGeo = track(new THREE.PlaneGeometry(0.95, 0.95));
     csGeo.rotateX(-Math.PI / 2);
     const csMat = track(new THREE.MeshBasicMaterial({
@@ -378,6 +399,8 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
 
   return {
     group,
+    interactables,
+    setCatalogCallback: (cb) => { onOpenCatalog = cb; },
     update: (time: number) => {
       for (let i = 0; i < animatedArtifacts.length; i++) {
         animatedArtifacts[i].rotation.y = time * (0.22 + (i % 2) * 0.06);

@@ -289,8 +289,8 @@ export function createLightingSystem(
   // Subtle warm upper-back corner fill lifting Secret Vault dark slate corners out of #030201 crush
   addPoint('#cbbda8', 9, 14, -13.2, 4.4, 20.9, 1.5);
 
-  // Dedicated Museum Pin-Spot on the Oneiric Corner Vitrine so sculpted vessel & neighboring paintings gleam!
-  const vitrinePinSpot = new THREE.SpotLight('#fff0d2', 110, 14, Math.PI * 0.20, 0.65, 1.8);
+  // Dedicated Museum Pin-Spot on the Oneiric Corner Vitrine narrowed cleanly onto vessel (zero background painting glare!)
+  const vitrinePinSpot = new THREE.SpotLight('#fff0d2', 90, 12, Math.PI * 0.155, 0.62, 1.8);
   vitrinePinSpot.position.set(46.5, 4.4, 9.2);
   vitrinePinSpot.target.position.set(46.5, 1.15, 9.2);
   scene.add(vitrinePinSpot, vitrinePinSpot.target);
@@ -499,7 +499,7 @@ export function createLightingSystem(
       porticoArea.intensity = 1.4;
       wcMirrorArea.intensity = 2.6;
       vaultArea.intensity = 3.0;
-      vitrinePinSpot.intensity = 95;
+      vitrinePinSpot.intensity = 90;
       arch.godRayMat.uniforms.uColor.value.set('#fff0d2');
       arch.godRayMat.uniforms.uOpacity.value = 0.095;
       arch.skylightGlowMat.emissiveIntensity = 0.52;
@@ -537,7 +537,7 @@ export function createLightingSystem(
       porticoArea.intensity = 1.6;
       wcMirrorArea.intensity = 2.6;
       vaultArea.intensity = 3.4;
-      vitrinePinSpot.intensity = 115;
+      vitrinePinSpot.intensity = 105;
       arch.godRayMat.uniforms.uColor.value.set('#ffb466');
       arch.godRayMat.uniforms.uOpacity.value = 0.135;
       arch.skylightGlowMat.emissiveIntensity = 0.34;
@@ -575,7 +575,7 @@ export function createLightingSystem(
       porticoArea.intensity = 1.9;
       wcMirrorArea.intensity = 2.8;
       vaultArea.intensity = 3.6;
-      vitrinePinSpot.intensity = 145;
+      vitrinePinSpot.intensity = 125;
       arch.godRayMat.uniforms.uColor.value.set('#84a8d9');
       arch.godRayMat.uniforms.uOpacity.value = 0.040;
       arch.skylightGlowMat.emissiveIntensity = 0.12;

@@ -27,7 +27,8 @@ export interface BuiltArchitecture {
   foliage: FoliageSystem;
   sanctuary: SanctuarySystem;
   interactables: InteractiveTarget[];
-  setCallbacks: (cbs: { onSfx?: (k: SoundEffectKind) => void; onToggleLights?: (zone: 'rotunda' | 'helvetia' | 'oneiric') => boolean }) => void;
+  setCallbacks: (cbs: { onSfx?: (k: SoundEffectKind) => void; onToggleLights?: (zone: 'rotunda' | 'helvetia' | 'oneiric') => boolean; onOpenCatalog?: (id: string) => void }) => void;
+  furnishingsInteractables: InteractiveTarget[];
   getDoorStates: () => OutdoorDoorState;
   godRayMat: THREE.ShaderMaterial;
   dustPoints: THREE.Points;
@@ -1194,6 +1195,13 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   const railCurve = new THREE.CatmullRomCurve3(railPts);
   const railTube = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(railCurve, 96, 0.042, 8, false)), mats.brass);
   group.add(railTube);
+  // Crisp brushed-brass end flange collars seating curved handrail cleanly at both ends
+  for (const endPt of [railPts[0], railPts[railPts.length - 1]]) {
+    const collar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.072, 0.072, 0.06, 12).rotateZ(Math.PI / 2)), mats.brass);
+    collar.position.copy(endPt);
+    collar.userData.skipReflector = true;
+    group.add(collar);
+  }
 
   const glassBalPts = new THREE.BufferGeometry();
   const gPos: number[] = [];
@@ -1280,8 +1288,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   for (const sx of [-11.8, 11.8]) {
     addBox(4.8, DIMENSIONS.APSE_HEIGHT, 1.2, sx, DIMENSIONS.APSE_HEIGHT / 2, DIMENSIONS.APSE_Z_MIN, mats.travertineDark, true, true);
   }
-  // Dedicated deep anodized charcoal-black frame material for crisp North window & courtyard mullions (zero washout!)
-  const anodizedFrameMat = trackMat(new THREE.MeshStandardMaterial({ color: '#181a1e', metalness: 0.52, roughness: 0.46, envMapIntensity: 0.30 }));
+  // Refined Swiss gunmetal-bronze frame material for crisp North window & courtyard mullions (zero crushed pure black!)
+  const anodizedFrameMat = trackMat(new THREE.MeshStandardMaterial({ color: '#2c3036', metalness: 0.68, roughness: 0.38, envMapIntensity: 0.85 }));
   // Vertical mullions (depth 0.26) & Horizontal transoms (depth 0.21 -> ZERO intersection Z-fighting!)
   for (const mx of [-9.6, -6.4, -3.2, 3.2, 6.4, 9.6]) {
     addBox(0.14, 13.2, 0.26, mx, 6.6, DIMENSIONS.APSE_Z_MIN, anodizedFrameMat, true, false);
@@ -1785,25 +1793,27 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   buildWing('helvetia');
   buildWing('oneiric');
 
-  // Sculptural freestanding gallery partition walls + shadow gaps + vertical bronze corner edge-guards & brass crown caps!
+  // Sculptural freestanding gallery partition walls + shadow gaps + matte edge-guards & brass crown caps!
+  const oneiricEdgeMat = trackMat(new THREE.MeshStandardMaterial({ color: '#1f222a', roughness: 0.64, metalness: 0.22, envMapIntensity: 0.25 }));
   for (const pw of PARTITION_WALLS) {
     const isDark = pw.wing === 'oneiric';
     const mat = isDark ? mats.plasterDark : mats.plasterWarm;
     addBox(pw.w, pw.height, pw.d, pw.x, pw.yBase + pw.height / 2, pw.z, mat, true, true);
     // Crisp recessed base plinth
-    addBox(pw.w - 0.04, 0.12, pw.d - 0.04, pw.x, pw.yBase + 0.06, pw.z, mats.bronzeDark);
+    addBox(pw.w - 0.04, 0.12, pw.d - 0.04, pw.x, pw.yBase + 0.06, pw.z, isDark ? oneiricEdgeMat : mats.bronzeDark);
     // Top slim brushed-brass crown reveal cap
     addBox(pw.w + 0.03, 0.035, pw.d + 0.03, pw.x, pw.yBase + pw.height + 0.015, pw.z, mats.brass);
-    // 4 vertical bronze corner edge-guard strips
+    // 4 vertical corner edge-guard strips (velvet matte charcoal-bronze on Oneiric to avoid bright seam glare!)
+    const edgeMat = isDark ? oneiricEdgeMat : mats.bronzeDark;
     for (const ex of [-1, 1]) {
       for (const ez of [-1, 1]) {
-        addBox(0.04, pw.height, 0.04, pw.x + ex * (pw.w / 2 - 0.01), pw.yBase + pw.height / 2, pw.z + ez * (pw.d / 2 - 0.01), mats.bronzeDark);
+        addBox(0.04, pw.height, 0.04, pw.x + ex * (pw.w / 2 - 0.01), pw.yBase + pw.height / 2, pw.z + ez * (pw.d / 2 - 0.01), edgeMat);
       }
     }
     addContactShadow(pw.x, pw.yBase, pw.z, pw.w + 1.3, pw.d + 1.3);
   }
 
-  // Architectural Museum Benches (multi-slat smoked-oak on South Plaza; stitched leather/wool cushions + art catalogs inside!)
+  // Architectural Museum Benches (multi-slat smoked-oak on South Plaza; stitched leather/wool cushions + MERGED art catalogs inside!)
   const leatherWarmMat = trackMat(new THREE.MeshStandardMaterial({ color: '#5a4232', roughness: 0.70, metalness: 0.02, envMapIntensity: 0.28 }));
   const woolDarkMat = trackMat(new THREE.MeshStandardMaterial({ color: '#2d323e', roughness: 0.84, metalness: 0.0, envMapIntensity: 0.18 }));
   const catalogCoverMats = [
@@ -1812,19 +1822,28 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     trackMat(new THREE.MeshStandardMaterial({ color: '#cfc4af', roughness: 0.62, metalness: 0.02 })),
   ];
   const paperEdgeMat = trackMat(new THREE.MeshStandardMaterial({ color: '#ebe4d6', roughness: 0.88, metalness: 0.0 }));
+  // Helper pushes rotated static boxes into existing merged boxBuckets (+0 extra draw calls!)
+  const addRotBox = (w: number, h: number, d: number, x: number, y: number, z: number, rotY: number, mat: THREE.Material) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    g.rotateY(rotY);
+    g.translate(x, y, z);
+    const key = `${getMatId(mat)}|0|1|0`;
+    let bucket = boxBuckets.get(key);
+    if (!bucket) {
+      bucket = { mat, geos: [], cast: false, receive: true, skipGTAO: false };
+      boxBuckets.set(key, bucket);
+    }
+    bucket.geos.push(g);
+  };
   const addCatalogStack = (cx: number, cy: number, cz: number, rotBase = 0) => {
     for (let i = 0; i < 3; i++) {
       const r = rotBase + (i - 1) * 0.18;
-      const bg = new THREE.Group();
-      bg.position.set(cx + (i === 2 ? 0.02 : 0), cy + i * 0.036 + 0.018, cz + (i === 1 ? -0.015 : 0));
-      bg.rotation.y = r;
-      const pages = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28 - i * 0.018, 0.026, 0.36 - i * 0.02)), paperEdgeMat);
-      const coverTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.29 - i * 0.018, 0.006, 0.37 - i * 0.02)), catalogCoverMats[i % catalogCoverMats.length]);
-      coverTop.position.y = 0.015;
-      const coverBot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.29 - i * 0.018, 0.005, 0.37 - i * 0.02)), catalogCoverMats[i % catalogCoverMats.length]);
-      coverBot.position.y = -0.015;
-      bg.add(pages, coverTop, coverBot);
-      group.add(bg);
+      const bx = cx + (i === 2 ? 0.02 : 0);
+      const by = cy + i * 0.036 + 0.018;
+      const bz = cz + (i === 1 ? -0.015 : 0);
+      addRotBox(0.28 - i * 0.018, 0.026, 0.36 - i * 0.02, bx, by, bz, r, paperEdgeMat);
+      addRotBox(0.29 - i * 0.018, 0.006, 0.37 - i * 0.02, bx, by + 0.015, bz, r, catalogCoverMats[i % catalogCoverMats.length]);
+      addRotBox(0.29 - i * 0.018, 0.005, 0.37 - i * 0.02, bx, by - 0.015, bz, r, catalogCoverMats[i % catalogCoverMats.length]);
     }
   };
 
@@ -1961,15 +1980,22 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   group.add(oneiricFloorRefl.mesh);
   floorReflectors.push(oneiricFloorRefl);
 
-  // Side Sanctuaries: WC-Monument "Thronsaal" & Secret VIP Vault "Schatzkammer"
+  // Side Sanctuaries: WC-Monument "Thronsaal" & Secret VIP Vault "Schatzkammer" (skipReflector inside Rotunda mirrors!)
   const sanctuary = createSanctuaryAndVault(mats);
+  sanctuary.group.traverse((o) => {
+    if (o !== sanctuary.group) o.userData.skipReflector = true;
+  });
   group.add(sanctuary.group);
 
   // =========================================================================================
-  // EDITION VIII — Lived-In Swiss Museum Interior & Interactive Concierge/Lighting Features
+  // EDITION IX — Fondation Beyeler × Therme Vals Lived-In Interior (MERGED / 120+ FPS!)
   // =========================================================================================
   let onArchSfx: ((k: SoundEffectKind) => void) | null = null;
   let onToggleLights: ((zone: 'rotunda' | 'helvetia' | 'oneiric') => boolean) | null = null;
+  let onOpenCatalog: ((id: string) => void) | null = null;
+  const helvetiaPropsGroup = new THREE.Group();
+  const oneiricPropsGroup = new THREE.Group();
+  group.add(helvetiaPropsGroup, oneiricPropsGroup);
 
   const makePanelTex = (kicker: string, title: string, lines: string[], dark = false) => {
     const c = document.createElement('canvas');
@@ -1993,16 +2019,16 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     return tex;
   };
 
-  // 1. Monumental Reception / Concierge Desk (East Entry Alcove x=5.1, z=18.0 — clear of z=20.6 WC corridor!)
-  const recX = 5.1;
-  const recZ = 18.0;
-  addBox(2.5, 1.02, 0.80, recX, 0.51, recZ, mats.valserMonolith, true, true);
-  // Smoked-oak vertical front slats
+  // 1. Monumental Reception / Concierge Desk (East Entry Alcove x=5.35, z=18.2 on flush stone plinth — clear of carpet & WC corridor!)
+  const recX = 5.35;
+  const recZ = 18.2;
+  addBox(2.96, 0.024, 1.24, recX, 0.012, recZ, mats.travertineSmooth, false, true);
+  addBox(2.5, 1.02, 0.80, recX, 0.52, recZ, mats.valserMonolith, true, true);
   for (let i = -9; i <= 9; i++) {
-    addBox(0.065, 0.88, 0.04, recX + i * 0.125, 0.50, recZ + 0.415, mats.oakBench, false, true);
+    addBox(0.065, 0.88, 0.04, recX + i * 0.125, 0.51, recZ + 0.415, mats.oakBench, false, true);
   }
-  addBox(2.62, 0.06, 0.90, recX, 1.05, recZ, mats.travertineSmooth, true, true);
-  addBox(2.42, 0.04, 0.72, recX, 0.02, recZ, warmCoveMat);
+  addBox(2.62, 0.06, 0.90, recX, 1.06, recZ, mats.travertineSmooth, true, true);
+  addBox(2.42, 0.04, 0.72, recX, 0.032, recZ, warmCoveMat);
   addContactShadow(recX, 0, recZ, 3.3, 1.5);
   // Sleek welcome monitor on desk
   const monCan = document.createElement('canvas');
@@ -2018,42 +2044,56 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   const monTex = new THREE.CanvasTexture(monCan);
   monTex.colorSpace = THREE.SRGBColorSpace;
   disposables.push(monTex);
-  addBox(0.06, 0.18, 0.06, recX + 0.72, 1.17, recZ - 0.12, mats.bronzeDark);
+  addBox(0.06, 0.18, 0.06, recX + 0.72, 1.18, recZ - 0.12, mats.bronzeDark);
   const monScreen = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.28, 0.025)), trackMat(new THREE.MeshStandardMaterial({ map: monTex, emissive: '#e8d9be', emissiveMap: monTex, emissiveIntensity: 0.42, roughness: 0.25 })));
-  monScreen.position.set(recX + 0.72, 1.32, recZ - 0.10);
+  monScreen.position.set(recX + 0.72, 1.33, recZ - 0.10);
   monScreen.rotation.y = -0.35;
+  monScreen.userData.skipReflector = true;
   group.add(monScreen);
-  // Brochures neatly stacked on desk
-  addCatalogStack(recX - 0.85, 1.08, recZ + 0.04, 0.2);
+  addCatalogStack(recX - 0.85, 1.09, recZ + 0.04, 0.2);
 
-  // Interactive Concierge Brass Desk Bell
+  // Interactive Concierge Brass Desk Bell (skipReflector!)
   const bellBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.075, 0.082, 0.022, 20)), mats.bronzeDark);
-  bellBase.position.set(recX - 0.18, 1.09, recZ + 0.16);
+  bellBase.position.set(recX - 0.18, 1.10, recZ + 0.16);
   const bellDome = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.068, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55)), mats.brass);
-  bellDome.position.set(recX - 0.18, 1.10, recZ + 0.16);
+  bellDome.position.set(recX - 0.18, 1.11, recZ + 0.16);
   const bellPlunger = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.014, 0.014, 0.032, 12)), mats.brass);
-  bellPlunger.position.set(recX - 0.18, 1.175, recZ + 0.16);
+  bellPlunger.position.set(recX - 0.18, 1.185, recZ + 0.16);
+  bellBase.userData.skipReflector = bellDome.userData.skipReflector = bellPlunger.userData.skipReflector = true;
   group.add(bellBase, bellDome, bellPlunger);
   let bellPress = 0;
 
-  // Interactive Brass Architect Desk Lamp on Reception Counter
+  // Interactive Brass Architect Desk Lamp (soft emissive glow decal replaces heavy dynamic PointLight!)
   const deskLampBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.09, 0.10, 0.026, 20)), mats.brass);
-  deskLampBase.position.set(recX + 0.22, 1.09, recZ + 0.08);
+  deskLampBase.position.set(recX + 0.22, 1.10, recZ + 0.08);
   const deskLampStem = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.012, 0.014, 0.42, 10)), mats.brass);
-  deskLampStem.position.set(recX + 0.24, 1.30, recZ + 0.06);
+  deskLampStem.position.set(recX + 0.24, 1.31, recZ + 0.06);
   deskLampStem.rotation.z = 0.16;
   const deskLampShadeMat = trackMat(new THREE.MeshStandardMaterial({ color: '#b89452', roughness: 0.3, metalness: 0.85, side: THREE.DoubleSide }));
   const deskLampShade = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.14, 0.14, 20, 1, true)), deskLampShadeMat);
-  deskLampShade.position.set(recX + 0.16, 1.46, recZ + 0.08);
-  const deskLampBulbMat = trackMat(new THREE.MeshStandardMaterial({ color: '#fff3d6', emissive: '#ffc970', emissiveIntensity: 2.0, roughness: 0.2 }));
-  const deskLampBulb = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.038, 12, 10)), deskLampBulbMat);
-  deskLampBulb.position.set(recX + 0.16, 1.41, recZ + 0.08);
-  const deskLampLight = new THREE.PointLight('#ffd492', 7.5, 6.5, 1.8);
-  deskLampLight.position.set(recX + 0.16, 1.34, recZ + 0.08);
+  deskLampShade.position.set(recX + 0.16, 1.47, recZ + 0.08);
+  const deskLampBulbMat = trackMat(new THREE.MeshStandardMaterial({ color: '#fff3d6', emissive: '#ffc970', emissiveIntensity: 1.55, roughness: 0.2 }));
+  const deskLampBulb = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.036, 12, 10)), deskLampBulbMat);
+  deskLampBulb.position.set(recX + 0.16, 1.42, recZ + 0.08);
+  const lampPoolCan = document.createElement('canvas');
+  lampPoolCan.width = lampPoolCan.height = 128;
+  const lpCtx = lampPoolCan.getContext('2d')!;
+  const lpg = lpCtx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  lpg.addColorStop(0.0, 'rgba(255,214,136,0.48)');
+  lpg.addColorStop(0.55, 'rgba(255,196,108,0.16)');
+  lpg.addColorStop(1.0, 'rgba(255,180,80,0.0)');
+  lpCtx.fillStyle = lpg; lpCtx.fillRect(0, 0, 128, 128);
+  const lampPoolTex = new THREE.CanvasTexture(lampPoolCan);
+  disposables.push(lampPoolTex);
+  const deskLampPoolMat = trackMat(new THREE.MeshBasicMaterial({ map: lampPoolTex, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const deskLampPool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.76, 0.64).rotateX(-Math.PI / 2)), deskLampPoolMat);
+  deskLampPool.position.set(recX + 0.16, 1.093, recZ + 0.08);
+  deskLampPool.userData.skipGTAO = true;
+  deskLampBase.userData.skipReflector = deskLampStem.userData.skipReflector = deskLampShade.userData.skipReflector = deskLampBulb.userData.skipReflector = deskLampPool.userData.skipReflector = true;
   let deskLampOn = true;
-  group.add(deskLampBase, deskLampStem, deskLampShade, deskLampBulb, deskLampLight);
+  group.add(deskLampBase, deskLampStem, deskLampShade, deskLampBulb, deskLampPool);
 
-  // West Entry Alcove: Freestanding Exhibition Overview Stele & Brochure Stand
+  // West Entry Alcove: Exhibition Overview Stele with Deep Recessed Brochure Pockets + Museum Bookshop Shelf!
   const steleTex = makePanelTex('Kunsthalle Trapanotto', 'Ausstellung 2026', [
     'Westflügel · Sammlung Helvetia',
     '100 Werke · Lichthof · 2 Ebenen',
@@ -2066,19 +2106,43 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     '',
     'Täglich geöffnet 10:00 — 20:00',
   ], true);
-  addBox(0.96, 0.08, 0.42, -5.1, 0.04, 18.0, mats.valserMonolith, true, true);
-  addBox(0.86, 1.92, 0.14, -5.1, 1.04, 18.0, mats.bronzeDark, true, true);
+  addBox(0.96, 0.08, 0.42, -4.45, 0.04, 19.15, mats.valserMonolith, true, true);
+  addBox(0.86, 1.92, 0.14, -4.45, 1.04, 19.15, mats.bronzeDark, true, true);
   const steleFace = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.76, 0.96)), trackMat(new THREE.MeshStandardMaterial({ map: steleTex, roughness: 0.42, metalness: 0.18 })));
-  steleFace.position.set(-5.1, 1.38, 18.075);
+  steleFace.position.set(-4.45, 1.38, 19.225);
+  steleFace.userData.skipReflector = true;
   group.add(steleFace);
-  // 3 leaflet pockets on lower stele
+  // Deep recessed brochure pockets with angled 3D leaflet stacks
   for (let pi = -1; pi <= 1; pi++) {
-    addBox(0.20, 0.24, 0.04, -5.1 + pi * 0.24, 0.62, 18.09, mats.brass);
-    addBox(0.16, 0.20, 0.018, -5.1 + pi * 0.24, 0.68, 18.11, catalogCoverMats[(pi + 1) % 3]);
+    const px = -4.45 + pi * 0.24;
+    addBox(0.21, 0.26, 0.025, px, 0.62, 19.226, mats.valserMonolith); // dark recessed backplate
+    addBox(0.22, 0.022, 0.075, px, 0.50, 19.255, mats.brass); // bottom tray lip
+    addBox(0.22, 0.13, 0.012, px, 0.56, 19.29, mats.brass); // front rail bar
+    addRotBox(0.16, 0.22, 0.024, px, 0.63, 19.26, 0.0, catalogCoverMats[(pi + 1) % 3]);
+    addRotBox(0.15, 0.20, 0.012, px, 0.64, 19.245, 0.0, paperEdgeMat);
   }
-  addContactShadow(-5.1, 0, 18.0, 1.6, 1.1);
+  addContactShadow(-4.45, 0, 19.15, 1.6, 1.1);
 
-  // 2. Hanging Linen Exhibition Banners in North Apse (visible in 01, 02, 10, 11, 15!)
+  // Refined Museum Bookshop & Monograph Display Shelf (West Entry wall x=-6.05, z=17.05 — cleanly separated from Stele!)
+  const bsX = -6.05;
+  const bsZ = 17.05;
+  addBox(1.86, 1.65, 0.34, bsX, 0.825, bsZ, mats.valserMonolith, true, true);
+  addBox(1.90, 0.036, 0.38, bsX, 1.67, bsZ, mats.brass);
+  for (const sy of [0.48, 0.96, 1.40]) {
+    addBox(1.76, 0.028, 0.30, bsX, sy, bsZ + 0.06, mats.oakBench);
+    addBox(1.70, 0.014, 0.02, bsX, sy - 0.02, bsZ + 0.16, warmCoveMat);
+    for (let bi = 0; bi < 7; bi++) {
+      const bx = bsX - 0.72 + bi * 0.24;
+      addRotBox(0.05 + (bi % 2) * 0.015, 0.28 + (bi % 3) * 0.03, 0.22, bx, sy + 0.16, bsZ + 0.08, (bi % 3 === 0 ? 0.08 : 0), catalogCoverMats[(bi + Math.round(sy * 3)) % 3]);
+    }
+  }
+  addCatalogStack(bsX + 0.52, 1.69, bsZ + 0.02, -0.15);
+  const bookshopHit = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.9, 1.75, 0.55)), trackMat(new THREE.MeshBasicMaterial({ visible: false })));
+  bookshopHit.position.set(bsX, 0.88, bsZ + 0.05);
+  bookshopHit.userData.skipGTAO = true; bookshopHit.userData.skipReflector = true;
+  group.add(bookshopHit);
+
+  // 2. Hanging Linen Exhibition Banners in North Apse (clean single symmetrical front pair — zero overlapping rear text!)
   const makeBannerTex = (top: string, main: string, bg: string, ink: string) => {
     const c = document.createElement('canvas');
     c.width = 256; c.height = 896;
@@ -2099,12 +2163,12 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     return t;
   };
   const bannerSpecs: Array<[number, number, string, string, string, string]> = [
-    [-6.8, -21.0, 'Edition VIII', 'HELVETIA', '#282d33', '#f2e8d4'],
-    [6.8, -21.0, 'Edition VIII', 'ONEIRIC', '#1b202a', '#f0d8a8'],
-    [-6.8, -28.5, 'Panorama', 'ALPENBLICK', '#e3dacb', '#1c2026'],
-    [6.8, -28.5, 'Kunsthalle', 'TRAPANOTTO', '#2a241d', '#f2e8d4'],
+    [-6.8, -21.0, 'Edition IX', 'HELVETIA', '#282d33', '#f2e8d4'],
+    [6.8, -21.0, 'Edition IX', 'ONEIRIC', '#1b202a', '#f0d8a8'],
   ];
   const bannerMeshes: THREE.Mesh[] = [];
+  const bannerRodGeos: THREE.BufferGeometry[] = [];
+  const bannerCableGeos: THREE.BufferGeometry[] = [];
   for (const [bx, bz, top, main, bg, ink] of bannerSpecs) {
     const bt = makeBannerTex(top, main, bg, ink);
     const bm = new THREE.Mesh(
@@ -2112,40 +2176,35 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       trackMat(new THREE.MeshStandardMaterial({ map: bt, roughness: 0.88, metalness: 0.02, side: THREE.DoubleSide })),
     );
     bm.position.set(bx, 7.9, bz);
-    bm.castShadow = true;
+    bm.castShadow = false;
     bm.userData.skipReflector = true;
     bannerMeshes.push(bm);
     group.add(bm);
-    // Brass weighted rods + thin suspension cables up to Apse ceiling
-    const rodGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 1.06, 10).rotateZ(Math.PI / 2));
-    const topRod = new THREE.Mesh(rodGeo, mats.brass); topRod.position.set(bx, 9.6, bz);
-    const botRod = new THREE.Mesh(rodGeo, mats.brass); botRod.position.set(bx, 6.2, bz);
-    const cableGeo = trackGeo(new THREE.CylinderGeometry(0.006, 0.006, 4.1, 6));
-    const cL = new THREE.Mesh(cableGeo, mats.bronzeDark); cL.position.set(bx - 0.42, 11.65, bz);
-    const cR = new THREE.Mesh(cableGeo, mats.bronzeDark); cR.position.set(bx + 0.42, 11.65, bz);
-    group.add(topRod, botRod, cL, cR);
+    const rTop = new THREE.CylinderGeometry(0.022, 0.022, 1.06, 10).rotateZ(Math.PI / 2); rTop.translate(bx, 9.6, bz); bannerRodGeos.push(rTop);
+    const rBot = new THREE.CylinderGeometry(0.022, 0.022, 1.06, 10).rotateZ(Math.PI / 2); rBot.translate(bx, 6.2, bz); bannerRodGeos.push(rBot);
+    const cL = new THREE.CylinderGeometry(0.006, 0.006, 4.1, 6); cL.translate(bx - 0.42, 11.65, bz); bannerCableGeos.push(cL);
+    const cR = new THREE.CylinderGeometry(0.006, 0.006, 4.1, 6); cR.translate(bx + 0.42, 11.65, bz); bannerCableGeos.push(cR);
   }
+  const mBannerRods = mergeGeometries(bannerRodGeos, false); bannerRodGeos.forEach((g) => g.dispose());
+  if (mBannerRods) { trackGeo(mBannerRods); const m = new THREE.Mesh(mBannerRods, mats.brass); m.userData.skipReflector = true; group.add(m); }
+  const mBannerCables = mergeGeometries(bannerCableGeos, false); bannerCableGeos.forEach((g) => g.dispose());
+  if (mBannerCables) { trackGeo(mBannerCables); const m = new THREE.Mesh(mBannerCables, mats.bronzeDark); m.userData.skipReflector = true; group.add(m); }
 
-  // 3. Weighted Brass Museum Stanchions & Braided Catenary Barrier Ropes
+  // 3. Weighted Brass Museum Stanchions & Braided Catenary Barrier Ropes (MERGED into just 2 draw calls!)
+  const stBrassGeos: THREE.BufferGeometry[] = [];
+  const stRopeGeos: THREE.BufferGeometry[] = [];
   const addStanchionPair = (x1: number, z1: number, x2: number, z2: number) => {
     for (const [sx, sz] of [[x1, z1], [x2, z2]]) {
-      const base = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.16, 0.04, 16)), mats.brass);
-      base.position.set(sx, 0.02, sz);
-      const post = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.020, 0.82, 10)), mats.brass);
-      post.position.set(sx, 0.44, sz);
-      const knob = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.032, 12, 10)), mats.brass);
-      knob.position.set(sx, 0.86, sz);
-      group.add(base, post, knob);
+      const b = new THREE.CylinderGeometry(0.14, 0.16, 0.04, 14); b.translate(sx, 0.02, sz); stBrassGeos.push(b);
+      const p = new THREE.CylinderGeometry(0.018, 0.020, 0.82, 8); p.translate(sx, 0.44, sz); stBrassGeos.push(p);
+      const k = new THREE.SphereGeometry(0.032, 10, 8); k.translate(sx, 0.86, sz); stBrassGeos.push(k);
     }
-    const midX = (x1 + x2) * 0.5;
-    const midZ = (z1 + z2) * 0.5;
     const ropeCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(x1, 0.78, z1),
-      new THREE.Vector3(midX, 0.62, midZ),
+      new THREE.Vector3((x1 + x2) * 0.5, 0.62, (z1 + z2) * 0.5),
       new THREE.Vector3(x2, 0.78, z2),
     ]);
-    const ropeGeo = trackGeo(new THREE.TubeGeometry(ropeCurve, 14, 0.018, 8, false));
-    group.add(new THREE.Mesh(ropeGeo, woolDarkMat));
+    stRopeGeos.push(new THREE.TubeGeometry(ropeCurve, 12, 0.018, 6, false));
   };
   addStanchionPair(-1.45, -27.4, 1.45, -27.4);
   for (const [bx, bz, dx, dz] of [
@@ -2154,10 +2213,14 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   ]) {
     addStanchionPair(bx + dx - 0.35, bz + dz, bx + dx + 0.35, bz + dz);
   }
+  const mStBrass = mergeGeometries(stBrassGeos, false); stBrassGeos.forEach((g) => g.dispose());
+  if (mStBrass) { trackGeo(mStBrass); const m = new THREE.Mesh(mStBrass, mats.brass); m.userData.skipReflector = true; group.add(m); }
+  const mStRopes = mergeGeometries(stRopeGeos, false); stRopeGeos.forEach((g) => g.dispose());
+  if (mStRopes) { trackGeo(mStRopes); const m = new THREE.Mesh(mStRopes, woolDarkMat); m.userData.skipReflector = true; group.add(m); }
 
-  // 4. Museum Viewing Lounges (smoked-glass & brass coffee tables + catalogs; chairs streamed below)
+  // 4. Museum Viewing Lounges (grouped by wing for clean visibility culling!)
   const loungeTableTopMat = trackMat(new THREE.MeshPhysicalMaterial({ color: '#1b2028', roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.78, envMapIntensity: 1.0 }));
-  for (const [tx, tz] of [[-27.2, -6.0], [27.2, -6.0]]) {
+  for (const [tx, tz, targetGrp] of [[-27.2, -6.0, helvetiaPropsGroup], [27.2, -6.0, oneiricPropsGroup]] as Array<[number, number, THREE.Group]>) {
     const tBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.46, 0.48, 0.03, 24)), mats.brass);
     tBase.position.set(tx, 0.015, tz);
     const tLeg = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.055, 0.065, 0.36, 16)), mats.bronzeDark);
@@ -2166,12 +2229,13 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     tTop.position.set(tx, 0.39, tz);
     const tRim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.62, 0.014, 8, 36).rotateX(Math.PI / 2)), mats.brass);
     tRim.position.set(tx, 0.39, tz);
-    group.add(tBase, tLeg, tTop, tRim);
+    tBase.userData.skipReflector = tLeg.userData.skipReflector = tTop.userData.skipReflector = tRim.userData.skipReflector = true;
+    targetGrp.add(tBase, tLeg, tTop, tRim);
     addCatalogStack(tx + 0.14, 0.405, tz - 0.06, 0.4);
     addContactShadow(tx, 0, tz, 1.5, 1.5);
   }
 
-  // 5. Recessed Ceiling Track Downlights, Brass Sprinkler Rosettes & Flush Brass Floor Data Boxes (instanced!)
+  // 5. Recessed Ceiling Track Downlights, Brass Sprinkler Rosettes & Flush Brass Floor Data Boxes (instanced + skipReflector!)
   const dlPositions: Array<[number, number, number]> = [];
   for (const ex of [-5.2, -1.8, 1.8, 5.2]) {
     for (const ez of [18.2, 22.8]) dlPositions.push([ex, DIMENSIONS.ENTRY_HEIGHT - 0.02, ez]);
@@ -2217,10 +2281,11 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     const pm = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.86, 1.08)), trackMat(new THREE.MeshStandardMaterial({ map: pTex, roughness: 0.44, metalness: 0.14 })));
     pm.position.set(px, 1.65, 5.2);
     pm.rotation.y = rotY;
+    pm.userData.skipReflector = true;
     group.add(pm);
   }
 
-  // 7. Three Interactive Swiss Brushed-Brass Wall Light Switch Plates (toggle room/wing accent lights!)
+  // 7. Three Interactive Swiss Brushed-Brass Wall Light Switch Plates (skipReflector!)
   const makeSwitchPlate = (id: string, title: string, zone: 'rotunda' | 'helvetia' | 'oneiric', x: number, y: number, z: number, rotY: number) => {
     const sg = new THREE.Group();
     sg.position.set(x, y, z);
@@ -2229,10 +2294,12 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     const lever = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.026, 0.068, 0.036)), mats.bronzeDark);
     lever.position.z = 0.016;
     lever.rotation.x = -0.25;
+    plate.userData.skipReflector = lever.userData.skipReflector = true;
     sg.add(plate, lever);
     group.add(sg);
     let onState = true;
     const hit = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.42, 0.20)), trackMat(new THREE.MeshBasicMaterial({ visible: false })));
+    hit.userData.skipReflector = true;
     sg.add(hit);
     return {
       id,
@@ -2253,7 +2320,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     makeSwitchPlate('light-switch-oneiric', 'Lichtschalter Oneiric', 'oneiric', 17.6, 1.38, 4.9, -Math.PI * 0.5),
   ];
 
-  // REAL Studio-Scanned Poly Haven CC0 Architectural Accent Assets (Chandelier, Busts, Potted Plants, Lounge Chairs)!
+  // REAL Studio-Scanned Poly Haven CC0 Architectural Accent Assets (Chandelier, MERGED Bust Plinths, Potted Plants, Wing-Culled Lounge Chairs!)
   loadPHModel('Chandelier_02', { targetHeight: 1.45, castShadow: false })
     .then((ch) => {
       ch.position.set(0, 4.35, 20.6);
@@ -2261,19 +2328,25 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     })
     .catch(() => {});
 
+  const bustCoords: Array<[number, number, number]> = [[-8.6, -24.0, 0.4], [8.6, -24.0, -0.4], [-10.4, 9.5, 2.55], [10.4, 9.5, -2.55]];
+  const bpGeos: THREE.BufferGeometry[] = [];
+  const brGeos: THREE.BufferGeometry[] = [];
+  for (const [bx, bz] of bustCoords) {
+    const pg = new THREE.CylinderGeometry(0.32, 0.36, 1.12, 24); pg.translate(bx, 0.56, bz); bpGeos.push(pg);
+    const rg = new THREE.TorusGeometry(0.33, 0.018, 8, 24).rotateX(Math.PI / 2); rg.translate(bx, 1.12, bz); brGeos.push(rg);
+    addContactShadow(bx, 0, bz, 1.1, 1.1);
+  }
+  const mBustP = mergeGeometries(bpGeos, false); bpGeos.forEach((g) => g.dispose());
+  if (mBustP) { trackGeo(mBustP); const m = new THREE.Mesh(mBustP, mats.travertineSmooth); m.castShadow = true; m.receiveShadow = true; m.userData.skipReflector = true; group.add(m); }
+  const mBustR = mergeGeometries(brGeos, false); brGeos.forEach((g) => g.dispose());
+  if (mBustR) { trackGeo(mBustR); const m = new THREE.Mesh(mBustR, mats.brass); m.userData.skipReflector = true; group.add(m); }
   loadPHModel('marble_bust_01', { targetHeight: 1.15, castShadow: true })
     .then((proto) => {
-      for (const [bx, bz, rot] of [[-8.6, -24.0, 0.4], [8.6, -24.0, -0.4], [-10.4, 9.5, 2.55], [10.4, 9.5, -2.55]]) {
-        const plinth = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.32, 0.36, 1.12, 32)), mats.travertineSmooth);
-        plinth.position.set(bx, 0.56, bz);
-        plinth.castShadow = true; plinth.receiveShadow = true;
-        const rim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.33, 0.018, 8, 32)), mats.brass);
-        rim.rotation.x = Math.PI / 2; rim.position.set(bx, 1.12, bz);
+      for (const [bx, bz, rot] of bustCoords) {
         const bust = proto.clone(true);
         bust.position.set(bx, 1.12, bz);
         bust.rotation.y = rot;
-        group.add(plinth, rim, bust);
-        addContactShadow(bx, 0, bz, 1.1, 1.1);
+        group.add(bust);
       }
     })
     .catch(() => {});
@@ -2284,6 +2357,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         const pl = proto.clone(true);
         pl.position.set(px, 0, pz);
         pl.rotation.y = px * 0.7 + pz * 0.3;
+        pl.traverse((o) => { o.userData.skipGTAO = true; });
         group.add(pl);
       }
     })
@@ -2291,17 +2365,14 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
 
   loadPHModel('mid_century_lounge_chair', { targetHeight: 0.84, castShadow: true })
     .then((proto) => {
-      const chairs: Array<[number, number, number]> = [
-        [-7.6, 13.0, Math.PI * 0.78], [7.6, 13.0, -Math.PI * 0.78],
-        // Courtyard & Mirror Pool viewing lounges
-        [-27.2, -9.8, 0.35], [-27.2, -2.2, Math.PI - 0.35],
-        [27.2, -9.8, -0.35], [27.2, -2.2, Math.PI + 0.35],
-      ];
-      for (const [cx, cz, ry] of chairs) {
-        const ch = proto.clone(true);
-        ch.position.set(cx, 0, cz);
-        ch.rotation.y = ry;
-        group.add(ch);
+      for (const [cx, cz, ry] of [[-7.6, 13.0, Math.PI * 0.78], [7.6, 13.0, -Math.PI * 0.78]]) {
+        const ch = proto.clone(true); ch.position.set(cx, 0, cz); ch.rotation.y = ry; group.add(ch);
+      }
+      for (const [cx, cz, ry] of [[-27.2, -9.8, 0.35], [-27.2, -2.2, Math.PI - 0.35]]) {
+        const ch = proto.clone(true); ch.position.set(cx, 0, cz); ch.rotation.y = ry; helvetiaPropsGroup.add(ch);
+      }
+      for (const [cx, cz, ry] of [[27.2, -9.8, -0.35], [27.2, -2.2, Math.PI + 0.35]]) {
+        const ch = proto.clone(true); ch.position.set(cx, 0, cz); ch.rotation.y = ry; oneiricPropsGroup.add(ch);
       }
     })
     .catch(() => {});
@@ -2328,10 +2399,18 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       maxDist: 4.5,
       onInteract: () => {
         deskLampOn = !deskLampOn;
-        deskLampLight.intensity = deskLampOn ? 7.5 : 0.0;
-        deskLampBulbMat.emissiveIntensity = deskLampOn ? 2.0 : 0.05;
+        deskLampPool.visible = deskLampOn;
+        deskLampBulbMat.emissiveIntensity = deskLampOn ? 1.55 : 0.05;
         onArchSfx?.('switch');
       },
+    },
+    {
+      id: 'catalog-bookshop',
+      mesh: bookshopHit,
+      title: 'Monografien & Kataloge',
+      getLabel: () => 'Sonderausgabe aufschlagen',
+      maxDist: 4.5,
+      onInteract: () => onOpenCatalog?.('architecture'),
     },
     {
       id: 'door-south',
@@ -2389,9 +2468,14 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     foliage,
     sanctuary,
     interactables,
+    furnishingsInteractables: furnishings.interactables,
     setCallbacks: (cbs) => {
       if (cbs.onSfx) onArchSfx = cbs.onSfx;
       if (cbs.onToggleLights) onToggleLights = cbs.onToggleLights;
+      if (cbs.onOpenCatalog) {
+        onOpenCatalog = cbs.onOpenCatalog;
+        furnishings.setCatalogCallback(cbs.onOpenCatalog);
+      }
     },
     getDoorStates: () => ({ southOpen, northOpen, courtyardOpen }),
     godRayMat,
@@ -2419,6 +2503,9 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       oneiricFloorRefl.mesh.visible = floorReflEnabled && inInterior && !inSanctuary && !onUpper && camX > 10;
       foliage.group.visible = inInterior && !inSanctuary && camX < -6.0;
       furnishings.group.visible = inInterior && !inSanctuary && !inNorthOut;
+      helvetiaPropsGroup.visible = inInterior && !inSanctuary && camX < -6.0;
+      oneiricPropsGroup.visible = inInterior && !inSanctuary && camX > 6.0;
+      sanctuary.group.visible = inInterior && Math.abs(camX) < 22 && camZ > 8;
     },
     forceReflectorsRefresh: () => {
       for (const p of pools) p.forceNextRender?.();
