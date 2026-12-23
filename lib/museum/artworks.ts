@@ -9,6 +9,8 @@ import { swissSculpture } from '../swiss-sculptures.ts';
 import { assetUrl } from '../assets.ts';
 import type { InteractiveTarget } from './sanctuary.ts';
 import type { SoundEffectKind } from './audio.ts';
+import { textures } from './texture-stream.ts';
+import { prepareModel, queueModel } from './ph-models.ts';
 
 export interface ArtItem {
   id: string;
@@ -35,7 +37,7 @@ export interface ArtworksSystem {
   interactables: InteractiveTarget[];
   setSfxCallback: (cb: (k: SoundEffectKind) => void) => void;
   setQualityTier: (preset: QualityPreset) => void;
-  updateProgressiveTextures: (playerPos: THREE.Vector3) => void;
+  updateProgressiveTextures: (playerPos: THREE.Vector3, yaw?: number) => void;
   updateVisibility: (camX: number, camZ: number) => void;
   updateAnimations: (time: number) => void;
   getLoadedStats: () => { thumbs: number; full: number; total: number };
@@ -88,6 +90,47 @@ function bakeGeo(base: THREE.BufferGeometry, matrix: THREE.Matrix4): THREE.Buffe
   return g;
 }
 
+let manifestPromise: Promise<ArtItem[]> | null = null;
+/** Call early so the list downloads while the building is constructed. */
+export function loadArtManifest(): Promise<ArtItem[]> {
+  manifestPromise ??= fetch(assetUrl('/art/manifest.json')).then((r) => r.json() as Promise<ArtItem[]>);
+  return manifestPromise;
+}
+
+/** Picture frame with mitred corners: a bevelled moulding swept round the opening, grain along each bar. */
+function mitredFrame(halfW: number, halfH: number): THREE.BufferGeometry {
+  // [distance from the opening, height] from the rebate over the front to the wall
+  const profile = [[0, -0.045], [0, 0.030], [0.012, 0.040], [0.016, 0.052], [0.050, 0.052], [0.060, 0.044], [0.060, -0.052]];
+  const corners = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const index: number[] = [];
+  for (let side = 0; side < 4; side++) {
+    const a = corners[side], b = corners[(side + 1) % 4];
+    const length = 2 * (side % 2 ? halfH : halfW);
+    let v = 0;
+    for (let i = 0; i + 1 < profile.length; i++) {
+      const [d0, z0] = profile[i], [d1, z1] = profile[i + 1];
+      const next = v + Math.hypot(d1 - d0, z1 - z0);
+      const base = pos.length / 3;
+      pos.push(
+        a[0] * (halfW + d0), a[1] * (halfH + d0), z0, b[0] * (halfW + d0), b[1] * (halfH + d0), z0,
+        b[0] * (halfW + d1), b[1] * (halfH + d1), z1, a[0] * (halfW + d1), a[1] * (halfH + d1), z1,
+      );
+      const shift = side * 0.27;
+      uv.push(shift, v + shift, length * 0.5 + shift, v + shift, length * 0.5 + shift, next + shift, shift, next + shift);
+      index.push(base, base + 2, base + 1, base, base + 3, base + 2);
+      v = next;
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
 export async function buildArtworksAndSculptures(
   renderer: THREE.WebGLRenderer,
   mats: MaterialLibrary,
@@ -114,8 +157,22 @@ export async function buildArtworksAndSculptures(
   disposables.push(hitSphereMat);
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
-  const manifestRes = await fetch(assetUrl('/art/manifest.json'));
-  const manifest = (await manifestRes.json()) as ArtItem[];
+  const manifest = await loadArtManifest();
+  // Every canvas starts with this map, so a painting arriving never recompiles a shader.
+  // It is a 16 px swatch of the painting, so an unloaded wall already has the right colours.
+  const swatchRows = Math.ceil(manifest.length / 16);
+  const swatches = await new THREE.TextureLoader().loadAsync(assetUrl('/art/swatches.webp')).catch(() => new THREE.Texture());
+  swatches.colorSpace = THREE.SRGBColorSpace;
+  swatches.generateMipmaps = false;
+  swatches.minFilter = THREE.LinearFilter;
+  const swatchOf = (index: number) => {
+    const t = swatches.clone();
+    t.version = swatches.version; // share the upload
+    const inset = 0.5 / 16;
+    t.repeat.set((1 - 2 * inset) / 16, (1 - 2 * inset) / swatchRows);
+    t.offset.set((index % 16 + inset) / 16, 1 - (Math.floor(index / 16) + 1 - inset) / swatchRows);
+    return t;
+  };
 
   // Group manifest items by category preserving order
   const byCat = new Map<number, ArtItem[]>();
@@ -129,9 +186,7 @@ export async function buildArtworksAndSculptures(
   const fh = DIMENSIONS.ART_FRAME_H;
   const canvasGeo = new THREE.PlaneGeometry(fw, fh);
   const backingGeo = new THREE.BoxGeometry(fw + 0.16, fh + 0.16, 0.055);
-  const frameTopBotGeo = new THREE.BoxGeometry(fw + 0.22, 0.065, 0.105);
-  // Side bars butt cleanly between top/bottom bars (zero corner Z-fighting!)
-  const frameSideGeo = new THREE.BoxGeometry(0.065, fh + 0.03, 0.105);
+  const frameGeo = mitredFrame(fw / 2 + 0.05, fh / 2 + 0.05);
   const cableGeo = new THREE.BoxGeometry(0.011, 1.45, 0.011);
   const frameShadowGeo = new THREE.PlaneGeometry(fw + 0.26, fh + 0.26);
   const iesGeo = new THREE.PlaneGeometry(fw + 1.15, fh + 2.05);
@@ -158,7 +213,7 @@ export async function buildArtworksAndSculptures(
     polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
   });
   disposables.push(
-    canvasGeo, backingGeo, frameTopBotGeo, frameSideGeo, cableGeo, frameShadowGeo, iesGeo, placardProtoGeo,
+    canvasGeo, backingGeo, frameGeo, cableGeo, frameShadowGeo, iesGeo, placardProtoGeo,
     revealMat, darkRevealMat, shadowLightMat, shadowDarkMat, iesLightMat, iesDarkMat,
   );
 
@@ -225,18 +280,11 @@ export async function buildArtworksAndSculptures(
     worldMat.multiplyMatrices(holderMat, localMat);
     (isDark ? iesDarkGeos : iesLightGeos).push(bakeGeo(iesGeo, worldMat));
 
-    // 4. Outer 4-bar museum frame (sides tucked cleanly between top & bottom)
+    // 4. Mitred frame
     const fBucket = slot.frameStyle === 'oak' ? frameOakGeos : frameBronzeGeos;
-    for (const [tx, ty, proto] of [
-      [0, fh / 2 + 0.08, frameTopBotGeo],
-      [0, -fh / 2 - 0.08, frameTopBotGeo],
-      [-fw / 2 - 0.08, 0, frameSideGeo],
-      [fw / 2 + 0.08, 0, frameSideGeo],
-    ] as Array<[number, number, THREE.BufferGeometry]>) {
-      localMat.makeTranslation(tx, ty, 0.008);
-      worldMat.multiplyMatrices(holderMat, localMat);
-      fBucket.push(bakeGeo(proto, worldMat));
-    }
+    localMat.makeTranslation(0, 0, 0.008);
+    worldMat.multiplyMatrices(holderMat, localMat);
+    fBucket.push(bakeGeo(frameGeo, worldMat));
 
     // 5. Atlas-packed placard cleanly centered below each frame
     const code = `KT-${String(slot.category + 1).padStart(2, '0')}.${String(slot.indexInCategory + 1).padStart(2, '0')}`;
@@ -258,13 +306,16 @@ export async function buildArtworksAndSculptures(
     (isDark ? placardDarkGeos : placardLightGeos).push(pGeo);
 
     // 6. Individual raycastable canvas surface (12mm clear of backing!)
+    const swatch = swatchOf(manifest.indexOf(art));
     const canvasMat = new THREE.MeshStandardMaterial({
-      color: isDark ? '#4a4d54' : '#c8c3b8',
+      color: '#f0ede7',
       roughness: 0.78,
       metalness: 0.0,
       normalMap: mats.canvasNormal,
       normalScale: new THREE.Vector2(0.16, 0.16),
-      emissive: '#000000',
+      map: swatch,
+      emissiveMap: swatch,
+      emissive: '#ffffff',
       emissiveIntensity: isDark ? 0.14 : 0.06,
     });
     disposables.push(canvasMat);
@@ -323,7 +374,7 @@ export async function buildArtworksAndSculptures(
 
   mountMerged(backingLightGeos, revealMat, false, true, false, helvetiaGroup);
   mountMerged(backingDarkGeos, darkRevealMat, false, true, false, oneiricGroup);
-  mountMerged(frameOakGeos, mats.oakBench, false, true, false, helvetiaGroup);
+  mountMerged(frameOakGeos, mats.oakFrame, false, true, false, helvetiaGroup);
   mountMerged(frameBronzeGeos, mats.bronze, false, true, false, group);
   mountMerged(shadowLightGeos, shadowLightMat, false, false, true, helvetiaGroup);
   mountMerged(shadowDarkGeos, shadowDarkMat, false, false, true, oneiricGroup);
@@ -511,9 +562,10 @@ export async function buildArtworksAndSculptures(
         });
       }
       // Non-blocking background streaming: ZERO splash-screen stall!
-      loader
-        .loadAsync(assetUrl(spec.url))
-        .then((gltf) => {
+      const { url } = spec;
+      queueModel(() => loader.loadAsync(assetUrl(url)))
+        .then(async (gltf) => {
+          await prepareModel(gltf.scene);
           normalizeAndMount(gltf.scene);
           onGlbLoaded?.();
         })
@@ -536,11 +588,11 @@ export async function buildArtworksAndSculptures(
   onProgress?.(85);
 
   // Progressive texture loader with dynamic per-tier VRAM & concurrency budgets
-  const texLoader = new THREE.TextureLoader();
   let inFlight = 0;
   let maxConcurrent = 12;
   let fullResDist = 20;
   let maxFullCached = 120;
+  const thumbDist = 62; // one wing ahead
   let activeAniso = Math.min(8, aniso);
   const pendingSet = new Set<string>();
   let thumbsCount = 0;
@@ -552,12 +604,11 @@ export async function buildArtworksAndSculptures(
     if (target === 'thumb' && mp.loadedLevel !== 'none') return;
     if (target === 'full' && mp.loadedLevel === 'full') return;
 
-    const url = target === 'thumb' && mp.art.thumb ? assetUrl(mp.art.thumb) : assetUrl(mp.art.src);
+    const url = target === 'thumb' && mp.art.thumb ? mp.art.thumb : mp.art.src;
     pendingSet.add(key);
     inFlight++;
 
-    texLoader.load(
-      url,
+    textures.load(url, { srgb: true, anisotropy: target === 'full' ? activeAniso : Math.min(4, activeAniso) }).then(
       (tex) => {
         inFlight--;
         pendingSet.delete(key);
@@ -565,19 +616,13 @@ export async function buildArtworksAndSculptures(
           tex.dispose();
           return;
         }
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = target === 'full' ? activeAniso : Math.min(4, activeAniso);
-        tex.generateMipmaps = true;
-        tex.minFilter = THREE.LinearMipmapLinearFilter;
-
         const oldMap = mp.material.map;
         mp.material.map = tex;
         mp.material.emissiveMap = tex;
         mp.material.color.set('#f0ede7');
         mp.material.emissive.set('#ffffff');
         mp.material.emissiveIntensity = mp.slot.wing === 'oneiric' ? 0.16 : 0.055;
-        mp.material.needsUpdate = true;
-        if (oldMap) oldMap.dispose();
+        oldMap?.dispose();
 
         if (target === 'thumb' && mp.loadedLevel === 'none') thumbsCount++;
         if (target === 'full' && mp.loadedLevel !== 'full') {
@@ -586,7 +631,6 @@ export async function buildArtworksAndSculptures(
         }
         mp.loadedLevel = target;
       },
-      undefined,
       () => {
         inFlight--;
         pendingSet.delete(key);
@@ -595,7 +639,7 @@ export async function buildArtworksAndSculptures(
   };
 
   let lastUpdateMs = 0;
-  const updateProgressiveTextures = (playerPos: THREE.Vector3) => {
+  const updateProgressiveTextures = (playerPos: THREE.Vector3, yaw = 0) => {
     const now = performance.now();
     if (now - lastUpdateMs < 140 && thumbsCount + fullCount > 36) return;
     lastUpdateMs = now;
@@ -608,9 +652,11 @@ export async function buildArtworksAndSculptures(
         const dy = mp.slot.position[1] - playerPos.y;
         const dz = mp.slot.position[2] - playerPos.z;
         const dist = Math.hypot(dx, dy * 1.8, dz);
-        return { mp, dist };
+        // What the visitor is looking at comes first
+        const facing = (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / Math.max(0.5, Math.hypot(dx, dz));
+        return { mp, dist, rank: dist * (facing > 0.55 ? 1 : facing > 0 ? 1.7 : 3) };
       })
-      .sort((a, b) => a.dist - b.dist);
+      .sort((a, b) => a.rank - b.rank);
 
     const evictFarthestFull = (playerPos: THREE.Vector3) => {
       if (fullCount <= maxFullCached) return;
@@ -633,6 +679,7 @@ export async function buildArtworksAndSculptures(
 
     for (const { mp, dist } of candidates) {
       if (inFlight >= maxConcurrent) break;
+      if (dist > thumbDist) continue;
       if (mp.loadedLevel === 'none') {
         loadTextureForPainting(mp, dist < Math.min(18, fullResDist) ? 'full' : 'thumb');
       } else if (mp.loadedLevel === 'thumb' && dist < fullResDist && fullCount < maxFullCached) {
@@ -641,9 +688,6 @@ export async function buildArtworksAndSculptures(
     }
     evictFarthestFull(playerPos);
   };
-
-  // Kick off initial fast thumbnail wave around visible entrance
-  updateProgressiveTextures(new THREE.Vector3(-24, 1.7, 0));
 
   return {
     group,

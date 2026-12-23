@@ -6,7 +6,8 @@ import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { textures } from './texture-stream.ts';
+import { loadCompactHDR } from './compact-hdr.ts';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { assetUrl } from '../assets.ts';
 import type { LightingMood, QualityPreset, WeatherMode } from './architecture-spec.ts';
@@ -58,7 +59,13 @@ export interface LightingSystem {
   resetTemporalHistory: () => void;
   getAAAPipelineStats: () => AAAPipelineStats;
   resize: (w: number, h: number) => void;
+  /** Lowers the internal resolution (0.7–1) when a device cannot keep up. */
+  setResolutionScale: (scale: number) => void;
   render: () => void;
+  /** Builds every scene shader off the main thread; resolves once all are linked. */
+  precompile: (onProgress?: (fraction: number) => void) => Promise<void>;
+  /** Same for a late model, plus its texture uploads, before it is added to the scene. */
+  prepareModel: (root: THREE.Object3D) => Promise<void>;
   dispose: () => void;
 }
 
@@ -129,8 +136,7 @@ const CinematicGradeShader = {
       col *= mix(uCoolShadow, uWarmTint, smoothstep(0.18, 0.78, luma));
 
       // Gentle photographic contrast & saturation (preserves oil-paint accuracy)
-      col = (col - 0.18) * uContrast + 0.18;
-      col = max(col, vec3(0.0));
+      col = 0.18 * pow(max(col, vec3(0.0)) / 0.18, vec3(uContrast));
       float newLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = mix(vec3(newLuma), col, uSaturation);
 
@@ -207,7 +213,7 @@ export function createLightingSystem(
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = 0.96;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
 
@@ -229,18 +235,15 @@ export function createLightingSystem(
   });
 
   // Stream REAL CC0 2K Alpine HDRI for physically accurate reflections across ALL moods (morning, golden & evening!)
-  new RGBELoader().load(
-    assetUrl('/pbr/alps_2k.hdr'),
+  const environmentReady = loadCompactHDR(assetUrl('/tex/alps.webp')).then(
     (hdrTex) => {
-      hdrTex.mapping = THREE.EquirectangularReflectionMapping;
       hdriRT = pmrem.fromEquirectangular(hdrTex);
       hdrTex.dispose();
       hdriReady = true;
       scene.environment = hdriRT.texture;
       arch.forceReflectorsRefresh?.();
     },
-    undefined,
-    () => {},
+    () => {}, // keep the procedural mood environment
   );
 
   const hemi = new THREE.HemisphereLight('#c8dcef', '#5e4f3c', 0.34);
@@ -339,12 +342,12 @@ export function createLightingSystem(
   const oculusArea = makeArea('#eef5ff', 1.8, 8.2, 8.2, 0, 16.5, 0, 0, 0, 0);
   const helvArea = makeArea('#fff6e8', 1.2, 10.0, 10.0, -36, 10.8, -6, -36, 11.5, -6); // Bounce upward softly onto ceiling (no white floor blob!)
   // Gentle upward warm-white ceiling bounce under Helvetia GF soffit (lean 1-light span -> fast compile!)
-  makeArea('#fff4e2', 2.3, 28.0, 22.0, -36, 3.4, -2, -36, 5.6, -2);
+  makeArea('#fff4e2', 1.15, 36.0, 42.0, -36, 0.05, -7, -36, 5.6, -7);
   const oneiricArea = makeArea('#ffd8a8', 3.2, 9.5, 9.5, 36, 6.2, -6, 36, 11.8, -6); // Strong warm ceiling bounce (kills dead #000000 Oneiric ceiling!)
   makeArea('#ffe0bc', 0.85, 11.0, 11.0, 36, 10.6, -6, 36, 0, -6); // Gentle downward fill sculpting Oneiric pit & trusses
-  makeArea('#ffdfa8', 2.4, 24.0, 20.0, 36, 3.6, -6, 36, 11.8, -6); // Wide upward outer-ceiling bounce (replaces 6 redundant area lights!)
+  makeArea('#ffdfa8', 0.8, 36.0, 42.0, 36, 0.05, -7, 36, 11.8, -7); // Wide upward outer-ceiling bounce (replaces 6 redundant area lights!)
   const porticoArea = makeArea('#ffe7c2', 1.4, 9.0, 4.5, 0, 5.2, 20.5, 0, 0, 20.5);
-  makeArea('#ffebd0', 1.4, 9.0, 4.5, 0, 1.4, 20.6, 0, 5.6, 20.6); // Warm limestone soffit bounce in Entry Portico
+  makeArea('#ffebd0', 1.4, 9.0, 4.5, 0, 0.05, 20.6, 0, 5.6, 20.6); // Warm limestone soffit bounce in Entry Portico
   const wcMirrorArea = makeArea('#ffdfb2', 2.4, 2.2, 2.4, 11.8, 2.55, 24.3, 11.8, 1.6, 20.5);
   // Soft wide backlit architectural niche RectAreaLight (zero fuzzy point-light orb in WC mirror!)
   makeArea('#ffdfb0', 2.4, 1.7, 3.4, 11.8, 2.4, 17.42, 11.8, 2.4, 17.0);
@@ -367,6 +370,17 @@ export function createLightingSystem(
   // High-res real-time GTAO with pre-cached skipGTAO array (crisp architectural crevices & contact AO!)
   const gtaoPass = new GTAOPass(scene, camera, Math.max(1, Math.floor(w * 0.62)), Math.max(1, Math.floor(h * 0.62)));
   gtaoPass.output = GTAOPass.OUTPUT.Default;
+  // Reconstruct normals from the depth already drawn instead of rendering the scene twice.
+  gtaoPass.setGBuffer(scenePass.depthTexture);
+  // Half-size AO must read the depth texel it reconstructs from, or tilted planes shade themselves;
+  // samples beyond the frame know nothing, and far terrain is finer than the depth buffer.
+  gtaoPass.gtaoMaterial.fragmentShader = gtaoPass.gtaoMaterial.fragmentShader
+    .replace('float sampleSceneDepth = getDepth(sampleUv);', 'vec2 texels = vec2(textureSize(tDepth, 0));\n sampleUv = (floor(sampleUv * texels) + 0.5) / texels;\n float sampleSceneDepth = any(lessThan(sampleUv, vec2(0.0))) || any(greaterThan(sampleUv, vec2(1.0))) ? 1.0 : getDepth(sampleUv);')
+    .replace('void main() {\n\t\t\tfloat depth = getDepth(vUv.xy);', 'void main() {\n\t\t\tvec2 depthSize = vec2(textureSize(tDepth, 0));\n\t\t\tvec2 pUv = (floor(vUv * depthSize) + 0.5) / depthSize;\n\t\t\tfloat depth = getDepth(pUv);')
+    .replace('getViewPosition(vUv, depth)', 'getViewPosition(pUv, depth)')
+    .replace('getViewNormal(vUv)', 'getViewNormal(pUv)')
+    .replaceAll('dot(viewDir, normalize(viewDelta));', 'dot(viewDir, normalize(viewDelta)) - 0.03;')
+    .replace('ao = pow(ao, scale);', 'ao = mix(pow(ao, scale), 1.0, smoothstep(25.0, 60.0, -viewPos.z));');
   gtaoPass.blendIntensity = 0.66;
   gtaoPass.updateGtaoMaterial({
     radius: 0.50,
@@ -436,26 +450,7 @@ export function createLightingSystem(
 
   let currentPreset: QualityPreset = 'high';
   let currentMood: LightingMood = 'morning';
-  let currentWeather: WeatherMode = 'clear';
   let moodBaseExposure = 0.96;
-
-  const syncAtmoWeather = () => {
-    const profile = TIER_PROFILES[currentPreset];
-    if (!profile.atmosphericDepthEnabled) {
-      atmoPass.uniforms.uAtmosDensity.value = 0.0;
-      return;
-    }
-    if (currentWeather === 'mist') {
-      atmoPass.uniforms.uAtmosDensity.value = 0.014;
-      atmoPass.uniforms.uAtmosMax.value = 0.54;
-    } else if (currentWeather === 'snow') {
-      atmoPass.uniforms.uAtmosDensity.value = 0.0055;
-      atmoPass.uniforms.uAtmosMax.value = 0.30;
-    } else {
-      atmoPass.uniforms.uAtmosDensity.value = 0.0038;
-      atmoPass.uniforms.uAtmosMax.value = 0.22;
-    }
-  };
 
   const setQuality = (preset: QualityPreset) => {
     currentPreset = preset;
@@ -475,7 +470,6 @@ export function createLightingSystem(
 
     atmoPass.enabled = useDepthPipeline;
     atmoPass.uniforms.uContactStrength.value = profile.contactShadowStrength;
-    syncAtmoWeather();
 
     taaPass.enabled = useDepthPipeline && (profile.taaEnabled || profile.motionBlurStrength > 0.001);
     taaPass.taaEnabled = profile.taaEnabled;
@@ -505,9 +499,7 @@ export function createLightingSystem(
   };
 
   const setWeather = (mode: WeatherMode) => {
-    currentWeather = mode;
     env.setWeather(mode);
-    syncAtmoWeather();
     if (scene.fog instanceof THREE.Fog) {
       if (mode === 'mist') {
         scene.fog.near = 24;
@@ -562,13 +554,11 @@ export function createLightingSystem(
     oldRT.dispose();
 
     (atmoPass.uniforms.uSunDirWorld.value as THREE.Vector3).copy(envColors.sunDir).normalize();
-    (atmoPass.uniforms.uHorizonColor.value as THREE.Color).copy(envColors.skyHorizon);
-    (atmoPass.uniforms.uSunColor.value as THREE.Color).copy(envColors.sunColor);
 
     if (mood === 'morning') {
       moodBaseExposure = 0.96;
       renderer.toneMappingExposure = moodBaseExposure;
-      sunLight.intensity = 3.45;
+      sunLight.intensity = 6.6;
       hemi.color.set('#a8c8ee');
       hemi.groundColor.set('#7a5d3e');
       hemi.intensity = 0.32;
@@ -597,16 +587,16 @@ export function createLightingSystem(
       baseMoodRotRing = 28; baseMoodRotHero = 235; baseMoodHelv = 26; baseMoodOneiric = 28; baseMoodOneiricSpot = 125; baseMoodCove = 0.85;
       gradePass.uniforms.uWarmTint.value.set(1.01, 1.0, 0.98);
       gradePass.uniforms.uCoolShadow.value.set(0.97, 0.99, 1.02);
-      gradePass.uniforms.uContrast.value = 1.05;
-      gradePass.uniforms.uSaturation.value = 1.06;
+      gradePass.uniforms.uContrast.value = 1.20;
+      gradePass.uniforms.uSaturation.value = 1.16;
       bloom.strength = 0.105;
       bloom.radius = 0.42;
       bloom.threshold = 1.32;
     } else if (mood === 'golden') {
       moodBaseExposure = 0.94;
       renderer.toneMappingExposure = moodBaseExposure;
-      sunLight.intensity = 4.95;
-      sunLight.color.set('#ff9638');
+      sunLight.intensity = 7.4;
+      sunLight.color.set('#ffb06c');
       // Rich cool north-sky blue shadow fill creating true warm-amber vs cool-slate chiaroscuro!
       hemi.color.set('#5e85c4');
       hemi.groundColor.set('#6a4728');
@@ -637,8 +627,8 @@ export function createLightingSystem(
       baseMoodRotRing = 46; baseMoodRotHero = 265; baseMoodHelv = 40; baseMoodOneiric = 28; baseMoodOneiricSpot = 140; baseMoodCove = 1.15;
       gradePass.uniforms.uWarmTint.value.set(1.05, 0.99, 0.92);
       gradePass.uniforms.uCoolShadow.value.set(0.90, 0.96, 1.09);
-      gradePass.uniforms.uContrast.value = 1.06;
-      gradePass.uniforms.uSaturation.value = 1.09;
+      gradePass.uniforms.uContrast.value = 1.18;
+      gradePass.uniforms.uSaturation.value = 1.12;
       bloom.strength = 0.125;
       bloom.radius = 0.44;
       bloom.threshold = 1.28;
@@ -646,7 +636,7 @@ export function createLightingSystem(
       // Lifted Evening Vernissage: velvety rich twilight gala — ZERO dead #000000 crushed black!
       moodBaseExposure = 1.02;
       renderer.toneMappingExposure = moodBaseExposure;
-      sunLight.intensity = 0.45;
+      sunLight.intensity = 0.95;
       hemi.color.set('#5c7eb2');
       hemi.groundColor.set('#443728');
       hemi.intensity = 0.52;
@@ -676,8 +666,8 @@ export function createLightingSystem(
       baseMoodRotRing = 58; baseMoodRotHero = 290; baseMoodHelv = 46; baseMoodOneiric = 38; baseMoodOneiricSpot = 115; baseMoodCove = 1.55;
       gradePass.uniforms.uWarmTint.value.set(1.04, 0.99, 0.92);
       gradePass.uniforms.uCoolShadow.value.set(0.94, 0.98, 1.06);
-      gradePass.uniforms.uContrast.value = 1.04;
-      gradePass.uniforms.uSaturation.value = 1.08;
+      gradePass.uniforms.uContrast.value = 1.12;
+      gradePass.uniforms.uSaturation.value = 1.10;
       bloom.strength = 0.12;
       bloom.radius = 0.44;
       bloom.threshold = 1.32;
@@ -753,12 +743,59 @@ export function createLightingSystem(
       hdriReady,
       taaEnabled: taaPass.enabled && taaPass.taaEnabled,
       contactShadowStrength: atmoPass.enabled ? Number(atmoPass.uniforms.uContactStrength.value) : 0,
-      atmosphericDepthEnabled: atmoPass.enabled && Number(atmoPass.uniforms.uAtmosDensity.value) > 0,
+      atmosphericDepthEnabled: true,
       motionBlurStrength: taaPass.enabled ? taaPass.motionBlurStrength : 0,
       upgradedMaterials,
     }),
     resize,
-    render: () => composer.render(),
+    setResolutionScale: (scale: number) => {
+      const profile = TIER_PROFILES[currentPreset];
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.maxDpr) * scale);
+      const sz = renderer.getSize(new THREE.Vector2());
+      renderer.setSize(sz.x, sz.y, false);
+      resize(sz.x, sz.y);
+      env.forceLakeReflectorRefresh?.();
+    },
+    render: () => {
+      // Mirrors draw the scene several times a frame; the matrices only change once.
+      scene.matrixWorldAutoUpdate = false;
+      scene.updateMatrixWorld();
+      composer.render();
+    },
+    prepareModel: async (root) => {
+      const maps = new Set<THREE.Texture>();
+      root.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+          if (upgradeMaterialToAAA(m, microMaps)) upgradedMaterials++;
+          for (const v of Object.values(m)) if (v instanceof THREE.Texture) maps.add(v);
+        }
+      });
+      const previousTarget = renderer.getRenderTarget();
+      renderer.setRenderTarget(scenePass.sceneRT);
+      const compiled = renderer.compileAsync(root, camera, scene);
+      renderer.setRenderTarget(previousTarget);
+      await Promise.all([compiled, ...[...maps].map((t) => textures.upload(t))]);
+    },
+    precompile: async (onProgress) => {
+      await environmentReady;
+      // Programs are keyed by output target (tone mapping, colour space), so
+      // compile against the HDR target the scene is actually drawn into.
+      const previousTarget = renderer.getRenderTarget();
+      renderer.setRenderTarget(scenePass.sceneRT);
+      renderer.compile(scene, camera);
+      renderer.setRenderTarget(previousTarget);
+      const programs = (renderer.info.programs ?? []) as unknown as Array<{ isReady?: () => boolean }>;
+      const pending = new Set(programs.filter((p) => p.isReady));
+      const total = Math.max(1, pending.size);
+      const deadline = performance.now() + 45000;
+      while (pending.size > 0 && performance.now() < deadline) {
+        for (const p of pending) if (p.isReady!()) pending.delete(p);
+        onProgress?.(1 - pending.size / total);
+        if (pending.size > 0) await new Promise((r) => setTimeout(r, 16));
+      }
+      onProgress?.(1);
+    },
     dispose: () => {
       registerPHMaterialUpgrader(null);
       envRT.dispose();

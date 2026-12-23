@@ -361,17 +361,11 @@ const AtmosphereContactShader = {
     tDepth: { value: null },
     uInvProj: { value: new THREE.Matrix4() },
     uProj: { value: new THREE.Matrix4() },
-    uInvCurrViewProj: { value: new THREE.Matrix4() },
-    uCameraPos: { value: new THREE.Vector3() },
     uCameraNear: { value: 0.1 },
     uCameraFar: { value: 900.0 },
     uSunDirWorld: { value: new THREE.Vector3(0.58, 0.42, -0.70).normalize() },
     uSunDirView: { value: new THREE.Vector3(0.0, 0.6, -0.8).normalize() },
-    uHorizonColor: { value: new THREE.Color('#bcd3e7') },
-    uSunColor: { value: new THREE.Color('#ffe9c4') },
     uContactStrength: { value: 0.32 },
-    uAtmosDensity: { value: 0.0038 },
-    uAtmosMax: { value: 0.22 },
     uResolution: { value: new THREE.Vector2(1280, 720) },
   },
   vertexShader: /* glsl */ `
@@ -386,17 +380,10 @@ const AtmosphereContactShader = {
     uniform sampler2D tDepth;
     uniform mat4 uInvProj;
     uniform mat4 uProj;
-    uniform mat4 uInvCurrViewProj;
-    uniform vec3 uCameraPos;
     uniform float uCameraNear;
     uniform float uCameraFar;
-    uniform vec3 uSunDirWorld;
     uniform vec3 uSunDirView;
-    uniform vec3 uHorizonColor;
-    uniform vec3 uSunColor;
     uniform float uContactStrength;
-    uniform float uAtmosDensity;
-    uniform float uAtmosMax;
     uniform vec2 uResolution;
     varying vec2 vUv;
 
@@ -447,27 +434,14 @@ const AtmosphereContactShader = {
         col *= 1.0 - occ * uContactStrength * distFade * edgeFade;
       }
 
-      // 2. Depth-Driven Atmospheric Perspective & Mie Sun Scattering (interiors < 22m stay 100% crystal clear!)
-      if (uAtmosDensity > 0.0001 && linDepth > 22.0) {
-        vec4 clipW = vec4(vUv * 2.0 - 1.0, rawDepth * 2.0 - 1.0, 1.0);
-        vec4 wp = uInvCurrViewProj * clipW;
-        vec3 worldPos = wp.xyz / max(0.00001, wp.w);
-        vec3 viewDirW = normalize(worldPos - uCameraPos);
-        float heightAtten = exp(-max(0.0, worldPos.y + 1.5) * 0.030);
-        float optical = heightAtten * (1.0 - exp(-max(0.0, linDepth - 22.0) * uAtmosDensity));
-        float haze = clamp(optical, 0.0, uAtmosMax);
-        float mie = pow(max(dot(viewDirW, normalize(uSunDirWorld)), 0.0), 6.0);
-        vec3 scatterCol = mix(uHorizonColor, uSunColor * 0.92, clamp(mie * 0.55, 0.0, 0.65));
-        col = mix(col, scatterCol, haze);
-      }
-
       gl_FragColor = vec4(col, base.a);
     }
   `,
 };
 
 /**
- * Combined Screen-Space Contact Shadows + Depth-Driven Atmospheric Scattering Pass.
+ * Screen-space contact shadows. Aerial haze is part of the outdoor materials
+ * (outdoor-shading.ts), so it never fogs interiors and shows in reflections.
  * Reads JitteredScenePass's HDR color + read-only DepthTexture and writes to composer writeBuffer.
  */
 export class AtmosphereContactPass extends Pass {
@@ -510,8 +484,6 @@ export class AtmosphereContactPass extends Pass {
     this.uniforms.tDepth.value = this.scenePass.depthTexture;
     (this.uniforms.uInvProj.value as THREE.Matrix4).copy(this._invProj);
     (this.uniforms.uProj.value as THREE.Matrix4).copy(cam.projectionMatrix);
-    (this.uniforms.uInvCurrViewProj.value as THREE.Matrix4).copy(this.scenePass.invCurrViewProj);
-    (this.uniforms.uCameraPos.value as THREE.Vector3).copy(cam.position);
     this.uniforms.uCameraNear.value = cam.near;
     this.uniforms.uCameraFar.value = cam.far;
     (this.uniforms.uSunDirView.value as THREE.Vector3).copy(this._sunDirView);

@@ -608,7 +608,6 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   group.add(architrave);
 
   // Smooth 96-seg Pantheon Lathe Dome Shell + Continuous Merged Radial Ribs (sealed cornice seam!)
-  const domeRings = 4;
   const domeMeridians = 24;
   const domeMat = mats.cofferedConcrete;
   const domeShellPts: THREE.Vector2[] = [];
@@ -620,103 +619,79 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   }
   group.add(new THREE.Mesh(trackGeo(new THREE.LatheGeometry(domeShellPts, 96)), domeMat));
 
-  const ribGeos: THREE.BufferGeometry[] = [];
-  for (let r = 0; r < domeRings; r++) {
-    const t0 = r / domeRings;
-    const t1 = (r + 1) / domeRings;
-    const rad0 = THREE.MathUtils.lerp(DIMENSIONS.ROTUNDA_OUTER_R - 0.16, DIMENSIONS.ROTUNDA_OCULUS_R, t0 * 0.9 + t0 * t0 * 0.1);
-    const rad1 = THREE.MathUtils.lerp(DIMENSIONS.ROTUNDA_OUTER_R - 0.16, DIMENSIONS.ROTUNDA_OCULUS_R, t1 * 0.9 + t1 * t1 * 0.1);
-    const y0 = DIMENSIONS.ROTUNDA_SPRING_Y + Math.sin(t0 * Math.PI * 0.5) * DIMENSIONS.ROTUNDA_DOME_HEIGHT;
-    const ringG = new THREE.TorusGeometry((rad0 + rad1) * 0.5 - 0.04, 0.19 - r * 0.025, 10, 96);
-    ringG.rotateX(Math.PI / 2);
-    ringG.translate(0, y0 + 0.05, 0);
-    ribGeos.push(ringG);
-  }
-  // Continuous curved radial dome ribs hugging inward by 0.22m so zero flat-chord clipping breaks occur!
-  for (let m = 0; m < domeMeridians; m++) {
-    const a = (m / domeMeridians) * Math.PI * 2;
-    const pts: THREE.Vector3[] = [];
-    for (let s = 0; s <= 12; s++) {
-      const t = s / 12;
-      const rad = THREE.MathUtils.lerp(DIMENSIONS.ROTUNDA_OUTER_R - 0.22, DIMENSIONS.ROTUNDA_OCULUS_R - 0.05, t * 0.9 + t * t * 0.1);
-      const y = (DIMENSIONS.ROTUNDA_SPRING_Y - 0.08) + Math.sin(t * Math.PI * 0.5) * (DIMENSIONS.ROTUNDA_DOME_HEIGHT + 0.08);
-      pts.push(new THREE.Vector3(Math.cos(a) * rad, y, Math.sin(a) * rad));
-    }
-    const curve = new THREE.CatmullRomCurve3(pts);
-    ribGeos.push(new THREE.TubeGeometry(curve, 16, 0.185, 6, false));
-  }
-  const mergedRibs = mergeGeometries(ribGeos, false);
-  ribGeos.forEach((g) => g.dispose());
-  if (mergedRibs) {
-    trackGeo(mergedRibs);
-    group.add(new THREE.Mesh(mergedRibs, mats.travertineDark));
-  }
-
-  // Full-Bay 2-Stepped Classical Pantheon Dome Coffers (~80% bay coverage + dark recessed wells + gilded brass rosettes!)
-  const makeSteppedCofferGeo = () => {
-    const parts: THREE.BufferGeometry[] = [];
-    const addRing = (span: number, barT: number, barD: number, zOff: number) => {
-      const topBar = new THREE.BoxGeometry(span, barT, barD); topBar.translate(0, span * 0.5 - barT * 0.5, zOff); parts.push(topBar);
-      const botBar = new THREE.BoxGeometry(span, barT, barD); botBar.translate(0, -span * 0.5 + barT * 0.5, zOff); parts.push(botBar);
-      const leftBar = new THREE.BoxGeometry(barT, span - barT * 2, barD); leftBar.translate(-span * 0.5 + barT * 0.5, 0, zOff); parts.push(leftBar);
-      const rightBar = new THREE.BoxGeometry(barT, span - barT * 2, barD); rightBar.translate(span * 0.5 - barT * 0.5, 0, zOff); parts.push(rightBar);
+  // Coffers carved into the shell: five rings of three-stepped wells that narrow towards the
+  // oculus, every face following the curve of the vault.
+  {
+    const rings = 5;
+    const T0 = 0.045, T1 = 0.80; // plain bands at the springing and round the oculus
+    const at = (u: number, t: number, depth: number) => {
+      const rad = THREE.MathUtils.lerp(DIMENSIONS.ROTUNDA_OUTER_R - 0.34, DIMENSIONS.ROTUNDA_OCULUS_R - 0.06, t * 0.9 + t * t * 0.1) + depth * Math.cos(t * 1.25);
+      const y = DIMENSIONS.ROTUNDA_SPRING_Y - 0.10 + Math.sin(t * Math.PI * 0.5) * (DIMENSIONS.ROTUNDA_DOME_HEIGHT + 0.02) + depth * Math.sin(t * 1.25);
+      return new THREE.Vector3(Math.cos(u) * rad, y, Math.sin(u) * rad);
     };
-    addRing(2.15, 0.16, 0.26, 0.0);
-    addRing(1.65, 0.14, 0.18, 0.05);
-    const merged = mergeGeometries(parts, false)!;
-    parts.forEach((p) => p.dispose());
-    return merged;
-  };
-  const cofferFrameGeo = trackGeo(makeSteppedCofferGeo());
-  const cofferBackGeo = trackGeo(new THREE.PlaneGeometry(1.56, 1.56));
-  const cofferBackMat = trackMat(new THREE.MeshStandardMaterial({ color: '#473f33', roughness: 0.94, metalness: 0.0, envMapIntensity: 0.12 }));
-  const cofferRosGeo = trackGeo(new THREE.CylinderGeometry(0.15, 0.18, 0.10, 12));
-  cofferRosGeo.rotateX(Math.PI / 2);
-  const cofferCount = domeRings * domeMeridians;
-  const cofferFrameInst = new THREE.InstancedMesh(cofferFrameGeo, mats.travertineDark, cofferCount);
-  const cofferBackInst = new THREE.InstancedMesh(cofferBackGeo, cofferBackMat, cofferCount);
-  const cofferRosInst = new THREE.InstancedMesh(cofferRosGeo, mats.brass, cofferCount);
-  const cDummy = new THREE.Object3D();
-  const cPos = new THREE.Vector3();
-  const cCenter = new THREE.Vector3(0, DIMENSIONS.ROTUNDA_SPRING_Y * 0.6, 0);
-  let cIdx = 0;
-  for (let r = 0; r < domeRings; r++) {
-    const t0 = r / domeRings;
-    const t1 = (r + 1) / domeRings;
-    const tMid = r === 0 ? (r + 0.56) / domeRings : (r + 0.5) / domeRings;
-    const rad0 = THREE.MathUtils.lerp(DIMENSIONS.ROTUNDA_OUTER_R - 0.08, DIMENSIONS.ROTUNDA_OCULUS_R + 0.08, t0 * 0.9 + t0 * t0 * 0.1);
-    const rad1 = THREE.MathUtils.lerp(DIMENSIONS.ROTUNDA_OUTER_R - 0.08, DIMENSIONS.ROTUNDA_OCULUS_R + 0.08, t1 * 0.9 + t1 * t1 * 0.1);
-    const y0 = DIMENSIONS.ROTUNDA_SPRING_Y + Math.sin(t0 * Math.PI * 0.5) * DIMENSIONS.ROTUNDA_DOME_HEIGHT;
-    const y1 = DIMENSIONS.ROTUNDA_SPRING_Y + Math.sin(t1 * Math.PI * 0.5) * DIMENSIONS.ROTUNDA_DOME_HEIGHT;
-    const radMid = THREE.MathUtils.lerp(DIMENSIONS.ROTUNDA_OUTER_R - 0.08, DIMENSIONS.ROTUNDA_OCULUS_R + 0.08, tMid * 0.9 + tMid * tMid * 0.1);
-    const yMid = DIMENSIONS.ROTUNDA_SPRING_Y + Math.sin(tMid * Math.PI * 0.5) * DIMENSIONS.ROTUNDA_DOME_HEIGHT;
-    const ringArcLen = Math.hypot(rad1 - rad0, y1 - y0);
-    const bayScaleW = ((2 * Math.PI * radMid) / domeMeridians) * 0.80 / 2.15;
-    const bayScaleH = (ringArcLen * 0.76) / 2.15;
+    const shell = { pos: [] as number[], uv: [] as number[] };
+    const wells = { pos: [] as number[], uv: [] as number[] };
+    type P = [number, number, number];
+    const quad = (into: typeof shell, a: P, b: P, c: P, d: P) => {
+      for (const [u, t, z] of [a, b, c, a, c, d]) {
+        const p = at(u, t, z);
+        into.pos.push(p.x, p.y, p.z);
+        into.uv.push(u * 2.6, (t + z * 0.12) * 5.2);
+      }
+    };
+    const patch = (into: typeof shell, a: P, b: P, c: P, d: P, n: number) => {
+      const mix = (p: P, q: P, f: number): P => [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, p[2] + (q[2] - p[2]) * f];
+      for (let i = 0; i < n; i++) quad(into, mix(a, b, i / n), mix(a, b, (i + 1) / n), mix(d, c, (i + 1) / n), mix(d, c, i / n));
+    };
+    const bay = (Math.PI * 2) / domeMeridians;
+    const edges = Array.from({ length: rings + 1 }, (_, i) => T0 + (T1 - T0) * (1 - Math.pow(1 - i / rings, 1.18)));
+    const steps: Array<[number, number]> = [[0.13, 0], [0.13, 0.13], [0.21, 0.13], [0.21, 0.24], [0.29, 0.24], [0.29, 0.34]]; // [inset, depth]
+    const rosettes: THREE.Matrix4[] = [];
     for (let m = 0; m < domeMeridians; m++) {
-      const a = ((m + 0.5) / domeMeridians) * Math.PI * 2;
-      cPos.set(Math.cos(a) * radMid, yMid, Math.sin(a) * radMid);
-      cDummy.position.copy(cPos);
-      cDummy.lookAt(cCenter);
-      cDummy.translateZ(-0.025);
-      cDummy.scale.set(bayScaleW, bayScaleH, 1.0);
-      cDummy.updateMatrix();
-      cofferFrameInst.setMatrixAt(cIdx, cDummy.matrix);
-      cDummy.translateZ(0.02);
-      cDummy.updateMatrix();
-      cofferBackInst.setMatrixAt(cIdx, cDummy.matrix);
-      cDummy.scale.set(Math.min(bayScaleW, bayScaleH) * 0.85, Math.min(bayScaleW, bayScaleH) * 0.85, 1.0);
-      cDummy.translateZ(0.09);
-      cDummy.updateMatrix();
-      cofferRosInst.setMatrixAt(cIdx, cDummy.matrix);
-      cIdx++;
+      const u0 = m * bay, u1 = u0 + bay;
+      patch(shell, [u0, 0, 0], [u1, 0, 0], [u1, T0, 0], [u0, T0, 0], 4);
+      for (let k = 0; k < 4; k++) patch(shell, [u0, THREE.MathUtils.lerp(T1, 1, k / 4), 0], [u1, THREE.MathUtils.lerp(T1, 1, k / 4), 0], [u1, THREE.MathUtils.lerp(T1, 1, (k + 1) / 4), 0], [u0, THREE.MathUtils.lerp(T1, 1, (k + 1) / 4), 0], 4);
+      for (let r = 0; r < rings; r++) {
+        const t0 = edges[r], t1 = edges[r + 1];
+        // Wells are cut on a slant, as in the Pantheon: the lower lip is wider than the upper
+        const corner = ([inset, depth]: [number, number]): [P, P, P, P] => {
+          const du = bay * inset, lo = (t1 - t0) * inset * (1 + depth * 0.9), hi = (t1 - t0) * inset * (1 - depth * 0.9);
+          return [[u0 + du, t0 + lo, depth], [u1 - du, t0 + lo, depth], [u1 - du, t1 - hi, depth], [u0 + du, t1 - hi, depth]];
+        };
+        let outer: [P, P, P, P] = [[u0, t0, 0], [u1, t0, 0], [u1, t1, 0], [u0, t1, 0]];
+        for (const step of steps) {
+          const inner = corner(step);
+          const into = step === steps[0] ? shell : wells;
+          for (let e = 0; e < 4; e++) patch(into, outer[e], outer[(e + 1) % 4], inner[(e + 1) % 4], inner[e], 4);
+          outer = inner;
+        }
+        patch(wells, outer[0], outer[1], outer[2], outer[3], 4);
+        const [c0, c1, c2, c3] = outer.map((c) => at(...c));
+        const inward = c1.clone().sub(c0).cross(c3.clone().sub(c0)).normalize();
+        const p = c0.clone().add(c1).add(c2).add(c3).multiplyScalar(0.25);
+        if (inward.dot(p) > 0) inward.negate();
+        p.addScaledVector(inward, 0.015);
+        const size = THREE.MathUtils.lerp(1, 0.42, r / rings);
+        rosettes.push(new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), inward), new THREE.Vector3(size, size, 1)));
+      }
     }
+    for (const [part, mat] of [[shell, mats.travertine], [wells, mats.travertineDark]] as const) {
+      const g = trackGeo(new THREE.BufferGeometry());
+      g.setAttribute('position', new THREE.Float32BufferAttribute(part.pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(part.uv, 2));
+      g.computeVertexNormals();
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+    const petals = [...Array(8)].map((_, i) => new THREE.SphereGeometry(0.075, 8, 6).scale(1.5, 0.8, 0.5).translate(0.14, 0, 0).rotateZ((i / 8) * Math.PI * 2));
+    const rosette = trackGeo(mergeGeometries([new THREE.SphereGeometry(0.09, 12, 8).scale(1, 1, 0.7), ...petals])!);
+    const rosetteInst = new THREE.InstancedMesh(rosette, mats.brass, rosettes.length);
+    rosettes.forEach((matrix, i) => rosetteInst.setMatrixAt(i, matrix));
+    rosetteInst.userData.skipGTAO = true;
+    group.add(rosetteInst);
   }
-  cofferFrameInst.instanceMatrix.needsUpdate = true;
-  cofferBackInst.instanceMatrix.needsUpdate = true;
-  cofferRosInst.instanceMatrix.needsUpdate = true;
-  cofferRosInst.userData.skipGTAO = true;
-  group.add(cofferFrameInst, cofferBackInst, cofferRosInst);
+  const cDummy = new THREE.Object3D();
 
   // Bronze Oculus Compression Ring & delicate radial skylight mullions (casting real architectural shadows!)
   const oculusY = DIMENSIONS.ROTUNDA_SPRING_Y + DIMENSIONS.ROTUNDA_DOME_HEIGHT;
@@ -848,26 +823,6 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   godRay.userData.skipGTAO = true;
   group.add(godRay);
 
-  // Additional volumetric daylight shaft descending softly into the Helvetia Botanical Courtyard
-  const ctShaftGeo = trackGeo(new THREE.CylinderGeometry(4.2, 5.4, 12.2, 32, 1, true));
-  const ctShaft = new THREE.Mesh(ctShaftGeo, godRayMat);
-  ctShaft.position.set(-36.2, 5.8, -6.4);
-  ctShaft.rotation.z = -0.14;
-  ctShaft.rotation.x = 0.09;
-  ctShaft.userData.skipGTAO = true;
-  group.add(ctShaft);
-
-  // Twin slender slanted North Panorama mullion sunbeam shafts cutting across the Rotunda & staircase
-  const winShaftGeo = trackGeo(new THREE.CylinderGeometry(2.4, 3.8, 15.5, 24, 1, true));
-  for (const wx of [-3.8, 3.8]) {
-    const winShaft = new THREE.Mesh(winShaftGeo, godRayMat);
-    winShaft.position.set(wx, 6.8, -29.5);
-    winShaft.rotation.x = 0.72;
-    winShaft.rotation.z = -0.22;
-    winShaft.userData.skipGTAO = true;
-    group.add(winShaft);
-  }
-
   // Sunlit drifting dust motes across Rotunda Oculus & Helvetia Courtyard (160 delicate feathered sprites!)
   const dustTex = makeSoftDotTexture();
   disposables.push(dustTex);
@@ -937,30 +892,9 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   curbBrass.position.y = 0.283;
   group.add(curbBrass);
   // Recessed slotted dark-bronze perimeter overflow drain grate ring (inspired by Afterlight pool coping detail!)
-  const drainCan = document.createElement('canvas');
-  drainCan.width = 256;
-  drainCan.height = 64;
-  const dCtx = drainCan.getContext('2d')!;
-  dCtx.fillStyle = '#101012';
-  dCtx.fillRect(0, 0, 256, 64);
-  dCtx.fillStyle = '#473e30';
-  dCtx.fillRect(0, 0, 256, 7);
-  dCtx.fillRect(0, 57, 256, 7);
-  for (let gx = 0; gx < 256; gx += 16) {
-    dCtx.fillRect(gx, 7, 7, 50);
-  }
-  dCtx.fillStyle = 'rgba(182,172,156,0.45)';
-  dCtx.fillRect(0, 0, 256, 2);
-  dCtx.fillRect(0, 62, 256, 2);
-  const drainTex = new THREE.CanvasTexture(drainCan);
-  drainTex.wrapS = drainTex.wrapT = THREE.RepeatWrapping;
-  drainTex.repeat.set(36, 1);
-  drainTex.anisotropy = 8;
-  drainTex.colorSpace = THREE.SRGBColorSpace;
-  disposables.push(drainTex);
   const drainRingGeo = trackGeo(new THREE.RingGeometry(DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.14, DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.38, 96));
   drainRingGeo.rotateX(-Math.PI / 2);
-  const drainRingMat = trackMat(new THREE.MeshStandardMaterial({ map: drainTex, metalness: 0.72, roughness: 0.42, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+  const drainRingMat = trackMat(new THREE.MeshStandardMaterial({ color: '#6e675b', metalness: 0, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
   const drainRing = new THREE.Mesh(drainRingGeo, drainRingMat);
   drainRing.position.y = 0.008;
   drainRing.receiveShadow = true;
@@ -995,7 +929,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   }
   inlayValserInst.instanceMatrix.needsUpdate = true;
   inlayBrassInst.instanceMatrix.needsUpdate = true;
-  group.add(inlayValserInst, inlayBrassInst);
+  group.add(inlayBrassInst);
 
   // Flush Recessed Brass Floor Uplight Wells with warm radial filament-core lens (no flat white stickers!)
   const wellCollarGeo = trackGeo(new THREE.RingGeometry(0.092, 0.155, 28).rotateX(-Math.PI / 2));
@@ -1037,7 +971,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
 
   // Recessed Linear Bronze Perimeter Floor Climate Grilles (4 North window sill + 8 outer gallery walls!)
   const grilleGeo = trackGeo(new THREE.BoxGeometry(1.8, 0.012, 0.28));
-  const grilleMat = trackMat(new THREE.MeshStandardMaterial({ map: drainTex, metalness: 0.65, roughness: 0.48, envMapIntensity: 0.32 }));
+  const grilleMat = trackMat(new THREE.MeshStandardMaterial({ color: '#2e2a23', metalness: 0.65, roughness: 0.48, envMapIntensity: 0.32 }));
   const grilleSpecs: Array<[number, number, number]> = [
     [-8.0, -35.6, 0], [-4.8, -35.6, 0], [4.8, -35.6, 0], [8.0, -35.6, 0],
     [-46.0, -27.0, 0], [-36.0, -27.0, 0], [-26.0, -27.0, 0], [-36.0, 13.0, 0],
@@ -1480,6 +1414,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     addWorldUVFloorBox(36.0, 0.16, 13.0, cx, DIMENSIONS.MEZZ_Y - 0.08, 7.5, floorMat, floorTileScale);
     addWorldUVFloorBox(12.0, 0.16, 14.0, s * 48.0, DIMENSIONS.MEZZ_Y - 0.08, -6.0, floorMat, floorTileScale);
     addWorldUVFloorBox(12.0, 0.16, 14.0, s * 24.0, DIMENSIONS.MEZZ_Y - 0.08, -6.0, floorMat, floorTileScale);
+    // Shadow casters buried in the slab: its own underside lies too close to the lit wall and leaks sun
+    for (const [w, d, x, z] of [[36.5, 15.2, cx, -20.5], [36.5, 13.2, cx, 7.5], [12.4, 14, s * 48.1, -6], [12.2, 14, s * 24.0, -6]]) addBox(w, 0.08, d, x, DIMENSIONS.MEZZ_Y - 0.12, z, soffitMat, true, false);
     // Clean plaster soffit undersides
     addBox(36.0, 0.24, 15.0, cx, DIMENSIONS.MEZZ_Y - 0.28, -20.5, soffitMat, true, true);
     addBox(36.0, 0.24, 13.0, cx, DIMENSIONS.MEZZ_Y - 0.28, 7.5, soffitMat, true, true);

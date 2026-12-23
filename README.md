@@ -27,7 +27,11 @@ pnpm build:pages
 
 - `app/page.tsx`: Szene, Bewegung, Gemälde und Vorladen bis zwei Räume voraus.
 - `lib/`: Architektur, Reflexionen, WC-Interaktionen und räumliches Geometrie-Batching.
-- `public/art/`, `public/models/`, `public/textures/`: alle ausgelieferten Projektinhalte.
+- `lib/museum/landscape.ts`, `water.ts`, `outdoor-shading.ts`: Gelände, Wald, Wiese, See und Himmel mit gemeinsamem Licht.
+- `lib/museum/texture-stream.ts`: lädt Texturen erst klein (`public/tex/1k`), dann nach Bedarf gross (`public/tex/2k`).
+- `public/art/`, `public/models/`, `public/tex/`, `public/landscape/`: alle ausgelieferten Projektinhalte.
+- `tools/bake/`: erzeugt Gelände, Bäume und Oberflächen (`node tools/bake/run.mjs <Ziel> <Aufgabe>`, `terrain.mjs`, `detail.mjs`, `finishes.mjs`).
+- `tools/build_textures.mjs`, `tools/build_thumbs.mjs`: verkleinern die Quellen aus `tools/textures/` und die Gemälde-Vorschauen; beide brauchen `ffmpeg`.
 - `tools/`: Blender-Quelldateien, Modellgeneratoren und Bild-/Modellwerkzeuge.
 
 Die statische Anwendung startet in `vps-main.tsx`. Die enthaltenen Next-/Vinext-Konfigurationsdateien stammen aus dem ursprünglichen Projekt; der veröffentlichte Build verwendet Vite und benötigt keinen Server.

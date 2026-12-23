@@ -7,6 +7,42 @@ const cache = new Map<string, Promise<THREE.Group>>();
 let pendingCount = 0;
 let loadedCount = 0;
 let failedCount = 0;
+let openGate: () => void = () => {};
+let gate = new Promise<void>((r) => { openGate = r; });
+let active = 0;
+const waiting: Array<() => void> = [];
+let prepare: ((root: THREE.Object3D) => Promise<void>) | null = null;
+
+/** Models are décor: none is fetched until the visitor can walk in. */
+export function releaseModels(prepareModel: (root: THREE.Object3D) => Promise<void>): void {
+  prepare = prepareModel;
+  openGate();
+}
+
+export function resetModels(): void {
+  cache.clear();
+  gate = new Promise<void>((r) => { openGate = r; });
+  prepare = null;
+}
+
+/** Runs a model download behind the gate, three at a time. */
+export async function queueModel<T>(task: () => Promise<T>): Promise<T> {
+  await gate;
+  if (active >= 3) await new Promise<void>((r) => waiting.push(r));
+  active++;
+  try {
+    return await task();
+  } finally {
+    active--;
+    waiting.shift()?.();
+  }
+}
+
+/** Compiles shaders and uploads textures before the model becomes visible. */
+export async function prepareModel(root: THREE.Object3D): Promise<void> {
+  await prepare?.(root);
+}
+
 let materialUpgrader: ((m: THREE.MeshStandardMaterial) => void) | null = null;
 
 export function registerPHMaterialUpgrader(fn: ((m: THREE.MeshStandardMaterial) => void) | null): void {
@@ -35,26 +71,22 @@ export function loadPHModel(
 ): Promise<THREE.Group> {
   if (!cache.has(id)) {
     pendingCount++;
-    const p = new Promise<THREE.Group>((resolve, reject) => {
-      loader.load(
-        assetUrl(`/models/ph/${id}.glb`),
-        (gltf) => {
-          pendingCount--;
-          loadedCount++;
-          resolve(gltf.scene);
-        },
-        undefined,
-        (err) => {
-          pendingCount--;
-          failedCount++;
-          reject(err);
-        },
-      );
-    });
+    const p = queueModel(() => loader.loadAsync(assetUrl(`/models/ph/${id}.glb`))).then(
+      (gltf) => {
+        pendingCount--;
+        loadedCount++;
+        return gltf.scene;
+      },
+      (err) => {
+        pendingCount--;
+        failedCount++;
+        throw err;
+      },
+    );
     cache.set(id, p);
   }
 
-  return cache.get(id)!.then((proto) => {
+  return cache.get(id)!.then(async (proto) => {
     const clone = proto.clone(true);
     const aniso = opts.maxAniso ?? 8;
 
@@ -101,6 +133,7 @@ export function loadPHModel(
     } else {
       clone.position.set(-center.x, -box.min.y, -center.z);
     }
+    await prepareModel(wrap);
     return wrap;
   });
 }

@@ -1,0 +1,785 @@
+import * as THREE from 'three';
+import { assetUrl } from '../assets.ts';
+import type { LightingMood, QualityPreset, WeatherMode } from './architecture-spec.ts';
+import {
+  OUTDOOR_GLSL, SHADOW_FRAGMENT_PARS, SHADOW_VERTEX_PARS, TERRAIN,
+  applyOutdoorMood, createOutdoorUniforms, outdoorMaterial, type OutdoorUniforms,
+} from './outdoor-shading.ts';
+import { textures } from './texture-stream.ts';
+import { FAR_VIEWS, TREE_KINDS, seeded } from './tree-geometry.ts';
+
+const { size: SIZE, x0: X0, z0: Z0, lakeY: LAKE_Y } = TERRAIN;
+const HEIGHT_PX = 512;
+
+export interface HeightField {
+  data: Float32Array;
+  at: (x: number, z: number) => number;
+}
+
+async function pixels(url: string, size: number): Promise<Uint8ClampedArray> {
+  const res = await fetch(assetUrl(url));
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  const bitmap = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(bitmap, 0, 0, size, size);
+  bitmap.close();
+  return ctx.getImageData(0, 0, size, size).data;
+}
+
+let heights: Promise<HeightField> | null = null;
+/** 16-bit heights packed into the red and green channel of a lossless image. */
+export function loadHeightField(): Promise<HeightField> {
+  return (heights ??= pixels('/landscape/height.webp', HEIGHT_PX).then((px) => {
+    const n = HEIGHT_PX;
+    const data = new Float32Array(n * n);
+    for (let i = 0; i < data.length; i++) data[i] = ((px[i * 4] * 256 + px[i * 4 + 1]) / 65535) * 480 - 20;
+    const at = (x: number, z: number) => {
+      const fx = Math.min(n - 1.001, Math.max(0, ((x - X0) / SIZE) * n - 0.5));
+      const fz = Math.min(n - 1.001, Math.max(0, ((z - Z0) / SIZE) * n - 0.5));
+      const i = Math.floor(fz) * n + Math.floor(fx);
+      const u = fx % 1;
+      const v = fz % 1;
+      return (data[i] * (1 - u) + data[i + 1] * u) * (1 - v) + (data[i + n] * (1 - u) + data[i + n + 1] * u) * v;
+    };
+    return { data, at };
+  }).catch((e) => { heights = null; throw e; }));
+}
+
+/** Grid that is about 2 m wide at the museum and coarser towards the border. */
+function terrainGeometry(field: HeightField, n: number): THREE.BufferGeometry {
+  const cx = 0;
+  const cz = -60;
+  const warp = (t: number, center: number, lo: number, hi: number) => {
+    const u = t * 2 - 1;
+    const s = Math.abs(u);
+    const w = 0.42 * s + 0.58 * Math.pow(s, 2.3);
+    return center + (u < 0 ? -(center - lo) * w : (hi - center) * w);
+  };
+  const pos = new Float32Array((n + 1) * (n + 1) * 3);
+  for (let j = 0, k = 0; j <= n; j++) {
+    const z = warp(j / n, cz, Z0, Z0 + SIZE);
+    for (let i = 0; i <= n; i++, k += 3) {
+      const x = warp(i / n, cx, X0, X0 + SIZE);
+      pos[k] = x;
+      pos[k + 1] = field.at(x, z);
+      pos[k + 2] = z;
+    }
+  }
+  const idx = new Uint32Array(n * n * 6);
+  for (let j = 0, k = 0; j < n; j++) {
+    for (let i = 0; i < n; i++, k += 6) {
+      const a = j * (n + 1) + i;
+      const b = a + 1;
+      const c = a + n + 1;
+      const d = c + 1;
+      idx.set((i + j) % 2 ? [a, c, b, b, c, d] : [a, c, d, a, d, b], k);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  return g;
+}
+
+/** Meadow colour is shared by the ground and the blades standing on it. */
+const MEADOW_GLSL = /* glsl */ `
+vec3 meadowTint( vec2 xz ) {
+  vec3 a = textureLod( tNoise, xz * 0.0065, 1.0 ).rgb, b = textureLod( tNoise, xz * 0.047 + 0.37, 1.0 ).rgb;
+  float dry = clamp( ( a.r - 0.5 ) * 1.5 + ( b.g - 0.5 ) * 0.8 + 0.42, 0.0, 1.0 );
+  return mix( vec3( 0.058, 0.098, 0.022 ), vec3( 0.150, 0.150, 0.046 ), dry ) * ( 0.80 + 0.42 * b.b );
+}`;
+
+function terrainMaterial(outdoor: OutdoorUniforms): THREE.ShaderMaterial {
+  const flat = { flipY: false } as const;
+  const clamp = { flipY: false, wrap: false, anisotropy: 4, priority: 1 } as const;
+  return outdoorMaterial(outdoor, {
+    tNormal: { value: textures.get('/landscape/normal.webp', { ...clamp, fill: [128, 128, 250] }) },
+    tCover: { value: textures.get('/landscape/cover.webp', { ...clamp, fill: [0, 120, 220] }) },
+    tRock: { value: textures.get('/landscape/rock.webp', { ...flat, fill: [128, 128, 128] }) },
+    tGrass: { value: textures.get('leaf_grass_albedo', { srgb: true, fill: [84, 104, 48] }) },
+    tGrassData: { value: textures.get('leaf_grass_data', { fill: [128, 128, 255] }) },
+    tPebbles: { value: textures.get('pebbles_albedo', { srgb: true }) },
+  }, {
+    shadows: true,
+    vertexShader: `${SHADOW_VERTEX_PARS}
+      varying vec3 vWp;
+      void main() {
+        vec4 worldPosition = vec4( position, 1.0 );
+        vWp = position;
+        vec3 transformedNormal = mat3( viewMatrix ) * vec3( 0.0, 1.0, 0.0 );
+        #include <shadowmap_vertex>
+        gl_Position = projectionMatrix * viewMatrix * worldPosition;
+      }`,
+    fragmentShader: `${SHADOW_FRAGMENT_PARS}${OUTDOOR_GLSL}${MEADOW_GLSL}
+      uniform sampler2D tNormal, tCover, tRock, tGrass, tGrassData, tPebbles;
+      varying vec3 vWp;
+      vec3 rockAt( vec3 p, vec3 w ) {
+        return texture2D( tRock, p.zy ).rgb * w.x + texture2D( tRock, p.xz ).rgb * w.y + texture2D( tRock, p.xy ).rgb * w.z;
+      }
+      void main() {
+        vec2 uv = terrainUv( vWp.xz );
+        vec3 nt = texture2D( tNormal, uv ).rgb;
+        vec3 N = vec3( nt.r * 2.0 - 1.0, nt.b, nt.g * 2.0 - 1.0 );
+        N = normalize( N );
+        vec3 cover = texture2D( tCover, uv ).rgb;
+        float dist = distance( cameraPosition, vWp );
+        float near = 1.0 - smoothstep( 25.0, 90.0, dist );
+        vec3 n1 = texture2D( tNoise, vWp.xz * 0.021 ).rgb;
+        vec3 n2 = texture2D( tNoise, vWp.xz * 0.19 ).rgb;
+
+        // Rock: large broken faces, fine joints up close
+        vec3 w = pow( abs( N ), vec3( 5.0 ) ); w /= w.x + w.y + w.z;
+        vec3 tilt = vec3( vWp.x, vWp.y * 1.15 + vWp.x * 0.16 + vWp.z * 0.07, vWp.z );
+        vec3 rA = rockAt( tilt / 74.0, w ), rB = rockAt( tilt / 17.0, w );
+        float tone = rA.b * 0.62 + rB.b * 0.38;
+        vec2 bump = ( rA.rg - 0.5 ) * 1.5 + ( rB.rg - 0.5 ) * 0.9;
+        vec3 T = normalize( cross( vec3( 0.0, 1.0, 0.0 ), N ) + vec3( 1e-4, 0.0, 0.0 ) ), B = cross( N, T );
+        vec3 rockN = normalize( N + T * bump.x + B * bump.y );
+        vec3 rock = mix( vec3( 0.115, 0.112, 0.108 ), vec3( 0.40, 0.375, 0.335 ), smoothstep( 0.22, 0.80, tone ) );
+        rock = mix( rock, rock * vec3( 1.16, 0.98, 0.78 ), smoothstep( 0.45, 0.75, n1.g ) * 0.7 );
+
+        // Meadow up close is a carpet of blades, further away only its colour
+        vec3 tint = meadowTint( vWp.xz );
+        vec3 g1 = texture2D( tGrass, vWp.xz / 1.9 ).rgb, g2 = texture2D( tGrass, vWp.zx / 6.7 ).rgb;
+        vec3 blades = mix( g2, g1, near * 0.75 );
+        vec3 grass = tint * mix( 1.0, dot( blades, vec3( 0.34, 0.5, 0.16 ) ) / 0.105, 0.30 + 0.55 * near );
+        float alp = smoothstep( 60.0, 150.0, vWp.y );
+        grass = mix( grass, vec3( 0.135, 0.122, 0.060 ) * ( 0.7 + 0.6 * n2.g ), alp * 0.85 );
+        vec3 gd = texture2D( tGrassData, vWp.xz / 1.9 ).rgb;
+        vec3 grassN = normalize( N + vec3( gd.r - 0.5, 0.0, 0.5 - gd.g ) * 0.9 * near );
+
+        float litter = smoothstep( 0.25, 0.75, cover.g + ( n2.r - 0.5 ) * 0.5 );
+        vec3 ground = mix( grass, vec3( 0.034, 0.034, 0.018 ) * ( 0.7 + 0.7 * n2.b ), litter * 0.88 );
+
+        // Pebble beach with a wet edge
+        float beach = 1.0 - smoothstep( -1.46, -1.22, vWp.y + ( n2.g - 0.5 ) * 0.30 );
+        vec3 stones = texture2D( tPebbles, vWp.xz / 2.6 ).rgb * mix( vec3( 0.86, 0.90, 0.92 ), vec3( 1.1 ), n1.b );
+        stones *= mix( 0.42, 1.0, smoothstep( -1.60, -1.44, vWp.y ) );
+        ground = mix( ground, stones, beach );
+
+        float slope = 1.0 - N.y;
+        float scree = smoothstep( 95.0, 150.0, vWp.y + ( n1.r - 0.5 ) * 90.0 ) * 0.75;
+        ground = mix( ground, mix( rock, vec3( 0.235, 0.225, 0.205 ), 0.65 ) * ( 0.75 + 0.5 * n2.r ), scree );
+        float rocky = smoothstep( 0.17, 0.30, slope + ( tone - 0.5 ) * 0.28 + ( n1.g - 0.5 ) * 0.10 );
+        vec3 albedo = mix( ground, rock, rocky );
+        vec3 n = normalize( mix( grassN, rockN, max( rocky, scree * 0.6 ) ) );
+
+        // Snow lies on ledges first and leaves the steep joints open
+        float ledge = smoothstep( 0.30, 0.62, n.y + ( tone - 0.5 ) * 0.3 );
+        float snow = smoothstep( 0.28, 0.62, cover.r + ( n2.g - 0.5 ) * 0.30 + ( tone - 0.5 ) * 0.5 ) * ledge;
+        float fresh = uSnow * smoothstep( 0.56, 0.80, n.y + ( n2.r - 0.5 ) * 0.25 + ( tone - 0.5 ) * 0.3 ) * ( 1.0 - beach * 0.8 ) * ( 1.0 - litter * 0.55 );
+        snow = max( snow, fresh );
+        albedo = mix( albedo, vec3( 0.80, 0.83, 0.87 ), snow );
+        n = normalize( mix( n, N, snow * 0.65 ) );
+
+        float vis = dot( texture2D( tLight, uv ).rgb, uMood );
+        vis = smoothstep( 0.02, 0.98, vis );
+        if ( dist < 220.0 ) vis *= getShadowMask();
+        float ao = mix( 0.35, 1.0, cover.b * cover.b ) * mix( 1.0, 0.45, litter );
+        ao *= mix( 1.0, 0.55 + 0.75 * tone, rocky * ( 1.0 - snow ) );
+        vec3 col = albedo * ( uSun * vis * max( dot( n, uSunDir ), 0.0 ) * mix( 1.0, 0.6, litter ) + skyAmbient( n ) * ao * 1.3 );
+        col += albedo * uSun * vis * 0.05 * ( 1.0 - rocky );
+        gl_FragColor = vec4( aerial( col, vWp ), 1.0 );
+      }`,
+  });
+}
+
+// ---------------------------------------------------------------- vegetation
+
+const FAR_VERTEX = /* glsl */ `
+  attribute vec4 iPos; attribute vec4 iVar;
+  uniform vec2 uDims[ ${TREE_KINDS.length} ];
+  uniform float uRise;
+  varying vec2 vUv, vCell, vAo; varying vec3 vWp, vRight, vTo; varying float vBlend, vVis; varying vec3 vTint;
+  void main() {
+    int kind = int( iVar.x + 0.5 );
+    vec2 dims = uDims[ kind ] * iPos.w;
+    vec3 to = cameraPosition - iPos.xyz; to.y = 0.0; to = normalize( to );
+    vec3 right = vec3( to.z, 0.0, -to.x );
+    float a = ( atan( to.x, to.z ) - iVar.y ) / 6.2831853 * ${FAR_VIEWS}.0;
+    a = mod( a, ${FAR_VIEWS}.0 );
+    vCell = vec2( floor( a ), mod( floor( a ) + 1.0, ${FAR_VIEWS}.0 ) );
+    vBlend = smoothstep( 0.2, 0.8, fract( a ) );
+    vUv = vec2( position.x * 0.494 + 0.5, float( kind ) );
+    vAo = vec2( position.y, 0.0 );
+    vec3 wp = iPos.xyz + right * position.x * dims.x + vec3( 0.0, position.y * dims.y, 0.0 );
+    wp += right * position.y * position.y * sin( uTime * 0.7 + iPos.x * 0.21 + iPos.z * 0.17 ) * 0.012 * dims.y;
+    vWp = wp; vRight = right; vTo = to;
+    vVis = smoothstep( 0.05, 0.9, dot( textureLod( tLight, terrainUv( iPos.xz ), 0.0 ).rgb, uMood ) );
+    vTint = vec3( iVar.z, iVar.w, 1.0 );
+    gl_Position = projectionMatrix * viewMatrix * vec4( wp, 1.0 );
+  }`;
+
+const FAR_FRAGMENT = /* glsl */ `
+  uniform sampler2D tFar, tFarData;
+  varying vec2 vUv, vCell, vAo; varying vec3 vWp, vRight, vTo; varying float vBlend, vVis; varying vec3 vTint;
+  void main() {
+    vec2 grid = vec2( ${FAR_VIEWS}.0, ${TREE_KINDS.length}.0 );
+    float y = 1.0 - clamp( vAo.x, 0.004, 0.996 );
+    vec2 a = vec2( vCell.x + vUv.x, vUv.y + y ) / grid, b = vec2( vCell.y + vUv.x, vUv.y + y ) / grid;
+    // Explicit gradients: the cell index jumps between neighbouring pixels
+    vec2 gx = dFdx( vec2( vUv.x, y ) ) / grid, gy = dFdy( vec2( vUv.x, y ) ) / grid;
+    vec3 da = textureGrad( tFarData, a, gx, gy ).rgb, db = textureGrad( tFarData, b, gx, gy ).rgb;
+    vec3 d = mix( da, db, vBlend );
+    float lod = log2( max( length( gx ), length( gy ) ) * 1536.0 );
+    if ( d.b < mix( 0.46, 0.27, clamp( lod * 0.4, 0.0, 1.0 ) ) ) discard;
+    vec3 albedo = mix( textureGrad( tFar, a, gx, gy ).rgb, textureGrad( tFar, b, gx, gy ).rgb, vBlend );
+    vec3 nv = vec3( d.rg * 2.0 - 1.0, 0.0 ); nv.z = sqrt( max( 0.0, 1.0 - dot( nv.xy, nv.xy ) ) );
+    vec3 n = normalize( vRight * nv.x + vec3( 0.0, nv.y, 0.0 ) + vTo * nv.z );
+    albedo *= vTint.x * mix( vec3( 1.0 ), vec3( 1.22, 1.02, 0.72 ), vTint.y );
+    float up = smoothstep( 0.22, 0.70, n.y + ( texture2D( tNoise, vUv * 1.7 + vTint.xy * 9.0 + vAo ).g - 0.5 ) * 1.3 );
+    albedo = mix( albedo, vec3( 0.70, 0.75, 0.81 ), uSnow * up * 0.24 );
+    float ao = mix( 0.42, 0.95, smoothstep( 0.0, 0.7, vAo.x ) );
+    vec3 v = normalize( cameraPosition - vWp );
+    vec3 col = leafLight( albedo, n, v, vVis * mix( 0.45, 1.0, smoothstep( 0.05, 0.6, vAo.x ) ), ao );
+    gl_FragColor = vec4( aerial( col, vWp ), 1.0 );
+  }`;
+
+const SWAY_GLSL = /* glsl */ `
+  vec3 sway( vec3 p, vec3 root, float weight, float height ) {
+    float h = p.y / height, ph = root.x * 0.21 + root.z * 0.17;
+    float gust = sin( uTime * 0.7 + ph ) * 0.6 + sin( uTime * 1.63 + ph * 2.1 ) * 0.4;
+    p.xz += vec2( 0.8, 0.45 ) * gust * h * h * height * 0.009;
+    p += vec3( 0.35, 0.5, 0.3 ) * sin( uTime * 2.6 + p.x * 2.3 + p.z * 1.9 + p.y * 1.3 + ph ) * weight * 0.028;
+    return p;
+  }`;
+
+const LEAF_VERTEX = `${SHADOW_VERTEX_PARS}${OUTDOOR_GLSL}${SWAY_GLSL}
+  uniform float uHeight;
+  varying vec2 vUv; varying vec3 vWp, vN, vTint; varying float vAo, vVis;
+  void main() {
+    vUv = uv; vAo = color.r; vTint = instanceColor;
+    vec3 root = instanceMatrix[ 3 ].xyz;
+    vec3 p = sway( position, root, color.g, uHeight );
+    vec4 worldPosition = instanceMatrix * vec4( p, 1.0 );
+    vWp = worldPosition.xyz;
+    vN = normalize( mat3( instanceMatrix ) * normal );
+    vVis = smoothstep( 0.05, 0.9, dot( textureLod( tLight, terrainUv( root.xz ), 0.0 ).rgb, uMood ) );
+    vec3 transformedNormal = mat3( viewMatrix ) * vN;
+    #include <shadowmap_vertex>
+    gl_Position = projectionMatrix * viewMatrix * worldPosition;
+  }`;
+
+const LEAF_FRAGMENT = `${SHADOW_FRAGMENT_PARS}${OUTDOOR_GLSL}
+  uniform sampler2D tLeaf, tLeafData; uniform float uPx;
+  varying vec2 vUv; varying vec3 vWp, vN, vTint; varying float vAo, vVis;
+  void main() {
+    vec3 d = texture2D( tLeafData, vUv ).rgb;
+    float lod = log2( max( length( dFdx( vUv ) ), length( dFdy( vUv ) ) ) * uPx );
+    if ( d.b < mix( 0.48, 0.24, clamp( lod * 0.28, 0.0, 1.0 ) ) ) discard;
+    vec3 albedo = texture2D( tLeaf, vUv ).rgb * vTint;
+    vec3 px = dFdx( vWp ), py = dFdy( vWp ); vec2 ux = dFdx( vUv ), uy = dFdy( vUv );
+    vec3 T = normalize( px * uy.y - py * ux.y + 1e-6 ), B = normalize( py * ux.x - px * uy.x + 1e-6 );
+    vec2 t = ( d.rg * 2.0 - 1.0 ) * ( 1.0 - clamp( lod * 0.2, 0.0, 0.8 ) );
+    vec3 n = normalize( normalize( vN ) + ( T * t.x + B * t.y ) * 0.55 );
+    albedo = mix( albedo, vec3( 0.76, 0.80, 0.85 ), uSnow * smoothstep( 0.25, 0.70, n.y ) * smoothstep( 0.35, 0.8, vAo ) * 0.85 );
+    float vis = vVis * getShadowMask();
+    vec3 col = leafLight( albedo, n, normalize( cameraPosition - vWp ), vis, vAo );
+    gl_FragColor = vec4( aerial( col, vWp ), 1.0 );
+  }`;
+
+const WOOD_FRAGMENT = `${SHADOW_FRAGMENT_PARS}${OUTDOOR_GLSL}
+  uniform sampler2D tBark, tBarkNormal; uniform vec3 uBark;
+  varying vec2 vUv; varying vec3 vWp, vN, vTint; varying float vAo, vVis;
+  void main() {
+    vec3 n = normalize( vN );
+    vec2 t = texture2D( tBarkNormal, vUv ).rg * 2.0 - 1.0;
+    vec3 T = normalize( cross( vec3( 0.0, 1.0, 0.0 ), n ) + 1e-5 );
+    n = normalize( n + T * t.x * 0.9 + vec3( 0.0, t.y * 0.6, 0.0 ) );
+    vec3 albedo = texture2D( tBark, vUv ).rgb * uBark;
+    vec3 col = albedo * ( uSun * vVis * getShadowMask() * max( dot( n, uSunDir ), 0.0 ) + skyAmbient( n ) * 0.8 );
+    gl_FragColor = vec4( aerial( col, vWp ), 1.0 );
+  }`;
+
+const GRASS_VERTEX = `${SHADOW_VERTEX_PARS}${OUTDOOR_GLSL}${MEADOW_GLSL}
+  attribute vec4 iPos; attribute vec4 iVar;
+  uniform float uReach;
+  varying vec3 vWp, vN, vCol; varying float vH;
+  void main() {
+    float d = distance( cameraPosition.xz, iPos.xz );
+    float keep = 1.0 - smoothstep( uReach * 0.6, uReach, d + iVar.z * uReach * 0.3 );
+    float c = cos( iVar.x ), s = sin( iVar.x );
+    vec3 p = position * vec3( iPos.w, iPos.w * iVar.y * keep, iPos.w );
+    p.xz = mat2( c, -s, s, c ) * p.xz;
+    float gust = textureLod( tNoise, iPos.xz * 0.02 + uTime * vec2( 0.018, 0.011 ), 0.0 ).r - 0.4;
+    p.xz += vec2( 0.8, 0.5 ) * uv.y * uv.y * ( gust * 0.34 + sin( uTime * 2.4 + iPos.x * 3.1 ) * 0.03 ) * iPos.w * iVar.y;
+    vec4 worldPosition = vec4( iPos.xyz + p, 1.0 );
+    vWp = worldPosition.xyz; vH = uv.y;
+    vN = normalize( vec3( c * normal.x + s * normal.z, 1.3, -s * normal.x + c * normal.z ) );
+    vec3 tint = meadowTint( iPos.xz );
+    vCol = mix( tint * 1.25, vec3( 0.23, 0.19, 0.085 ), iVar.w * 0.65 );
+    vCol = mix( vCol, vec3( 0.72, 0.75, 0.80 ), uSnow * 0.55 );
+    vec3 transformedNormal = mat3( viewMatrix ) * vec3( 0.0, 1.0, 0.0 );
+    #include <shadowmap_vertex>
+    gl_Position = projectionMatrix * viewMatrix * worldPosition;
+  }`;
+const GRASS_FRAGMENT = `${SHADOW_FRAGMENT_PARS}${OUTDOOR_GLSL}
+  varying vec3 vWp, vN, vCol; varying float vH;
+  void main() {
+    vec3 albedo = vCol * mix( 0.62, 1.25, vH );
+    vec3 col = leafLight( albedo, normalize( vN ), normalize( cameraPosition - vWp ), getShadowMask(), mix( 0.6, 1.0, vH ) );
+    gl_FragColor = vec4( aerial( col, vWp ), 1.0 );
+  }`;
+
+const ROCK_VERTEX = `${SHADOW_VERTEX_PARS}
+  varying vec3 vWp, vN, vLp;
+  void main() {
+    vec4 worldPosition = instanceMatrix * vec4( position, 1.0 );
+    vWp = worldPosition.xyz; vLp = position;
+    vN = normalize( mat3( instanceMatrix ) * normal );
+    vec3 transformedNormal = mat3( viewMatrix ) * vN;
+    #include <shadowmap_vertex>
+    gl_Position = projectionMatrix * viewMatrix * worldPosition;
+  }`;
+const ROCK_FRAGMENT = `${SHADOW_FRAGMENT_PARS}${OUTDOOR_GLSL}
+  uniform sampler2D tRock;
+  varying vec3 vWp, vN, vLp;
+  void main() {
+    vec3 N = normalize( vN ), w = pow( abs( N ), vec3( 4.0 ) ); w /= w.x + w.y + w.z;
+    vec3 p = vWp / 3.4;
+    vec3 r = texture2D( tRock, p.zy ).rgb * w.x + texture2D( tRock, p.xz ).rgb * w.y + texture2D( tRock, p.xy ).rgb * w.z;
+    vec3 fine = texture2D( tNoise, vWp.xz * 1.7 + vWp.y ).rgb;
+    vec3 T = normalize( cross( vec3( 0.0, 1.0, 0.01 ), N ) + 1e-5 ), B = cross( N, T );
+    vec3 n = normalize( N + T * ( r.r - 0.5 ) * 1.3 + B * ( r.g - 0.5 ) * 1.3 );
+    vec3 albedo = mix( vec3( 0.12, 0.118, 0.112 ), vec3( 0.36, 0.345, 0.315 ), smoothstep( 0.25, 0.75, r.b ) ) * ( 0.8 + 0.4 * fine.g );
+    float moss = smoothstep( 0.45, 0.8, n.y ) * smoothstep( 0.48, 0.66, fine.r ) * smoothstep( -1.3, -0.8, vWp.y );
+    albedo = mix( albedo, vec3( 0.060, 0.080, 0.022 ), moss * 0.8 );
+    albedo *= mix( 0.38, 1.0, smoothstep( -1.58, -1.38, vWp.y + ( fine.b - 0.5 ) * 0.12 ) );
+    albedo = mix( albedo, vec3( 0.80, 0.83, 0.87 ), uSnow * smoothstep( 0.55, 0.8, n.y ) );
+    float vis = smoothstep( 0.05, 0.9, dot( texture2D( tLight, terrainUv( vWp.xz ) ).rgb, uMood ) ) * getShadowMask();
+    vec3 col = albedo * ( uSun * vis * max( dot( n, uSunDir ), 0.0 ) + skyAmbient( n ) * 1.1 );
+    gl_FragColor = vec4( aerial( col, vWp ), 1.0 );
+  }`;
+
+const rectDistance = (x: number, z: number, x0: number, x1: number, z0: number, z1: number) =>
+  Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
+/** Distance to anywhere a visitor can stand or row. */
+const zoneDistance = (x: number, z: number) => Math.min(
+  rectDistance(x, z, -22, 22, 25, 48),
+  rectDistance(x, z, -18, 18, -49, -37),
+  rectDistance(x, z, -36, 36, -112, -52) + 8,
+);
+const onBuilding = (x: number, z: number, margin: number) =>
+  rectDistance(x, z, -57, 57, -37, 17) < margin || rectDistance(x, z, -24, 24, 14, 49.5) < margin || rectDistance(x, z, -19, 19, -50, -36) < margin;
+
+export interface LandscapeOptions {
+  field: HeightField;
+  compact: boolean;
+  /** Small spruces standing in planters: x, y, z, scale. */
+  potted: Array<[number, number, number, number]>;
+}
+
+export interface Landscape {
+  group: THREE.Group;
+  uniforms: OutdoorUniforms;
+  field: HeightField;
+  heightTexture: THREE.DataTexture;
+  setMood: (mood: LightingMood) => void;
+  setWeather: (mode: WeatherMode) => void;
+  setQualityTier: (preset: QualityPreset) => void;
+  /** The gallery wings only see the sky, so everything below it can rest. */
+  setGroundVisible: (visible: boolean) => void;
+  update: (time: number) => void;
+  /** Called once the forest has been planted, so shadows can be redrawn. */
+  onPlanted: (cb: () => void) => void;
+  dispose: () => void;
+}
+
+const DENSITY: Record<QualityPreset, { far: number; grass: number; reach: number }> = {
+  ultra: { far: 1, grass: 1, reach: 46 },
+  high: { far: 1, grass: 0.8, reach: 40 },
+  standard: { far: 0.7, grass: 0.4, reach: 30 },
+  mobile: { far: 0.55, grass: 0.3, reach: 24 },
+};
+
+export function createLandscape({ field, compact, potted }: LandscapeOptions): Landscape {
+  const group = new THREE.Group();
+  const outdoor = createOutdoorUniforms();
+  applyOutdoorMood(outdoor, 'morning');
+  outdoor.tLight.value = textures.get('/landscape/light.webp', { flipY: false, wrap: false, anisotropy: 4, priority: 1, fill: [255, 255, 255] });
+  outdoor.tNoise.value = textures.get('/landscape/noise.webp', { flipY: false, priority: 1 });
+  for (const [slot, name, fill] of [['tCloudLight', 'clouds_light', [150, 150, 150]], ['tCloudCover', 'clouds_cover', [0, 200, 200]]] as const) {
+    const t = textures.get(name, { anisotropy: 1, priority: 1, fill: [...fill] });
+    t.wrapT = THREE.ClampToEdgeWrapping;
+    t.generateMipmaps = false;
+    t.minFilter = THREE.LinearFilter;
+    outdoor[slot].value = t;
+  }
+  const disposables: Array<{ dispose: () => void }> = [];
+  const track = <T extends { dispose: () => void }>(o: T): T => { disposables.push(o); return o; };
+  const plain = (o: THREE.Object3D) => {
+    o.userData.skipGTAO = true;
+    o.userData.skipReflector = true;
+    o.frustumCulled = false;
+    group.add(o);
+    return o;
+  };
+
+  // Sky: drawn after everything opaque, on the far plane
+  const skyMat = track(outdoorMaterial(outdoor, {}, {
+    side: THREE.BackSide,
+    depthWrite: false,
+    vertexShader: 'varying vec3 vDir; void main() { vDir = position; vec4 p = projectionMatrix * vec4( mat3( viewMatrix ) * position, 1.0 ); gl_Position = p.xyww; gl_Position.z *= 0.999999; }',
+    fragmentShader: `${OUTDOOR_GLSL} varying vec3 vDir;
+      void main() {
+        vec3 d = normalize( vDir );
+        vec3 col = skyColor( normalize( vec3( d.x, max( d.y, 0.0 ), d.z ) ), 1.0 );
+        float m = pow( max( dot( d, uSunDir ), 0.0 ), 6.0 );
+        col = mix( col, mix( uHazeCol, uHazeSun, m * 0.6 ), ( 1.0 - exp( -uHaze * 160.0 ) ) * exp( -max( d.y, 0.0 ) * 9.0 ) * 0.9 );
+        gl_FragColor = vec4( col, 1.0 );
+      }`,
+  }));
+  const sky = new THREE.Mesh(track(new THREE.SphereGeometry(10, 32, 16)), skyMat);
+  sky.renderOrder = 5;
+  plain(sky);
+
+  const ground = new THREE.Mesh(track(terrainGeometry(field, compact ? 200 : 340)), track(terrainMaterial(outdoor)));
+  ground.receiveShadow = true;
+  plain(ground);
+
+  // The lake reads its depth from the same heights
+  const half = new Uint16Array(field.data.length);
+  for (let i = 0; i < half.length; i++) half[i] = THREE.DataUtils.toHalfFloat(field.data[i]);
+  const heightTexture = track(new THREE.DataTexture(half, HEIGHT_PX, HEIGHT_PX, THREE.RedFormat, THREE.HalfFloatType));
+  heightTexture.minFilter = heightTexture.magFilter = THREE.LinearFilter;
+  heightTexture.needsUpdate = true;
+
+  // Trees: full geometry near the paths, view-dependent impostors beyond
+  const nearCap = compact ? 26 : 70;
+  const trees = TREE_KINDS.map((k) => k.build());
+  trees.forEach((t) => { track(t.foliage); track(t.wood); });
+  const near = TREE_KINDS.map((kind, i) => {
+    const px = kind.card === 'spruce' ? 1024 : 512;
+    const leafMaps = {
+      tLeaf: { value: textures.get(`leaf_${kind.card}_albedo`, { srgb: true, priority: 1, wrap: false }) },
+      tLeafData: { value: textures.get(`leaf_${kind.card}_data`, { priority: 1, wrap: false, fill: [128, 128, 60] }) },
+    };
+    const leaf = track(outdoorMaterial(outdoor, { ...leafMaps, uPx: { value: px }, uHeight: { value: trees[i].height } }, {
+      shadows: true, vertexColors: true, side: THREE.DoubleSide, vertexShader: LEAF_VERTEX, fragmentShader: LEAF_FRAGMENT,
+    }));
+    const wood = track(outdoorMaterial(outdoor, {
+      tBark: { value: textures.get(kind.bark === 'birch' ? 'birch_albedo' : 'bark_albedo', { srgb: true }) },
+      tBarkNormal: { value: textures.get(kind.bark === 'birch' ? 'birch_normal' : 'bark_normal') },
+      uBark: { value: kind.bark === 'birch' ? new THREE.Vector3(0.85, 0.83, 0.78) : new THREE.Vector3(0.62, 0.54, 0.48) },
+      uHeight: { value: trees[i].height },
+    }, { shadows: true, vertexColors: true, vertexShader: LEAF_VERTEX, fragmentShader: WOOD_FRAGMENT }));
+    const depth = track(new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: { tLeafData: leafMaps.tLeafData },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4( position, 1.0 ); }',
+      fragmentShader: 'uniform sampler2D tLeafData; varying vec2 vUv; void main() { if ( texture2D( tLeafData, vUv ).b < 0.4 ) discard; gl_FragColor = vec4( 1.0 ); }',
+    }));
+    const make = (g: THREE.BufferGeometry, m: THREE.Material) => {
+      const mesh = track(new THREE.InstancedMesh(g, m, nearCap));
+      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(nearCap * 3).fill(1), 3);
+      mesh.count = 0;
+      mesh.castShadow = mesh.receiveShadow = true;
+      plain(mesh);
+      return mesh;
+    };
+    const foliage = make(trees[i].foliage, leaf);
+    foliage.customDepthMaterial = depth;
+    return [foliage, make(trees[i].wood, wood)];
+  });
+
+  const quad = new THREE.InstancedBufferGeometry();
+  quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
+  quad.setIndex([0, 1, 2, 0, 2, 3]);
+  quad.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
+  quad.setAttribute('iVar', new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
+  quad.instanceCount = 0;
+  const farMat = track(outdoorMaterial(outdoor, {
+    tFar: { value: textures.get('leaf_trees_far_albedo', { srgb: true, flipY: false, wrap: false, priority: 1 }) },
+    tFarData: { value: textures.get('leaf_trees_far_data', { flipY: false, wrap: false, priority: 1, fill: [128, 128, 0] }) },
+    uDims: { value: trees.map((t) => new THREE.Vector2((t.height / 4) * Math.max(1, t.radius / (t.height / 4)), t.height)) },
+  }, { vertexShader: `${OUTDOOR_GLSL}${FAR_VERTEX}`, fragmentShader: `${OUTDOOR_GLSL}${FAR_FRAGMENT}`, side: THREE.DoubleSide }));
+  const far = plain(new THREE.Mesh(quad, farMat)) as THREE.Mesh;
+  disposables.push(quad);
+
+  // Meadow blades around the plaza and the terrace
+  const blade = grassClump();
+  const grassMat = track(outdoorMaterial(outdoor, { uReach: { value: 40 } }, { shadows: true, side: THREE.DoubleSide, vertexShader: GRASS_VERTEX, fragmentShader: GRASS_FRAGMENT }));
+  const patches: Array<{ geo: THREE.InstancedBufferGeometry; total: number }> = [];
+  const rand = seeded(911);
+  const plant = (x0: number, x1: number, z0: number, z1: number, count: number, tall: number) => {
+    const pos: number[] = [];
+    const vary: number[] = [];
+    for (let tries = 0; pos.length < count * 4 && tries < count * 6; tries++) {
+      const x = x0 + rand() * (x1 - x0);
+      const z = z0 + rand() * (z1 - z0);
+      const y = field.at(x, z);
+      if (onBuilding(x, z, 0.7) || y < -1.3) continue;
+      if (Math.abs(Math.abs(x) - 25) < 1.75 && z > 26.8 && z < 49.2) continue;
+      if (Math.abs(Math.abs(x) - 27.5) < 0.35 && z > 30.5 && z < 46.5) continue;
+      if (rand() > 1.1 - zoneDistance(x, z) / 42) continue;
+      pos.push(x, y - 0.03, z, 0.8 + rand() * 0.55);
+      vary.push(rand() * 6.28, tall * (0.45 + rand() * rand() * 1.0), rand(), rand() < 0.16 ? 0.5 + rand() * 0.5 : rand() * 0.25);
+    }
+    const geo = track(new THREE.InstancedBufferGeometry());
+    geo.index = blade.index;
+    for (const k of ['position', 'normal', 'uv']) geo.setAttribute(k, blade.getAttribute(k));
+    geo.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array(pos), 4));
+    geo.setAttribute('iVar', new THREE.InstancedBufferAttribute(new Float32Array(vary), 4));
+    geo.instanceCount = pos.length / 4;
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, -1, (z0 + z1) / 2), Math.hypot(x1 - x0, z1 - z0) / 2 + 1);
+    const mesh = new THREE.Mesh(geo, grassMat);
+    mesh.receiveShadow = true;
+    plain(mesh).frustumCulled = true;
+    mesh.userData.skipLakeReflector = true;
+    patches.push({ geo, total: pos.length / 4 });
+  };
+  const k = compact ? 0.4 : 1;
+  for (const side of [-1, 1]) {
+    const span = (a: number, b: number): [number, number] => (side < 0 ? [-b, -a] : [a, b]);
+    plant(...span(23, 44), 17, 38, 8200 * k, 0.8);
+    plant(...span(23, 44), 38, 62, 8200 * k, 0.8);
+    plant(...span(18, 44), -52, -36, 4200 * k, 1);
+  }
+  plant(-24, 24, 49, 66, 6400 * k, 0.8);
+  disposables.push(blade);
+
+  // Boulders along the real waterline
+  const stone = track(boulder());
+  const rockMat = track(outdoorMaterial(outdoor, { tRock: { value: textures.get('/landscape/rock.webp', { flipY: false }) } }, { shadows: true, vertexShader: ROCK_VERTEX, fragmentShader: ROCK_FRAGMENT }));
+  const spots: THREE.Matrix4[] = [];
+  const o = new THREE.Object3D();
+  const put = (x: number, z: number, s: number) => {
+    o.position.set(x, field.at(x, z) - s * 0.18, z);
+    o.rotation.set((rand() - 0.5) * 0.5, rand() * 6.28, (rand() - 0.5) * 0.5);
+    o.scale.set(s * (0.8 + rand() * 0.7), s * (0.5 + rand() * 0.45), s * (0.8 + rand() * 0.6));
+    o.updateMatrix();
+    spots.push(o.matrix.clone());
+  };
+  for (let tries = 0; spots.length < 210 && tries < 60000; tries++) {
+    const x = -190 + rand() * 380;
+    const z = -340 + rand() * 296;
+    if (rectDistance(x, z, -19, 19, -66, -36) < 3) continue;
+    const y = field.at(x, z);
+    if (y < -2.3 || y > -1.05 || field.at(x, z - 6) > -1.0 && field.at(x, z + 6) > -1.0) continue;
+    const big = rand();
+    put(x, z, 0.25 + big * big * big * 2.4);
+    for (let c = 0; c < 2; c++) put(x + (rand() - 0.5) * 4, z + (rand() - 0.5) * 4, 0.15 + rand() * 0.45);
+  }
+  for (let i = 0; i < 16; i++) {
+    const x = (i % 2 ? 1 : -1) * (28.6 + rand() * 9);
+    put(x, 27 + rand() * 30, 0.2 + rand() * 0.5);
+  }
+  const rocks = track(new THREE.InstancedMesh(stone, rockMat, spots.length));
+  spots.forEach((m, i) => rocks.setMatrixAt(i, m));
+  rocks.receiveShadow = true;
+  plain(rocks);
+
+  // Bare, shaded earth where trunks and boulders meet the meadow
+  const footGeo = track(new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2));
+  const footMat = track(outdoorMaterial(outdoor, {}, {
+    shadows: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    vertexShader: ROCK_VERTEX,
+    fragmentShader: `${SHADOW_FRAGMENT_PARS}${OUTDOOR_GLSL}
+      varying vec3 vWp, vN, vLp;
+      void main() {
+        float r = length( vLp.xz ), n = texture2D( tNoise, vWp.xz * 0.6 ).r;
+        float a = ( 1.0 - smoothstep( 0.25, 1.0, r + ( n - 0.5 ) * 0.8 ) ) * ( 1.0 - uSnow * 0.75 );
+        vec3 earth = mix( vec3( 0.030, 0.024, 0.014 ), vec3( 0.066, 0.052, 0.028 ), n );
+        vec3 col = earth * ( uSun * getShadowMask() * uSunDir.y + uSky ) * mix( 0.45, 1.0, r );
+        gl_FragColor = vec4( aerial( col, vWp ), a * 0.9 * ( 1.0 - smoothstep( 40.0, 80.0, distance( cameraPosition, vWp ) ) ) );
+      }`,
+  }));
+  const layFeet = (feet: Array<[number, number, number]>) => {
+    const mesh = track(new THREE.InstancedMesh(footGeo, footMat, feet.length));
+    const up = new THREE.Vector3(0, 1, 0);
+    const n = new THREE.Vector3();
+    feet.forEach(([x, z, s], i) => {
+      n.set(field.at(x - 1, z) - field.at(x + 1, z), 2, field.at(x, z - 1) - field.at(x, z + 1)).normalize();
+      o.position.set(x, field.at(x, z) + 0.035, z);
+      o.quaternion.setFromUnitVectors(up, n);
+      o.scale.set(s, 1, s);
+      o.updateMatrix();
+      mesh.setMatrixAt(i, o.matrix);
+    });
+    mesh.renderOrder = 6;
+    mesh.visible = groundVisible;
+    plain(mesh);
+    o.quaternion.identity();
+  };
+
+  // The forest follows the baked cover mask, which arrives after the first frame
+  let disposed = false;
+  let planted = false;
+  let groundVisible = true;
+  let farTotal = 0;
+  let density = DENSITY.high;
+  const listeners: Array<() => void> = [];
+  const applyDensity = () => {
+    quad.instanceCount = Math.floor(farTotal * density.far);
+    patches.forEach((p) => { p.geo.instanceCount = Math.floor(p.total * density.grass); });
+    grassMat.uniforms.uReach.value = density.reach;
+  };
+  const plantForest = async () => {
+    const n = 512;
+    const mask = await pixels('/landscape/cover.webp', n);
+    if (disposed) return;
+    interface Tree { x: number; y: number; z: number; s: number; kind: number; rot: number; shade: number; warm: number; d: number }
+    const r = seeded(4021);
+    const list: Tree[] = [];
+    const add = (x: number, z: number, kind: number, s: number, y = field.at(x, z) - 0.12) =>
+      list.push({ x, y, z, s, kind, rot: r() * 6.28, shade: 0.78 + r() * 0.42, warm: kind < 4 ? r() * 0.35 : r() * r(), d: zoneDistance(x, z) });
+    // Specimen trees that frame the park without hiding the façade
+    for (const [x, z, kind, s] of [
+      [-33, 31, 5, 1.05], [-41, 44, 4, 1.0], [-36, 56, 5, 1.15], [-47, 27, 0, 1.0], [-52, 38, 1, 1.05], [-31, 66, 4, 0.95], [-55, 55, 2, 1.0],
+      [34, 29, 4, 1.0], [38, 41, 5, 1.1], [33, 59, 4, 1.05], [46, 33, 1, 1.0], [50, 48, 2, 0.95], [43, 63, 5, 1.0], [56, 60, 1, 1.2],
+      [-29, -44, 4, 0.9], [-38, -41, 1, 0.85], [30, -43, 1, 0.8], [40, -45, 4, 0.95], [52, -42, 0, 0.95], [-51, -43, 0, 1.0],
+      [-12, 74, 5, 1.1], [14, 78, 4, 1.05], [2, 88, 1, 1.1],
+    ] as Array<[number, number, number, number]>) add(x, z, kind, s);
+    const step = compact ? 6.6 : 5.0;
+    for (let gz = Z0 + 20; gz < Z0 + SIZE - 20; gz += step) {
+      for (let gx = X0 + 20; gx < X0 + SIZE - 20; gx += step) {
+        const x = gx + (r() - 0.5) * step * 1.3;
+        const z = gz + (r() - 0.5) * step * 1.3;
+        const away = Math.hypot(x, z + 60);
+        if (away > 430 && r() < 0.5) continue;
+        const i = (Math.min(n - 1, Math.floor(((z - Z0) / SIZE) * n)) * n + Math.min(n - 1, Math.floor(((x - X0) / SIZE) * n))) * 4 + 1;
+        if (r() * 225 + 12 > mask[i] || zoneDistance(x, z) < 11 || onBuilding(x, z, 8)) continue;
+        const y = field.at(x, z);
+        if (y < -1.05) continue;
+        const leafy = y < 26 ? 0.34 * (1 - y / 26) : 0;
+        // Stands of similar age, broken by clearings and old giants
+        const stand = Math.sin(x * 0.031 + Math.sin(z * 0.023) * 2.1) * Math.sin(z * 0.037 + Math.sin(x * 0.019) * 1.7);
+        if (stand < -0.72 && r() < 0.8) continue;
+        if (y > 118 && r() < (y - 118) / 30) continue;
+        const pickOf = r() + stand * 0.25;
+        const kind = r() < leafy * (stand > 0.3 ? 1.7 : 0.6) ? 4 + (r() < 0.5 ? 1 : 0) : pickOf < 0.26 ? 3 : pickOf < 0.52 ? 0 : pickOf < 0.78 ? 2 : 1;
+        const grown = 0.50 + 0.22 * (stand + 1) + r() * r() * 0.75;
+        add(x, z, kind, grown * (away > 430 ? 1.2 : 1) * THREE.MathUtils.lerp(1, 0.62, THREE.MathUtils.smoothstep(y, 60, 125)));
+      }
+    }
+    // Closest trees get geometry; the rest keep a random order so any prefix is an even thinning.
+    const taken = new Set<Tree>();
+    const feet: Array<[number, number, number]> = spots.map((m) => [m.elements[12], m.elements[14], Math.hypot(m.elements[0], m.elements[2]) * 1.35]);
+    const color = new THREE.Color();
+    TREE_KINDS.forEach((_, kind) => {
+      const pots = kind === 1 ? potted : [];
+      const pick = list.filter((t) => t.kind === kind && t.d < (compact ? 24 : 40)).sort((a, b) => a.d - b.d).slice(0, nearCap - pots.length);
+      const [foliage, wood] = near[kind];
+      const place = (i: number, x: number, y: number, z: number, s: number, rot: number, shade: number, warm: number) => {
+        o.position.set(x, y, z);
+        o.rotation.set(0, rot, 0);
+        o.scale.setScalar(s);
+        o.updateMatrix();
+        color.setRGB(shade * (1 + warm * 0.22), shade * (1 + warm * 0.02), shade * (1 - warm * 0.28));
+        for (const m of [foliage, wood]) { m.setMatrixAt(i, o.matrix); m.setColorAt(i, color); }
+      };
+      pick.forEach((t, i) => { taken.add(t); feet.push([t.x, t.z, (kind < 4 ? 1.9 : 1.15) * t.s]); place(i, t.x, t.y, t.z, t.s, t.rot, t.shade, t.warm); });
+      pots.forEach(([x, y, z, s], i) => place(pick.length + i, x, y, z, s, x + z, 1, 0.1));
+      for (const m of [foliage, wood]) {
+        m.count = pick.length + pots.length;
+        m.instanceMatrix.needsUpdate = true;
+        m.instanceColor!.needsUpdate = true;
+      }
+    });
+    layFeet(feet);
+    const rest = list.filter((t) => !taken.has(t));
+    for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+    const iPos = new Float32Array(rest.length * 4);
+    const iVar = new Float32Array(rest.length * 4);
+    rest.forEach((t, i) => { iPos.set([t.x, t.y, t.z, t.s], i * 4); iVar.set([t.kind, t.rot, t.shade, t.warm], i * 4); });
+    quad.setAttribute('iPos', new THREE.InstancedBufferAttribute(iPos, 4));
+    quad.setAttribute('iVar', new THREE.InstancedBufferAttribute(iVar, 4));
+    (quad as THREE.InstancedBufferGeometry & { _maxInstanceCount?: number })._maxInstanceCount = undefined;
+    farTotal = rest.length;
+    planted = true;
+    applyDensity();
+    listeners.forEach((cb) => cb());
+  };
+  plantForest().catch((e) => console.warn('forest unavailable', e));
+
+  return {
+    group,
+    uniforms: outdoor,
+    field,
+    heightTexture,
+    setMood: (mood) => applyOutdoorMood(outdoor, mood),
+    setWeather: (mode) => {
+      outdoor.uSnow.value = mode === 'snow' ? 1 : 0;
+      outdoor.uHaze.value = mode === 'mist' ? 0.0085 : mode === 'snow' ? 0.0010 : 0.00055;
+    },
+    setGroundVisible: (visible) => {
+      if (groundVisible === visible) return;
+      groundVisible = visible;
+      for (const child of group.children) if (child !== sky) child.visible = visible;
+    },
+    setQualityTier: (preset) => { density = DENSITY[preset]; applyDensity(); },
+    update: (time) => { outdoor.uTime.value = time; },
+    onPlanted: (cb) => { if (planted) cb(); else listeners.push(cb); },
+    dispose: () => {
+      disposed = true;
+      disposables.forEach((d) => d.dispose());
+    },
+  };
+}
+
+function grassClump(): THREE.BufferGeometry {
+  const r = seeded(37);
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  for (let b = 0; b < 8; b++) {
+    const a = r() * 6.28;
+    const d = r() * 0.16;
+    const x = Math.cos(b * 2.4) * d;
+    const z = Math.sin(b * 2.4) * d;
+    const h = 0.16 + r() * 0.17;
+    const w = 0.0055 + r() * 0.004;
+    const lean = 0.05 + r() * 0.13;
+    const base = pos.length / 3;
+    for (const [t, half] of [[0, 1], [0.55, 0.8], [1, 0]] as const) {
+      const cx = x + Math.cos(a) * lean * t * t;
+      const cz = z + Math.sin(a) * lean * t * t;
+      for (const s of half ? [-1, 1] : [0]) {
+        pos.push(cx - Math.sin(a) * w * half * s, h * t, cz + Math.cos(a) * w * half * s);
+        nor.push(Math.cos(a) * 0.8, 0.6, Math.sin(a) * 0.8);
+        uv.push(s * 0.5 + 0.5, t);
+      }
+    }
+    idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2, base + 2, base + 3, base + 4);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
+}
+
+/** A sphere cut by random planes: flat broken faces like real scree. */
+function boulder(): THREE.BufferGeometry {
+  const r = seeded(58);
+  const planes = Array.from({ length: 13 }, () => {
+    const n = new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).normalize();
+    return { n, d: 0.62 + r() * 0.26 };
+  });
+  const g = new THREE.IcosahedronGeometry(1, 7);
+  const p = g.attributes.position as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).normalize();
+    let s = 1;
+    for (const { n, d } of planes) { const c = v.dot(n); if (c > 0) { const m = d / c; s = Math.min(s, m); } }
+    v.multiplyScalar(s);
+    const e = 0.02;
+    v.addScaledVector(v.clone().normalize(), Math.sin(v.x * 9 + v.y * 4) * Math.sin(v.z * 8 + v.y * 7) * e);
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  // Icosahedron faces are unshared, so average the normals by position
+  const sum = new Map<string, THREE.Vector3>();
+  g.computeVertexNormals();
+  const nrm = g.attributes.normal as THREE.BufferAttribute;
+  const key = (i: number) => `${p.getX(i).toFixed(4)},${p.getY(i).toFixed(4)},${p.getZ(i).toFixed(4)}`;
+  for (let i = 0; i < p.count; i++) { const s = sum.get(key(i)) ?? new THREE.Vector3(); s.add(v.fromBufferAttribute(nrm, i)); sum.set(key(i), s); }
+  for (let i = 0; i < p.count; i++) { v.copy(sum.get(key(i))!).normalize(); nrm.setXYZ(i, v.x, v.y, v.z); }
+  return g;
+}
+
+export { LAKE_Y };

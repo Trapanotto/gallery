@@ -41,12 +41,18 @@ import {
 import { getCurrentZone, getSurfaceType, resolveMovement, type ZoneInfo } from '@/lib/museum/navigation';
 import { createMaterialLibrary } from '@/lib/museum/materials';
 import { createAlpineEnvironment } from '@/lib/museum/environment';
+import { loadHeightField } from '@/lib/museum/landscape';
 import { buildMuseumArchitecture } from '@/lib/museum/builder';
-import { buildArtworksAndSculptures, type ArtItem } from '@/lib/museum/artworks';
+import { buildArtworksAndSculptures, loadArtManifest, type ArtItem } from '@/lib/museum/artworks';
 import { createLightingSystem, type PhotoParams, type AAAPipelineStats } from '@/lib/museum/lighting';
 import { createMuseumAudio } from '@/lib/museum/audio';
 import { TIER_PROFILES, QUALITY_ORDER, detectBrowserQualityPreset } from '@/lib/museum/device-profile';
 import { assetUrl } from '@/lib/assets';
+import { installFastLights } from '@/lib/museum/fast-lights';
+import { textures } from '@/lib/museum/texture-stream';
+import { releaseModels, resetModels } from '@/lib/museum/ph-models';
+
+installFastLights();
 
 declare global {
   interface Window {
@@ -227,7 +233,8 @@ const TOUR_WAYPOINTS: Array<{ pos: [number, number, number]; look: [number, numb
 export default function Museum() {
   const mountRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
-  const [loadProgress, setLoadProgress] = useState(8);
+  const [loadProgress, setLoadProgress] = useState(10);
+  const [loadStage, setLoadStage] = useState('Galerie wird vorbereitet');
   const [entered, setEntered] = useState(false);
   const [error, setError] = useState('');
   const [mood, setMood] = useState<LightingMood>('morning');
@@ -453,6 +460,10 @@ export default function Museum() {
   }, []);
 
   useEffect(() => {
+    document.getElementById('boot')?.remove();
+  }, []);
+
+  useEffect(() => {
     const host = mountRef.current;
     if (!host) return;
     let disposed = false;
@@ -463,6 +474,8 @@ export default function Museum() {
       preserveDrawingBuffer: false,
     });
     renderer.info.autoReset = false;
+    // Reading program logs forces a synchronous link and defeats parallel compilation.
+    renderer.debug.checkShaderErrors = import.meta.env.DEV;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     renderer.setSize(host.clientWidth, host.clientHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -495,7 +508,7 @@ export default function Museum() {
       58,
       host.clientWidth / Math.max(host.clientHeight, 1),
       0.35,
-      650,
+      1500,
     );
     camera.rotation.order = 'YXZ';
     camera.position.set(0, DIMENSIONS.PLAYER_EYE_HEIGHT, 22.8);
@@ -507,6 +520,7 @@ export default function Museum() {
     let arch: ReturnType<typeof buildMuseumArchitecture> | null = null;
     let artworksSys: Awaited<ReturnType<typeof buildArtworksAndSculptures>> | null = null;
     let lighting: ReturnType<typeof createLightingSystem> | null = null;
+    let shadersReady = false;
 
     let currentSunDir = new THREE.Vector3(0.66, 0.42, -0.62).normalize();
     let currentSunCol = new THREE.Color('#fff2d8');
@@ -514,17 +528,43 @@ export default function Museum() {
     const raycaster = new THREE.Raycaster();
     const centerNDC = new THREE.Vector2(0, 0);
 
-    const yieldUI = () => new Promise<void>((r) => setTimeout(r, 0));
+    // Let the browser paint the bar between two heavy steps (rAF never fires in a hidden tab).
+    const yieldUI = () => new Promise<void>((r) => {
+      const t = setTimeout(r, 60);
+      requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); r(); }, 0));
+    });
+    let shownProgress = 0;
+    const report = (pct: number, stage?: string) => {
+      if (disposed) return;
+      if (stage) setLoadStage(stage);
+      const next = Math.min(100, Math.floor(pct));
+      if (next > shownProgress) {
+        shownProgress = next;
+        setLoadProgress(next);
+      }
+    };
+    resetModels();
+    textures.reset();
+    void loadArtManifest();
+    void loadHeightField().catch(() => {}); // awaited below
 
     const init = async () => {
       const tStart = performance.now();
       try {
-        setLoadProgress(16);
+        const detectedQuality = detectBrowserQualityPreset(renderer);
+        stateRef.current.quality = detectedQuality;
+        setQuality(detectedQuality);
+        textures.configure(renderer, detectedQuality === 'mobile' || detectedQuality === 'standard', TIER_PROFILES[detectedQuality].maxAnisotropy);
+        report(12, 'Materialien werden geladen');
         await yieldUI();
         mats = createMaterialLibrary(renderer);
-        setLoadProgress(36);
+        textures.start();
+        report(16, 'Landschaft entsteht');
         await yieldUI();
-        env = createAlpineEnvironment();
+        const compact = detectedQuality === 'mobile' || detectedQuality === 'standard';
+        env = createAlpineEnvironment(await loadHeightField(), compact);
+        if (disposed) return;
+        env.onPlanted(() => { lighting?.refreshShadows(); lighting?.resetTemporalHistory(); });
         env.setCallbacks({
           onSfx: (k) => audio.triggerEffect(k),
           onBoardBoat: () => {
@@ -550,6 +590,8 @@ export default function Museum() {
           },
         });
         scene.add(env.group);
+        report(28, 'Räume werden gebaut');
+        await yieldUI();
         arch = buildMuseumArchitecture(mats);
         arch.setCallbacks({
           onSfx: (k) => audio.triggerEffect(k),
@@ -570,12 +612,12 @@ export default function Museum() {
           },
         });
         scene.add(arch.group);
-        setLoadProgress(62);
+        report(38, 'Gemälde werden gehängt');
         await yieldUI();
         artworksSys = await buildArtworksAndSculptures(
           renderer,
           mats,
-          (pct) => { if (!disposed) setLoadProgress(Math.max(62, pct)); },
+          undefined,
           () => { lighting?.refreshShadows(); lighting?.refreshGtaoCache(); },
         );
         if (disposed) return;
@@ -583,11 +625,8 @@ export default function Museum() {
         scene.add(artworksSys.group);
         setOrderedArt(artworksSys.paintings.map((p) => p.art));
 
-        setLoadProgress(88);
+        report(46, 'Licht wird eingerichtet');
         await yieldUI();
-        const detectedQuality = detectBrowserQualityPreset(renderer);
-        stateRef.current.quality = detectedQuality;
-        setQuality(detectedQuality);
         lighting = createLightingSystem(renderer, scene, camera, arch, env);
         lighting.setQuality(detectedQuality);
         artworksSys.setQualityTier(detectedQuality);
@@ -598,6 +637,22 @@ export default function Museum() {
         arch.updateVisibility(camera.position.x, camera.position.z, true);
         env.updateVisibility(camera.position.x, camera.position.z);
         artworksSys?.updateVisibility(camera.position.x, camera.position.z);
+
+        // Shaders and entrance textures finish side by side; both feed the bar.
+        let shaderShare = 0;
+        const showShare = () => report(50 + shaderShare * 24 + textures.progress() * 24, 'Licht und Oberflächen');
+        const compiled = lighting.precompile((f) => { shaderShare = f; showShare(); });
+        const textureDeadline = performance.now() + 12000;
+        while (!disposed && textures.progress() < 1 && performance.now() < textureDeadline) {
+          showShare();
+          await new Promise((r) => setTimeout(r, 30));
+        }
+        await compiled;
+        if (disposed) return;
+        report(98, 'Türen öffnen sich');
+        await yieldUI();
+        lighting.render(); // warms the post-processing chain behind the curtain
+        shadersReady = true;
 
         actionsRef.current.setMood = (m: LightingMood) => {
           if (!lighting) return;
@@ -836,8 +891,10 @@ export default function Museum() {
         };
 
         stateRef.current.loadMs = performance.now() - tStart;
-        setLoadProgress(100);
+        report(100, 'Bereit');
         setReady(true);
+        const readyLighting = lighting;
+        releaseModels((root) => readyLighting.prepareModel(root));
       } catch (e) {
         console.error(e);
         if (!disposed) setError(`Fehler beim Laden der Galerie: ${String(e)}`);
@@ -1087,12 +1144,22 @@ export default function Museum() {
     let lastNow = performance.now();
     let lastHudUpdate = 0;
 
+    let resolutionScale = 1;
+    let frameIndex = 0;
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      showToast('Die Grafikausgabe wurde unterbrochen und startet gleich neu.');
+    };
+    const onContextRestored = () => window.location.reload();
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
     const tick = (now: number) => {
       if (disposed) return;
       rafId = requestAnimationFrame(tick);
       const dt = Math.min((now - lastNow) / 1000, 0.05);
       lastNow = now;
       const st = stateRef.current;
+      textures.pump();
       st.simTime += dt;
 
       if (st.tour && st.entered && !st.inspecting) {
@@ -1117,7 +1184,7 @@ export default function Museum() {
           if (st.keys.has('s') || st.keys.has('arrowdown')) fwd -= 1;
           if (st.keys.has('d') || st.keys.has('arrowright')) strafe += 1;
           if (st.keys.has('a') || st.keys.has('arrowleft')) strafe -= 1;
-          fwd += st.stickMove.y;
+          fwd -= st.stickMove.y; // screen y grows downwards
           strafe += st.stickMove.x;
           strafeDir = strafe;
 
@@ -1224,16 +1291,21 @@ export default function Museum() {
       env?.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
 
       // Gentle adaptive FPS guard (only when user hasn't manually pinned a tier!)
-      if (st.entered && !st.manualCam && !st.userSelectedQuality && !st.photoMode && st.quality !== 'mobile') {
+      if (st.entered && !st.manualCam && !st.userSelectedQuality && !st.photoMode && document.visibilityState === 'visible') {
         st.fpsWindowSec += dt;
         st.fpsWindowFrames += 1;
-        if (st.fpsWindowSec >= 4.0) {
+        if (st.fpsWindowSec >= 2.5) {
           const avgFps = st.fpsWindowFrames / st.fpsWindowSec;
           st.fpsWindowSec = 0;
           st.fpsWindowFrames = 0;
-          if (avgFps < 24) {
+          if (avgFps < 48 && resolutionScale > 0.7) {
+            // Fewer pixels first: far less visible than losing a whole effect
+            resolutionScale = Math.max(0.7, resolutionScale * (avgFps < 34 ? 0.82 : 0.91));
+            lighting?.setResolutionScale(resolutionScale);
+          } else if (avgFps < 24) {
             st.lowFpsStrikes += 1;
             if (st.lowFpsStrikes >= 2) {
+              resolutionScale = 1;
               st.lowFpsStrikes = 0;
               const curIdx = QUALITY_ORDER.indexOf(st.quality);
               const nextTier = QUALITY_ORDER[Math.min(QUALITY_ORDER.length - 1, curIdx + 1)];
@@ -1248,11 +1320,11 @@ export default function Museum() {
         }
       }
       artworksSys?.updateAnimations(st.simTime);
-      artworksSys?.updateProgressiveTextures(camera.position);
+      if (shadersReady) artworksSys?.updateProgressiveTextures(camera.position, stateRef.current.yaw);
       audio.update(camera.position.x, camera.position.y, camera.position.z, dt);
 
       // Unified crosshair interaction detection (WC/Vault/Doors, Catalogs, Benches, Artworks)
-      if (st.entered && !st.inspecting && !st.catalogOpen && !st.minimap && !st.search && !st.photoMode && artworksSys) {
+      if (st.entered && !st.inspecting && !st.catalogOpen && !st.minimap && !st.search && !st.photoMode && artworksSys && frameIndex++ % 4 === 0) {
         raycaster.setFromCamera(centerNDC, camera);
         let foundPrompt: { title: string; subtitle: string; cta: string; kind: 'art' | 'obj' | 'bench' } | null = null;
         let nextArtId: string | null = null;
@@ -1333,7 +1405,7 @@ export default function Museum() {
       }
 
       renderer.info.reset();
-      lighting?.render();
+      if (shadersReady) lighting?.render();
     };
 
     rafId = requestAnimationFrame(tick);
@@ -1341,6 +1413,8 @@ export default function Museum() {
     return () => {
       disposed = true;
       cancelAnimationFrame(rafId);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       document.removeEventListener('pointerlockchange', onPointerLockChange);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -1363,6 +1437,7 @@ export default function Museum() {
   }, [applyMood, applyQuality, applyWeather, closeArtwork, cycleMood, cycleWeather, enterMuseum, openArtwork, showToast, togglePhotoMode, updatePhotoParams]);
 
   const selectedIdx = selectedArt ? orderedArt.findIndex((a) => a.id === selectedArt.id) : -1;
+  const touch = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
   const selectedCat = selectedArt ? CATEGORIES.find((c) => c.id === selectedArt.category) : null;
 
   const mapX = (wx: number) => (wx + 56) * 4;
@@ -1377,18 +1452,32 @@ export default function Museum() {
       {!entered && (
         <div className="kh-welcome">
           <div className="kh-welcome-card">
-            <p className="kh-kicker">Schweiz · Edition IX · Fondation Beyeler × Therme Vals</p>
+            <p className="kh-kicker">Schweiz · Edition XI</p>
             <h1 className="kh-title">Kunsthalle Trapanotto</h1>
             <p className="kh-lead">
               Ruhiges Schweizer Museum aus Jura-Kalkstein und Valser Quarzit: blätterbare
               Ausstellungskataloge, Efeu-Lichthof, Nachtgewölbe, Parklandschaft &amp; freies Rudern auf dem Alpensee.
             </p>
             {error && <p className="kh-error">{error}</p>}
-            <button className="kh-enter-btn" disabled={!ready} onClick={enterMuseum}>
-              <span>{ready ? 'Kunsthalle betreten' : `Architektur wird geladen… ${loadProgress}%`}</span>
-              <ArrowUpRight size={18} />
-            </button>
-            <div className="kh-hints">
+            <div className="kh-gate">
+              {ready ? (
+                <button className="kh-enter-btn" onClick={enterMuseum}>
+                  <span>Kunsthalle betreten</span>
+                  <ArrowUpRight size={18} />
+                </button>
+              ) : (<>
+              <div className="kh-load-track" role="progressbar" aria-label="Ladefortschritt" aria-valuemin={0} aria-valuemax={100} aria-valuenow={loadProgress}>
+                <i style={{ transform: `scaleX(${loadProgress / 100})` }} />
+              </div>
+              <div className="kh-load-row"><span>{loadStage}</span><b>{loadProgress} %</b></div>
+              </>)}
+            </div>
+            <div className="kh-hints kh-hints-touch">
+              <span><b>Linker Stick</b> Gehen</span>
+              <span><b>Rechter Stick</b> Umsehen</span>
+              <span><b>Antippen</b> Bild öffnen</span>
+            </div>
+            <div className="kh-hints kh-hints-keys">
               <span><b>WASD</b> Gehen</span>
               <span><b>Space</b> Hüpfen</span>
               <span><b>C</b> Ducken</span>
@@ -1490,6 +1579,12 @@ export default function Museum() {
             <div className="kh-boat-hint">Holz-Ruderboot · WASD Rudern · Maus Umsehen · E / Space zurück zum Steg</div>
           )}
 
+          {(inBoatActive || telescopeActive) && (
+            <button className="kh-leave-btn" onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }))}>
+              {inBoatActive ? 'Zurück zum Steg' : 'Fernrohr beenden'}
+            </button>
+          )}
+
           {pointerLocked && <div className={`kh-reticle${nearbyArt || activePrompt ? ' is-active' : ''}`} aria-hidden="true" />}
 
           {toast && <div className="kh-toast">{toast}</div>}
@@ -1514,7 +1609,7 @@ export default function Museum() {
             >
               <span className="kh-art-prompt-cat">{activePrompt.subtitle}</span>
               <strong>{activePrompt.title}</strong>
-              <span className="kh-art-prompt-cta">{activePrompt.cta}</span>
+              <span className="kh-art-prompt-cta">{touch ? activePrompt.cta.replace(/ · (E|Klick).*$/, '') : activePrompt.cta}</span>
             </button>
           )}
 
@@ -1693,7 +1788,7 @@ export default function Museum() {
               <div className="kh-catalog-book" role="dialog" aria-label="Ausstellungskatalog">
                 <div className="kh-catalog-page is-left">
                   <div className="kh-catalog-head">
-                    <span>Kunsthalle Trapanotto · Edition IX</span>
+                    <span>Kunsthalle Trapanotto · Edition XI</span>
                     <span>Kapitel {sp.chapter}</span>
                   </div>
                   <p className="kh-catalog-kicker">{sp.kicker}</p>

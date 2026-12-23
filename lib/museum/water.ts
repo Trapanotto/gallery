@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
+import { OUTDOOR_GLSL, TERRAIN, type OutdoorUniforms } from './outdoor-shading.ts';
+import { textures } from './texture-stream.ts';
 
 // Global recursion guard: prevents an active planar Reflector pass (e.g. Alpine Lake)
 // from triggering another Reflector (e.g. Rotunda pool) and corrupting its tDiffuse/textureMatrix.
@@ -9,7 +11,7 @@ export interface AnimatedWaterSurface {
   mesh: THREE.Object3D;
   update: (time: number, sunDir?: THREE.Vector3, sunColor?: THREE.Color, skyColor?: THREE.Color) => void;
   forceNextRender?: () => void;
-  setMirrorConfig?: (enabled: boolean, interval: number) => void;
+  setMirrorConfig?: (enabled: boolean, interval: number, size?: number) => void;
   setMirrorActive?: (active: boolean) => void;
   dispose: () => void;
 }
@@ -391,244 +393,165 @@ export function createPolishedFloorReflector(
   };
 }
 
+export interface LakeOptions {
+  outdoor: OutdoorUniforms;
+  heightTexture: THREE.Texture;
+}
+
 /**
- * Real-time planar-reflective Swiss Alpine Lake using Three.js Reflector
- * with 4-scale animated glacial ripples, wind-gust mirror lanes, Beer-Lambert depth
- * absorption with shallow cobbles, organic shoreline & pier-piling foam, and
- * seamless procedural fallback when far indoors or on mobile.
+ * Mountain lake: a wind-sea normal map at three scales, planar reflections that
+ * already contain the haze, and colour from the true water depth.
  */
-export function createAlpineLakeSurface(width = 720, depth = 340): AnimatedWaterSurface {
-  // Keep PlaneGeometry unrotated in XY so Reflector's internal +Z reflection plane aligns with +Y after mesh.rotation.x = -PI/2!
-  const geo = new THREE.PlaneGeometry(width, depth, 1, 1);
-
-  const lakeShader = {
-    name: 'AlpineLakePlanarReflector',
-    uniforms: {
-      color: { value: new THREE.Color('#0c2436') },
-      tDiffuse: { value: null },
-      textureMatrix: { value: new THREE.Matrix4() },
-      uTime: { value: 0 },
-      uSunDir: { value: new THREE.Vector3(0.32, 0.42, -0.85).normalize() },
-      uSunColor: { value: new THREE.Color('#fff2d4') },
-      uSkyZenith: { value: new THREE.Color('#4a7eb5') },
-      uSkyHorizon: { value: new THREE.Color('#dce8f2') },
-      uFogColor: { value: new THREE.Color('#cfdce8') },
-      uDeepColor: { value: new THREE.Color('#081b2c') },
-      uMirrorMix: { value: 1.0 },
-    },
-    vertexShader: /* glsl */ `
-      uniform mat4 textureMatrix;
-      varying vec4 vUvReflect;
-      varying vec3 vWorldPos;
-      void main() {
-        vUvReflect = textureMatrix * vec4(position, 1.0);
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPos = wp.xyz;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform sampler2D tDiffuse;
-      uniform float uTime;
-      uniform vec3 uSunDir;
-      uniform vec3 uSunColor;
-      uniform vec3 uSkyZenith;
-      uniform vec3 uSkyHorizon;
-      uniform vec3 uFogColor;
-      uniform vec3 uDeepColor;
-      uniform float uMirrorMix;
-      varying vec4 vUvReflect;
-      varying vec3 vWorldPos;
-
-      ${WATER_NOISE_GLSL}
-
-      void main() {
-        float dist = length(cameraPosition - vWorldPos);
-        float nearFade = 1.0 - smoothstep(16.0, 145.0, dist);
-        float e = clamp(0.16 + dist * 0.0022, 0.16, 1.1);
-
-        // Slow-drifting wind-gust lanes alternating glassy mirror channels with crisp breezy chop
-        float windGust = mix(0.30, 1.48, smoothstep(0.28, 0.74, wNoise(vWorldPos.xz * 0.019 + vec2(uTime * 0.032, -uTime * 0.021))));
-
-        // 4-scale non-harmonic wave field (~22 wNoise calls total -> fast D3D11 compile + crisp glints!)
-        vec2 p1 = vWorldPos.xz * 0.055 + vec2(uTime * 0.08, uTime * 0.05);
-        float s0 = wNoise(p1);
-        float sX = wNoise(p1 + vec2(e * 0.055, 0.0));
-        float sZ = wNoise(p1 + vec2(0.0, e * 0.055));
-
-        vec2 p2 = mat2(0.72, -0.69, 0.69, 0.72) * vWorldPos.xz * 0.17 + vec2(-uTime * 0.11, uTime * 0.085);
-        float c0 = wNoise(p2);
-        float cX = wNoise(p2 + vec2(e * 0.17, 0.0));
-        float cZ = wNoise(p2 + vec2(0.0, e * 0.17));
-
-        vec2 p3 = mat2(0.32, 0.95, -0.95, 0.32) * vWorldPos.xz * 0.58 + vec2(uTime * 0.18, -uTime * 0.14);
-        float r0 = wNoise(p3);
-        float rX = wNoise(p3 + vec2(e * 0.30, 0.0));
-        float rZ = wNoise(p3 + vec2(0.0, e * 0.30));
-
-        // Fine foreground micro-shimmer attenuated cleanly over distance (zero moiré shimmer!)
-        float micro = 0.0;
-        float microX = 0.0;
-        float microZ = 0.0;
-        if (nearFade > 0.01) {
-          vec2 p4 = mat2(0.86, -0.51, 0.51, 0.86) * vWorldPos.xz * 1.65 + vec2(-uTime * 0.24, uTime * 0.19);
-          micro = wNoise(p4);
-          microX = wNoise(p4 + vec2(0.11, 0.0));
-          microZ = wNoise(p4 + vec2(0.0, 0.11));
-        }
-
-        float nx = (s0 - sX) * 0.62 + (c0 - cX) * 0.44 * windGust + (r0 - rX) * 0.36 * windGust + (micro - microX) * 0.28 * nearFade * windGust;
-        float nz = (s0 - sZ) * 0.62 + (c0 - cZ) * 0.44 * windGust + (r0 - rZ) * 0.36 * windGust + (micro - microZ) * 0.28 * nearFade * windGust;
-        vec3 n = normalize(vec3(nx * 1.35, 1.0, nz * 1.35));
-
-        vec3 V = normalize(cameraPosition - vWorldPos);
-        float NdotV = clamp(dot(n, V), 0.0, 1.0);
-        // Physical Schlick Fresnel tuned so grazing angles mirror the Alps crystal-clear while steep look reveals turquoise shallows!
-        float fresnel = 0.05 + 0.95 * pow(1.0 - NdotV, 3.8);
-
-        // 1) Upgraded procedural alpine fallback (used on Mobile or from far inside Rotunda)
-        vec3 R = reflect(-V, n);
-        vec3 skyRefl = mix(uSkyHorizon * 0.68, uSkyZenith * 0.88, pow(clamp(R.y, 0.0, 1.0), 0.55));
-        float mBand = smoothstep(0.01, 0.14, R.y) * (1.0 - smoothstep(0.14, 0.36, R.y));
-        float mCrest = smoothstep(0.18, 0.30, R.y) * (1.0 - smoothstep(0.30, 0.37, R.y));
-        float ridgeGlowNoise = smoothstep(0.34, 0.78, wNoise(vec2(vWorldPos.x * 0.045 + R.x * 4.5, vWorldPos.z * 0.012)));
-        vec3 mountainReflCol = mix(vec3(0.05, 0.08, 0.13), uSunColor * 0.34, mCrest * ridgeGlowNoise);
-        skyRefl = mix(skyRefl, mountainReflCol, mBand * 0.85);
-        float bankMask = smoothstep(24.0, 78.0, abs(vWorldPos.x)) * smoothstep(-46.0, -92.0, vWorldPos.z) * (1.0 - smoothstep(0.08, 0.30, R.y));
-        skyRefl = mix(skyRefl, vec3(0.025, 0.068, 0.046), bankMask * 0.84);
-
-        // 2) True Real-Time Planar Reflection mirroring real 3D mountains, pines, boulders, pier, bollards, boat & clouds!
-        vec4 ruv = vUvReflect;
-        vec2 rawUv = ruv.xy / max(0.0001, ruv.w);
-        float edgeSafe = smoothstep(0.0, 0.042, min(min(rawUv.x, 1.0 - rawUv.x), min(rawUv.y, 1.0 - rawUv.y)));
-        float distReflScale = clamp(ruv.w * 0.055, 0.25, 3.8);
-        vec2 pert = n.xz * (0.042 + 0.045 * windGust) * distReflScale * mix(0.6, 1.25, nearFade) * edgeSafe;
-        ruv.xy += pert;
-        // Clamp UV inside valid screen bounds & feather edges cleanly into skyRefl (zero border-stretch stubs!)
-        vec2 projUv = clamp(ruv.xy / max(0.0001, ruv.w), vec2(0.002), vec2(0.998));
-        vec3 realRefl = clamp(texture2D(tDiffuse, projUv).rgb, vec3(0.0), vec3(1.65));
-        vec3 reflCol = mix(skyRefl * 0.86, realRefl, uMirrorMix * edgeSafe);
-
-        // Beer-Lambert glacial depth absorption + subtle submerged alpine cobbles near pier & shore!
-        float distPier = max(0.0, -51.5 - vWorldPos.z);
-        float bankDist = max(0.0, 40.0 - abs(vWorldPos.x));
-        float shoreDepth = clamp(min(distPier * 0.032, bankDist * 0.026 + 0.14), 0.0, 1.5);
-        float depthTrans = exp(-shoreDepth * 2.4);
-        float cobbleA = wNoise(vWorldPos.xz * 2.3 + n.xz * 0.45);
-        float cobbleB = wNoise(vWorldPos.xz * 5.1 - n.xz * 0.35);
-        float cobbles = smoothstep(0.35, 0.82, cobbleA * 0.65 + cobbleB * 0.35);
-        vec3 bedCol = mix(vec3(0.08, 0.14, 0.14), vec3(0.22, 0.28, 0.26), cobbles);
-        vec3 shallowGlacial = mix(vec3(0.055, 0.19, 0.20), bedCol, 0.42 * nearFade);
-        vec3 waterAbsorb = mix(uDeepColor, shallowGlacial, depthTrans);
-
-        // Crisp organic shoreline & pier-piling lacy white foam ribbons!
-        float southShore = smoothstep(-58.0, -49.2, vWorldPos.z) * (1.0 - smoothstep(16.0, 22.0, abs(vWorldPos.x)));
-        // Constrain sideShore foam with organic noise warp tightly to actual rocky forested headlands (abs(x) in [38..62], z in [-136..-98])
-        float shoreWarp = (wNoise(vWorldPos.xz * 0.085) - 0.5) * 9.0;
-        float sideX = abs(vWorldPos.x) + shoreWarp;
-        float sideZ = vWorldPos.z + shoreWarp * 0.7;
-        float sideShore = smoothstep(36.0, 44.0, sideX) * (1.0 - smoothstep(58.0, 68.0, sideX)) * smoothstep(-140.0, -128.0, sideZ) * (1.0 - smoothstep(-104.0, -94.0, sideZ));
-        // Subtle ring foam wrapping around the 6 submerged wooden pier pilings (x = ±2.48, z = -52.5, -57.5, -63.2)
-        float pileDist = min(
-          length(vec2(abs(vWorldPos.x) - 2.48, vWorldPos.z + 52.5)),
-          min(
-            length(vec2(abs(vWorldPos.x) - 2.48, vWorldPos.z + 57.5)),
-            length(vec2(abs(vWorldPos.x) - 2.48, vWorldPos.z + 63.2))
-          )
-        );
-        float pileFoam = (1.0 - smoothstep(0.22, 1.05, pileDist)) * nearFade;
-        float shoreProx = clamp(max(max(southShore, sideShore * 0.82), pileFoam * 0.92), 0.0, 1.0);
-        float foamWave = wNoise(vWorldPos.xz * 1.45 + vec2(uTime * 0.10, -uTime * 0.06));
-        float foamFine = wNoise(vWorldPos.xz * 4.2 - vec2(uTime * 0.16, uTime * 0.09));
-        float shoreFoam = smoothstep(0.32, 0.96, shoreProx) * smoothstep(0.42, 0.76, foamWave * 0.62 + foamFine * 0.38) * 0.42;
-
-        // Combine absorption, real-time reflection & lacy foam
-        vec3 col = mix(waterAbsorb, reflCol, clamp(fresnel * 0.94 + 0.10, 0.10, 0.94));
-        col = mix(col, vec3(0.84, 0.90, 0.94), shoreFoam);
-
-        // Dual-lobe solar glint path: sharp micro-crest sparkles + warm atmospheric sheen
-        vec3 H = normalize(uSunDir + V);
-        float sharpSpec = pow(max(dot(n, H), 0.0), 160.0) * 0.55 * (0.45 + 0.55 * r0);
-        float softSpec = pow(max(dot(n, H), 0.0), 24.0) * 0.16;
-        col = clamp(col + uSunColor * (sharpSpec + softSpec), vec3(0.0), vec3(1.9));
-
-        // Smooth aerial perspective horizon fog
-        float fogFactor = smoothstep(175.0, 460.0, dist) * 0.68;
-        col = mix(col, uFogColor, fogFactor);
-
-        gl_FragColor = vec4(col, 1.0);
-      }
-    `,
-  };
-
+export function createAlpineLakeSurface({ outdoor, heightTexture }: LakeOptions): AnimatedWaterSurface {
+  // Unrotated plane: Reflector derives its mirror plane from local +Z.
+  const geo = new THREE.PlaneGeometry(620, 420, 1, 1);
+  const waves = textures.get('/landscape/waves.webp', { flipY: false, priority: 1, fill: [128, 128, 128] });
   const reflector = new Reflector(geo, {
-    clipBias: 0.008,
-    textureWidth: 512,
-    textureHeight: 512,
-    color: 0x809098,
-    shader: lakeShader,
+    clipBias: 0.02,
+    textureWidth: 1024,
+    textureHeight: 1024,
+    multisample: 4,
+    shader: {
+      name: 'AlpineLake',
+      uniforms: { color: { value: new THREE.Color() }, tDiffuse: { value: null }, textureMatrix: { value: new THREE.Matrix4() } },
+      vertexShader: /* glsl */ `
+        uniform mat4 textureMatrix;
+        varying vec4 vUvReflect;
+        varying vec3 vWp;
+        void main() {
+          vUvReflect = textureMatrix * vec4( position, 1.0 );
+          vec4 wp = modelMatrix * vec4( position, 1.0 );
+          vWp = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }`,
+      fragmentShader: /* glsl */ `
+        ${OUTDOOR_GLSL}
+        uniform sampler2D tDiffuse, tWaves, tHeight, tPebbles;
+        uniform float uMirrorMix;
+        varying vec4 vUvReflect;
+        varying vec3 vWp;
+
+        vec2 slope( vec2 p ) { return ( texture2D( tWaves, p ).rg - 0.5 ) * 2.0; }
+
+        void main() {
+          vec2 xz = vWp.xz;
+          float dist = distance( cameraPosition, vWp );
+          vec3 V = ( cameraPosition - vWp ) / dist;
+          float depth = max( ${TERRAIN.lakeY.toFixed(2)} - texture2D( tHeight, terrainUv( xz ) ).r, 0.0 );
+
+          // Cat's paws: patches of breeze between calm, glassy water
+          float gust = texture2D( tNoise, xz * 0.0042 + uTime * vec2( 0.0016, 0.0009 ) ).r;
+          float wind = mix( 0.16, 1.0, smoothstep( 0.40, 0.66, gust ) );
+          wind *= mix( 0.35, 1.0, smoothstep( 0.0, 2.5, depth ) );
+
+          vec2 s = slope( xz / 23.0 + uTime * vec2( 0.011, 0.007 ) ) * 0.050;
+          s += slope( mat2( 0.80, 0.60, -0.60, 0.80 ) * xz / 8.3 - uTime * vec2( 0.021, -0.013 ) ) * 0.050;
+          s += slope( mat2( 0.35, -0.94, 0.94, 0.35 ) * xz / 2.7 + uTime * vec2( 0.034, 0.041 ) ) * 0.055 * ( 1.0 - smoothstep( 20.0, 120.0, dist ) );
+          s *= wind;
+          vec3 n = normalize( vec3( -s.x, 1.0, -s.y ) );
+
+          // Waves steeper than the view ray are hidden; this widens the grazing mirror
+          float nv = max( dot( n, V ), 0.0 );
+          float rough = length( s ) + 0.03 * wind;
+          float F = 0.02 + 0.98 * pow( 1.0 - nv, 5.0 ) / ( 1.0 + 9.0 * rough );
+
+          vec3 R = reflect( -V, n ); R.y = abs( R.y );
+          vec3 sky = skyColor( normalize( R + vec3( 0.0, 0.02, 0.0 ) ), 0.0 );
+          vec3 hills = aerial( skyAmbient( vec3( 0.0, 0.3, 0.95 ) ) * vec3( 0.10, 0.13, 0.09 ), vWp + R * 260.0 );
+          vec3 refl = mix( hills, sky, smoothstep( 0.12, 0.42, R.y ) );
+          if ( uMirrorMix > 0.5 ) {
+            vec2 uv = vUvReflect.xy / vUvReflect.w;
+            vec2 px = vec2( s.x * 0.55, s.y * 1.1 ) * mix( 1.4, 0.55, smoothstep( 5.0, 160.0, dist ) );
+            float smear = ( 0.010 + 0.022 * smoothstep( 0.0, 90.0, dist ) ) * wind;
+            vec3 m = vec3( 0.0 );
+            for ( int i = 0; i < 4; i ++ ) {
+              vec2 q = uv + px + vec2( 0.0, ( float( i ) - 1.5 ) * smear );
+              m += texture2D( tDiffuse, clamp( q, 0.003, 0.997 ) ).rgb;
+            }
+            refl = m * 0.25;
+          }
+
+          // Glacial flour scatters green-blue light back out of deep water
+          float cosT = sqrt( 1.0 - ( 1.0 - V.y * V.y ) / 1.77 );
+          vec3 trans = exp( -vec3( 1.15, 0.42, 0.46 ) * depth * ( 1.0 + 1.0 / cosT ) * 0.75 );
+          vec3 stones; // refracted pebble bed
+          vec2 bed = xz + s * depth * 5.0;
+          vec3 near = texture2D( tPebbles, bed / 2.7 ).rgb, broad = texture2D( tPebbles, bed.yx / 8.3 + 0.4 ).rgb;
+          stones = mix( near, broad, 0.35 ) * vec3( 0.52, 0.54, 0.48 ) * ( 0.6 + 0.9 * texture2D( tNoise, xz * 0.11 ).r );
+          float vis = dot( texture2D( tLight, terrainUv( xz ) ).rgb, uMood );
+          vec3 light = uSun * vis * uSunDir.y + uSky;
+          float caustic = pow( texture2D( tWaves, xz / 3.1 + s * 0.6 + uTime * 0.02 ).b * texture2D( tWaves, xz.yx / 2.3 - uTime * 0.017 ).b * 3.1, 3.0 );
+          stones *= 0.85 + 0.30 * min( caustic, 1.6 ) * vis;
+          vec3 body = stones * trans + vec3( 0.008, 0.036, 0.042 ) * ( 1.0 - trans );
+          vec3 col = body * light;
+
+          // Thin line of lapping water, no painted foam
+          float lap = texture2D( tNoise, xz * 0.23 + uTime * vec2( 0.012, -0.008 ) ).g + sin( uTime * 0.8 + xz.x * 0.35 + xz.y * 0.28 ) * 0.05;
+          float edge = smoothstep( 0.16, 0.02, depth ) * smoothstep( 0.0, 0.03, depth );
+          col += light * 0.30 * edge * smoothstep( 0.48, 0.66, lap );
+
+          col = mix( aerial( col, vWp ), refl, clamp( F, 0.0, 1.0 ) );
+
+          // Sun or moon glitter
+          vec3 H = normalize( uSunDir + V );
+          float width = 0.010 + rough * 0.10;
+          float nh = max( dot( n, H ), 0.0 );
+          float glint = exp( -( 1.0 - nh * nh ) / ( nh * nh * width ) ) / ( width * 40.0 );
+          col += uSun * vis * min( glint * ( 0.02 + 0.98 * pow( 1.0 - max( dot( H, V ), 0.0 ), 5.0 ) ) * 3.0, 6.0 );
+          gl_FragColor = vec4( col, 1.0 );
+        }`,
+    },
   });
   reflector.rotation.x = -Math.PI / 2;
+  reflector.position.set(0, TERRAIN.lakeY, -248);
   reflector.userData.skipGTAO = true;
   reflector.userData.skipReflector = true;
   reflector.userData.skipLakeReflector = true;
 
   const mat = reflector.material as THREE.ShaderMaterial;
-  const origBeforeRender = reflector.onBeforeRender;
-  let frameCounter = 0;
-  let hasRendered = false;
-  let mirrorEnabled = true;
-  let mirrorActive = true;
-  let curInterval = 2;
+  Object.assign(mat.uniforms, outdoor, { tWaves: { value: waves }, tHeight: { value: heightTexture }, tPebbles: { value: textures.get('pebbles_albedo', { srgb: true }) }, uMirrorMix: { value: 1 } });
 
+  const mirror = reflector.onBeforeRender;
+  let frame = 0;
+  let stale = true;
+  let enabled = true;
+  let active = true;
+  let interval = 1;
+  const sync = () => { mat.uniforms.uMirrorMix.value = enabled && active ? 1 : 0; };
   reflector.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
-    if (isRenderingReflector || scene.overrideMaterial || !mirrorEnabled || !mirrorActive) return;
-    if (!hasRendered || frameCounter % curInterval === 0) {
-      hasRendered = true;
+    if (isRenderingReflector || scene.overrideMaterial || !enabled || !active) return;
+    if (stale || frame % interval === 0) {
+      stale = false;
       const hidden: THREE.Object3D[] = [];
-      scene.traverse((o) => {
-        if (o.visible && o.userData?.skipLakeReflector) {
-          o.visible = false;
-          hidden.push(o);
-        }
-      });
+      scene.traverseVisible((o) => { if (o.userData.skipLakeReflector) hidden.push(o); });
+      for (const o of hidden) o.visible = false;
       isRenderingReflector = true;
       try {
-        origBeforeRender.call(this, renderer, scene, camera, geometry, material, group);
+        mirror.call(this, renderer, scene, camera, geometry, material, group);
       } finally {
         isRenderingReflector = false;
+        for (const o of hidden) o.visible = true;
       }
-      for (let i = 0; i < hidden.length; i++) hidden[i].visible = true;
     }
-    frameCounter++;
+    frame++;
   };
 
   return {
     mesh: reflector,
-    update: (time, sunDir, sunColor, skyColor) => {
-      mat.uniforms.uTime.value = time;
-      if (sunDir) mat.uniforms.uSunDir.value.copy(sunDir).normalize();
-      if (sunColor) mat.uniforms.uSunColor.value.copy(sunColor);
-      if (skyColor) {
-        mat.uniforms.uSkyHorizon.value.copy(skyColor);
-        mat.uniforms.uFogColor.value.copy(skyColor);
-      }
+    update: () => {},
+    forceNextRender: () => { stale = true; },
+    setMirrorConfig: (on, every, size) => {
+      enabled = on;
+      interval = Math.max(1, Math.round(every));
+      if (size) reflector.getRenderTarget().setSize(size, size);
+      stale = true;
+      sync();
     },
-    forceNextRender: () => {
-      hasRendered = false;
-    },
-    setMirrorConfig: (enabled, interval) => {
-      mirrorEnabled = enabled;
-      curInterval = Math.max(1, Math.round(interval));
-      mat.uniforms.uMirrorMix.value = (mirrorEnabled && mirrorActive) ? 1.0 : 0.0;
-      if (mirrorEnabled && mirrorActive) hasRendered = false;
-    },
-    setMirrorActive: (active) => {
-      if (mirrorActive !== active) {
-        mirrorActive = active;
-        mat.uniforms.uMirrorMix.value = (mirrorEnabled && mirrorActive) ? 1.0 : 0.0;
-        if (active && mirrorEnabled) hasRendered = false;
-      }
+    setMirrorActive: (on) => {
+      if (active === on) return;
+      active = on;
+      stale = true;
+      sync();
     },
     dispose: () => {
       geo.dispose();
