@@ -43,8 +43,9 @@ import { createMaterialLibrary } from '@/lib/museum/materials';
 import { createAlpineEnvironment } from '@/lib/museum/environment';
 import { buildMuseumArchitecture } from '@/lib/museum/builder';
 import { buildArtworksAndSculptures, type ArtItem } from '@/lib/museum/artworks';
-import { createLightingSystem, type PhotoParams } from '@/lib/museum/lighting';
+import { createLightingSystem, type PhotoParams, type AAAPipelineStats } from '@/lib/museum/lighting';
 import { createMuseumAudio } from '@/lib/museum/audio';
+import { TIER_PROFILES, QUALITY_ORDER, detectBrowserQualityPreset } from '@/lib/museum/device-profile';
 import { assetUrl } from '@/lib/assets';
 
 declare global {
@@ -69,6 +70,7 @@ declare global {
       setCrouch: (on: boolean) => void;
       stepTime: (dt: number) => void;
       renderNow: () => void;
+      getAAAPipelineStats: () => AAAPipelineStats | null;
       getStats: () => {
         pos: [number, number, number];
         yaw: number;
@@ -156,12 +158,12 @@ const CATALOG_SPREADS: Array<{
     kicker: 'Westflügel',
     title: 'Sammlung Helvetia',
     subtitle: 'Nordlicht, Lichthof & botanische Ruhe',
-    body: 'Hundert Werke versammeln sich rund um den verglasten Lichthof. Gefiltertes Tageslicht fällt durch die hochgesetzten Stahl-Oberlichter auf geschliffene Steinflächen. Entlang der Transome windet sich Efeu im sanften Windzug, während Schmetterlinge das stille Atrium beleben.',
+    body: 'Hundert Werke versammeln sich rund um den verglasten Lichthof. Gefiltertes Tageslicht fällt durch die hochgesetzten Stahl-Oberlichter auf warmes Eichen-Fischgrätparkett. Entlang der Transome windet sich Efeu im sanften Windzug, während Schmetterlinge das stille Atrium beleben.',
     quote: '«Das Atrium hält den Atem der Landschaft im Inneren des Hauses fest.»',
     specs: [
       ['Umfang', '100 Werke (EG & Mezzanin)'],
       ['Lichthof', 'Stahl-Glas-Konstruktion mit Efeu'],
-      ['Bodenbelag', 'Heller Kalkstein, matt geschliffen'],
+      ['Bodenbelag', 'Eichen-Fischgrätparkett, geölt'],
       ['Atmosphäre', 'Diffuses Schweizer Nordlicht'],
     ],
     plateWing: 'helvetia',
@@ -240,7 +242,7 @@ export default function Museum() {
   const [catalogSpread, setCatalogSpread] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchWing, setSearchWing] = useState<'all' | 'helvetia' | 'oneiric'>('all');
-  const [cornerMapVisible, setCornerMapVisible] = useState(true);
+  const [cornerMapVisible, setCornerMapVisible] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 640 : true));
   const [inBoatActive, setInBoatActive] = useState(false);
   const [telescopeActive, setTelescopeActive] = useState(false);
   const [activePrompt, setActivePrompt] = useState<{ title: string; subtitle: string; cta: string; kind: 'art' | 'obj' | 'bench' } | null>(null);
@@ -312,6 +314,10 @@ export default function Museum() {
     mood: 'morning' as LightingMood,
     weather: 'clear' as WeatherMode,
     quality: 'high' as QualityPreset,
+    userSelectedQuality: false,
+    fpsWindowSec: 0,
+    fpsWindowFrames: 0,
+    lowFpsStrikes: 0,
     currentZoneId: 'entry',
     nearbyArtId: null as string | null,
     nearbyInteractId: null as string | null,
@@ -364,16 +370,16 @@ export default function Museum() {
     applyMood(order[(idx + 1) % order.length]);
   }, [applyMood]);
 
-  const applyQuality = useCallback((nextQ: QualityPreset) => {
+  const applyQuality = useCallback((nextQ: QualityPreset, manual = true) => {
     stateRef.current.quality = nextQ;
+    if (manual) stateRef.current.userSelectedQuality = true;
     setQuality(nextQ);
     actionsRef.current.setQuality?.(nextQ);
   }, []);
 
   const cycleQuality = useCallback(() => {
-    const order: QualityPreset[] = ['ultra', 'high', 'standard'];
-    const idx = order.indexOf(stateRef.current.quality);
-    applyQuality(order[(idx + 1) % order.length]);
+    const idx = QUALITY_ORDER.indexOf(stateRef.current.quality);
+    applyQuality(QUALITY_ORDER[(idx + 1) % QUALITY_ORDER.length], true);
   }, [applyQuality]);
 
   const updatePhotoParams = useCallback((patch: Partial<PhotoParams>) => {
@@ -527,10 +533,9 @@ export default function Museum() {
             st.telescope = false;
             st.sitting = null;
             st.yaw = 0.0;
-            st.pitch = 0.04;
+            st.pitch = -0.22;
             setInBoatActive(true);
             setTelescopeActive(false);
-            showToast('Im Holz-Ruderboot · WASD Rudern · E / Space zurück zum Steg');
           },
           onUseTelescope: () => {
             const st = stateRef.current;
@@ -580,8 +585,12 @@ export default function Museum() {
 
         setLoadProgress(88);
         await yieldUI();
+        const detectedQuality = detectBrowserQualityPreset(renderer);
+        stateRef.current.quality = detectedQuality;
+        setQuality(detectedQuality);
         lighting = createLightingSystem(renderer, scene, camera, arch, env);
-        lighting.setQuality('high');
+        lighting.setQuality(detectedQuality);
+        artworksSys.setQualityTier(detectedQuality);
         const s0 = lighting.setMood('morning');
         currentSunDir.copy(s0.sunDir);
         currentSunCol.copy(s0.sunColor);
@@ -623,6 +632,7 @@ export default function Museum() {
 
         actionsRef.current.setQuality = (q: QualityPreset) => {
           lighting?.setQuality(q);
+          artworksSys?.setQualityTier(q);
         };
 
         actionsRef.current.setPhotoParams = (p: Partial<PhotoParams>) => {
@@ -677,10 +687,12 @@ export default function Museum() {
           }
           camera.position.set(st.playerX, st.playerY + DIMENSIONS.PLAYER_EYE_HEIGHT, st.playerZ);
           camera.rotation.set(st.pitch, st.yaw, 0);
-          arch?.updateVisibility(camera.position.x, camera.position.z, st.quality !== 'standard', camera.position.y);
-          env?.updateVisibility(camera.position.x, camera.position.z);
+          arch?.updateVisibility(camera.position.x, camera.position.z, TIER_PROFILES[st.quality].floorReflections, camera.position.y);
+          env?.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
           artworksSys?.updateVisibility(camera.position.x, camera.position.z);
           arch?.forceReflectorsRefresh();
+          env?.forceLakeReflectorRefresh();
+          lighting?.resetTemporalHistory();
           artworksSys?.updateProgressiveTextures(camera.position);
           setPlayer2D({ x: st.playerX, y: st.playerY, z: st.playerZ, yaw: st.yaw });
         };
@@ -740,10 +752,12 @@ export default function Museum() {
             const zInfo = getCurrentZone(pos[0], Math.max(0, pos[1] - DIMENSIONS.PLAYER_EYE_HEIGHT), pos[2]);
             stateRef.current.currentZoneId = zInfo.id;
             setZone(zInfo);
-            arch?.updateVisibility(camera.position.x, camera.position.z, stateRef.current.quality !== 'standard', camera.position.y);
-            env?.updateVisibility(camera.position.x, camera.position.z);
+            arch?.updateVisibility(camera.position.x, camera.position.z, TIER_PROFILES[stateRef.current.quality].floorReflections, camera.position.y);
+            env?.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
             artworksSys?.updateVisibility(camera.position.x, camera.position.z);
             arch?.forceReflectorsRefresh();
+            env?.forceLakeReflectorRefresh();
+            lighting?.resetTemporalHistory();
             artworksSys?.updateProgressiveTextures(camera.position);
             renderFrame();
           },
@@ -760,7 +774,7 @@ export default function Museum() {
             renderFrame();
           },
           setQuality: (q) => {
-            applyQuality(q);
+            applyQuality(q, true);
             renderFrame();
           },
           setMinimap: (open, floor) => {
@@ -798,6 +812,7 @@ export default function Museum() {
             renderFrame();
           },
           renderNow: () => renderFrame(),
+          getAAAPipelineStats: () => lighting?.getAAAPipelineStats() ?? null,
           getStats: () => ({
             pos: [
               Number(stateRef.current.playerX.toFixed(2)),
@@ -1172,8 +1187,8 @@ export default function Museum() {
         }
 
         if (st.entered) {
-          // Smooth Alpine Panorama Telescope FOV zoom
-          const targetFov = st.telescope ? 20 : st.photoMode ? photoParams.fov : 58;
+          // Smooth Alpine Panorama Telescope & Rowing Cockpit FOV zoom
+          const targetFov = st.telescope ? 20 : st.photoMode ? photoParams.fov : st.inBoat ? 66 : 58;
           if (!st.photoMode && Math.abs(camera.fov - targetFov) > 0.08) {
             camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 7.5));
             camera.updateProjectionMatrix();
@@ -1183,8 +1198,11 @@ export default function Museum() {
             st.playerX = bt.x;
             st.playerY = -1.1;
             st.playerZ = bt.z;
-            camera.position.set(bt.x, bt.y + 1.18 + bt.heave, bt.z);
-            camera.rotation.set(st.pitch + bt.pitch, st.yaw, bt.roll * 0.55);
+            // Seated on aft thwart looking cleanly over varnished curved bow, middle thwart, twin honey-ash oars & reflected Alps!
+            const camX = bt.x + Math.sin(bt.yaw) * 0.92;
+            const camZ = bt.z + Math.cos(bt.yaw) * 0.92;
+            camera.position.set(camX, bt.y + 1.00 + bt.heave, camZ);
+            camera.rotation.set(st.pitch + bt.pitch, bt.yaw + st.yaw, bt.roll * 0.55);
           } else if (st.telescope) {
             camera.position.set(1.92, 0.72, -62.2);
             camera.rotation.set(st.pitch, st.yaw, 0);
@@ -1202,8 +1220,33 @@ export default function Museum() {
 
       env?.update(st.simTime);
       arch?.update(dt, st.simTime, currentSunDir, currentSunCol, camera.position);
-      arch?.updateVisibility(camera.position.x, camera.position.z, st.quality !== 'standard');
-      env?.updateVisibility(camera.position.x, camera.position.z);
+      arch?.updateVisibility(camera.position.x, camera.position.z, TIER_PROFILES[st.quality].floorReflections, camera.position.y);
+      env?.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
+
+      // Gentle adaptive FPS guard (only when user hasn't manually pinned a tier!)
+      if (st.entered && !st.manualCam && !st.userSelectedQuality && !st.photoMode && st.quality !== 'mobile') {
+        st.fpsWindowSec += dt;
+        st.fpsWindowFrames += 1;
+        if (st.fpsWindowSec >= 4.0) {
+          const avgFps = st.fpsWindowFrames / st.fpsWindowSec;
+          st.fpsWindowSec = 0;
+          st.fpsWindowFrames = 0;
+          if (avgFps < 24) {
+            st.lowFpsStrikes += 1;
+            if (st.lowFpsStrikes >= 2) {
+              st.lowFpsStrikes = 0;
+              const curIdx = QUALITY_ORDER.indexOf(st.quality);
+              const nextTier = QUALITY_ORDER[Math.min(QUALITY_ORDER.length - 1, curIdx + 1)];
+              if (nextTier && nextTier !== st.quality) {
+                applyQuality(nextTier, false);
+                showToast(`Grafik automatisch angepasst: ${TIER_PROFILES[nextTier].label}`);
+              }
+            }
+          } else {
+            st.lowFpsStrikes = 0;
+          }
+        }
+      }
       artworksSys?.updateAnimations(st.simTime);
       artworksSys?.updateProgressiveTextures(camera.position);
       audio.update(camera.position.x, camera.position.y, camera.position.z, dt);
@@ -1284,7 +1327,8 @@ export default function Museum() {
           setZone(zInfo);
         }
         if (!st.manualCam) {
-          setPlayer2D({ x: st.playerX, y: st.playerY, z: st.playerZ, yaw: st.yaw });
+          const hudYaw = st.inBoat && env ? env.getBoatTransform().yaw + st.yaw : st.yaw;
+          setPlayer2D({ x: st.playerX, y: st.playerY, z: st.playerZ, yaw: hudYaw });
         }
       }
 
@@ -1376,9 +1420,9 @@ export default function Museum() {
               {weather === 'clear' ? <Sun size={13} /> : weather === 'mist' ? <CloudFog size={14} /> : mood === 'evening' ? <Sparkles size={13} /> : <Snowflake size={13} />}
               <span>{weather === 'clear' ? 'Klar' : weather === 'mist' ? 'Nebel' : mood === 'evening' ? 'Glühwürmchen' : 'Schnee'}</span>
             </button>
-            <button className="kh-tool-btn" onClick={cycleQuality} title="Grafikqualität wechseln">
+            <button className="kh-tool-btn" onClick={cycleQuality} title="Grafikqualität wechseln (Ultra / High-End / Mittel / Mobil)">
               <SlidersHorizontal size={14} />
-              <span>{quality === 'ultra' ? 'Ultra' : quality === 'high' ? 'Hoch' : 'Standard'}</span>
+              <span>{TIER_PROFILES[quality].label}</span>
             </button>
             <button
               className={`kh-tool-btn${searchOpen ? ' is-active' : ''}`}
@@ -1413,7 +1457,7 @@ export default function Museum() {
               title="Geführter Rundgang (T)"
             >
               {tourActive ? <Square size={12} /> : <Play size={12} />}
-              <span>{tourActive ? 'Stopp' : 'Rundgang'}</span>
+              <span className="kh-hide-xs">{tourActive ? 'Stopp' : 'Rundgang'}</span>
             </button>
             <button
               className={`kh-tool-btn${minimapOpen ? ' is-active' : ''}`}

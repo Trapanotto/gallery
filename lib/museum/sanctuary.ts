@@ -356,8 +356,8 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   bowlRim.rotation.x = Math.PI / 2;
   bowlRim.scale.set(0.92, 1.22, 1.0);
   bowlRim.position.set(0, 0.454, 0.14);
-  const innerDark = new THREE.Mesh(track(new THREE.CylinderGeometry(0.150, 0.075, 0.12, 24)), track(new THREE.MeshPhysicalMaterial({ color: '#283640', roughness: 0.10, metalness: 0.08, clearcoat: 0.9 })));
-  innerDark.position.set(0, 0.32, 0.14);
+  const innerDark = new THREE.Mesh(track(new THREE.CylinderGeometry(0.146, 0.072, 0.11, 24)), track(new THREE.MeshPhysicalMaterial({ color: '#1b3540', roughness: 0.06, metalness: 0.12, clearcoat: 1.0, clearcoatRoughness: 0.04, envMapIntensity: 0.9 })));
+  innerDark.position.set(0, 0.265, 0.14);
 
   // Real WC swirling water flush vortex scaled neatly inside bowl rim!
   const flushHolder = new THREE.Group();
@@ -393,34 +393,40 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   flushBtnTrimS.position.set(0.058, 1.00, -0.183);
   throne.add(cisternGlow, flushGlow, flushBtnTrimL, flushBtnTrimS);
   // Smooth ergonomic porcelain seat ring sitting flush atop bowl rim
-  const seatRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.215, 0.026, 12, 48)), ceramicMat);
+  const seatRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.214, 0.028, 14, 56)), ceramicMat);
   seatRing.rotation.x = Math.PI / 2;
-  seatRing.scale.set(0.92, 1.18, 0.65);
-  seatRing.position.set(0, 0.478, 0.14);
+  seatRing.scale.set(0.92, 1.20, 0.72);
+  seatRing.position.set(0, 0.480, 0.14);
   throne.add(seatRing);
 
-  // Softly domed ergonomic curved porcelain Throne Lid + continuous brass hinge barrel
-  const hingeBarrel = new THREE.Mesh(track(new THREE.CylinderGeometry(0.020, 0.020, 0.26, 16).rotateZ(Math.PI / 2)), mats.brass);
-  hingeBarrel.position.set(0, 0.485, -0.14);
-  throne.add(hingeBarrel);
+  // Softly domed thicker porcelain Throne Lid + anchored dual twin-knuckle brass hinge mounts
+  const hingeMountGeo = track(new THREE.CylinderGeometry(0.018, 0.022, 0.044, 14));
+  const hingePinGeo = track(new THREE.CylinderGeometry(0.014, 0.014, 0.075, 14).rotateZ(Math.PI / 2));
+  for (const hx of [-0.095, 0.095]) {
+    const hMount = new THREE.Mesh(hingeMountGeo, mats.brass);
+    hMount.position.set(hx, 0.470, -0.14);
+    const hPin = new THREE.Mesh(hingePinGeo, mats.brass);
+    hPin.position.set(hx, 0.492, -0.14);
+    throne.add(hMount, hPin);
+  }
   const lidPivot = new THREE.Group();
-  lidPivot.position.set(0, 0.49, -0.14);
+  lidPivot.position.set(0, 0.494, -0.14);
   const lidPts = [
-    new THREE.Vector2(0.0, 0.036),
-    new THREE.Vector2(0.11, 0.034),
-    new THREE.Vector2(0.19, 0.026),
-    new THREE.Vector2(0.226, 0.015),
-    new THREE.Vector2(0.232, 0.004),
+    new THREE.Vector2(0.0, 0.052),
+    new THREE.Vector2(0.11, 0.049),
+    new THREE.Vector2(0.19, 0.036),
+    new THREE.Vector2(0.224, 0.020),
+    new THREE.Vector2(0.232, 0.008),
     new THREE.Vector2(0.226, 0.0),
     new THREE.Vector2(0.0, 0.0),
   ];
-  const lidMesh = new THREE.Mesh(track(new THREE.LatheGeometry(lidPts, 48)), ceramicMat);
+  const lidMesh = new THREE.Mesh(track(new THREE.LatheGeometry(lidPts, 56)), ceramicMat);
   lidMesh.scale.set(0.94, 1.0, 1.24);
   lidMesh.position.set(0, 0.004, 0.28);
-  const lidAccent = new THREE.Mesh(track(new THREE.TorusGeometry(0.228, 0.008, 8, 48)), mats.brass);
+  const lidAccent = new THREE.Mesh(track(new THREE.TorusGeometry(0.228, 0.009, 10, 56)), mats.brass);
   lidAccent.rotation.x = Math.PI / 2;
   lidAccent.scale.set(0.94, 1.24, 1.0);
-  lidAccent.position.set(0, 0.012, 0.28);
+  lidAccent.position.set(0, 0.014, 0.28);
   lidPivot.add(lidMesh, lidAccent);
 
   throne.add(bowlBase, bowlRim, innerDark, cistern, cisternCap, flushPlate, flushBtn, flushBtnSmall, lidPivot);
@@ -499,9 +505,10 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   );
   waterStream.position.set(11.8, 1.105, 24.305);
   waterStream.visible = false;
+  const splashRingMat = track(new THREE.MeshBasicMaterial({ color: '#ddf4fc', transparent: true, opacity: 0.74, depthWrite: false }));
   const splashRing = new THREE.Mesh(
-    track(new THREE.RingGeometry(0.012, 0.046, 24).rotateX(-Math.PI / 2)),
-    track(new THREE.MeshBasicMaterial({ color: '#ccebf5', transparent: true, opacity: 0.36, depthWrite: false })),
+    track(new THREE.RingGeometry(0.026, 0.095, 28).rotateX(-Math.PI / 2)),
+    splashRingMat,
   );
   splashRing.position.set(11.8, 0.799, 24.28);
   splashRing.visible = false;
@@ -539,19 +546,25 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
     clipBias: 0.008,
     textureWidth: 512,
     textureHeight: 512,
-    color: 0xe8eef4,
+    color: 0x9aa4ae,
   });
   mirrorPane.position.set(11.8, 2.55, 24.515);
   mirrorPane.rotation.y = Math.PI;
   mirrorPane.userData.skipGTAO = true;
   const origMirrorBefore = mirrorPane.onBeforeRender;
-  mirrorPane.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
+  const inSanctuary = (obj: THREE.Object3D) => {
+    let p: THREE.Object3D | null = obj;
+    while (p) { if (p === group) return true; p = p.parent; }
+    return false;
+  };
+  mirrorPane.onBeforeRender = function (renderer, scene, camera, geometry, material, renderGroup) {
     if (scene.overrideMaterial) return;
     const hidden: THREE.Object3D[] = [];
     scene.traverse((o) => {
-      if (o.visible && o.userData?.skipReflector) { o.visible = false; hidden.push(o); }
+      // Keep WC's own Valser Quarzit walls & fixtures visible inside its own wall mirror!
+      if (o.visible && o.userData?.skipReflector && !inSanctuary(o)) { o.visible = false; hidden.push(o); }
     });
-    origMirrorBefore.call(this, renderer, scene, camera, geometry, material, group);
+    origMirrorBefore.call(this, renderer, scene, camera, geometry, material, renderGroup);
     for (let i = 0; i < hidden.length; i++) hidden[i].visible = true;
   };
   // Slim bronze spa tray + pyramid of 3 softly rolled white linen cylinder towels
@@ -587,15 +600,18 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
     sp.position.set(17.16, 1.70, bz);
     group.add(sb, sp);
   }
-  // Recessed dark-bronze & brass TP wall niche tucked cleanly inside side of cistern monolith (zero loose roll poking out!)
-  const tpBox = new THREE.Mesh(track(new THREE.BoxGeometry(0.09, 0.19, 0.18)), mats.bronzeDark);
-  tpBox.position.set(0.425, 0.72, -0.32);
-  const tpRim = new THREE.Mesh(track(new THREE.BoxGeometry(0.018, 0.205, 0.195)), mats.brass);
-  tpRim.position.set(0.464, 0.72, -0.32);
-  const tpRoll = new THREE.Mesh(track(new THREE.CylinderGeometry(0.048, 0.048, 0.10, 20)), towelMat);
-  tpRoll.rotation.z = Math.PI / 2;
-  tpRoll.position.set(0.435, 0.72, -0.32);
-  throne.add(tpBox, tpRim, tpRoll);
+  // Recessed dark-bronze & brass TP holder with sculpted brass L-spindle bracket on South side of cistern monolith!
+  const tpBox = new THREE.Mesh(track(new THREE.BoxGeometry(0.065, 0.21, 0.20)), mats.bronzeDark);
+  tpBox.position.set(-0.448, 0.74, -0.32);
+  const tpRim = new THREE.Mesh(track(new THREE.BoxGeometry(0.022, 0.225, 0.215)), mats.brass);
+  tpRim.position.set(-0.474, 0.74, -0.32);
+  const tpArm = new THREE.Mesh(track(new THREE.CylinderGeometry(0.010, 0.010, 0.11, 10).rotateZ(Math.PI / 2)), mats.brass);
+  tpArm.position.set(-0.525, 0.74, -0.255);
+  const tpSpindle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.009, 0.009, 0.155, 10).rotateX(Math.PI / 2)), mats.brass);
+  tpSpindle.position.set(-0.568, 0.74, -0.32);
+  const tpRoll = new THREE.Mesh(track(new THREE.CylinderGeometry(0.052, 0.052, 0.115, 20).rotateX(Math.PI / 2)), towelMat);
+  tpRoll.position.set(-0.568, 0.74, -0.32);
+  throne.add(tpBox, tpRim, tpArm, tpSpindle, tpRoll);
   // Wall-mounted brushed-brass towel rail beside vanity
   addBox(0.05, 0.05, 0.08, 10.18, 1.16, 24.58, mats.brass);
   addBox(0.05, 0.05, 0.08, 10.18, 1.16, 24.08, mats.brass);
@@ -837,6 +853,9 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
       if (faucetOn) {
         const s = 1 + 0.14 * Math.sin(time * 22);
         waterStream.scale.set(s, 1, s);
+        const rp = (time * 1.8) % 1.0;
+        splashRing.scale.setScalar(0.85 + rp * 1.85);
+        splashRingMat.opacity = (1 - rp) * 0.62;
       }
 
       // Smooth sliding Secret Vault Monolith Door

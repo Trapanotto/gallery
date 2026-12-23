@@ -1,6 +1,6 @@
 export type WingId = 'entry' | 'rotunda' | 'apse' | 'helvetia' | 'oneiric' | 'skybridge' | 'wc' | 'vault' | 'terrace' | 'plaza' | 'courtyard';
 export type LightingMood = 'morning' | 'golden' | 'evening';
-export type QualityPreset = 'ultra' | 'high' | 'standard';
+export type QualityPreset = 'ultra' | 'high' | 'standard' | 'mobile';
 export type WeatherMode = 'clear' | 'mist' | 'snow';
 
 export interface VitrineSpec {

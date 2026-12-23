@@ -7,6 +7,11 @@ const cache = new Map<string, Promise<THREE.Group>>();
 let pendingCount = 0;
 let loadedCount = 0;
 let failedCount = 0;
+let materialUpgrader: ((m: THREE.MeshStandardMaterial) => void) | null = null;
+
+export function registerPHMaterialUpgrader(fn: ((m: THREE.MeshStandardMaterial) => void) | null): void {
+  materialUpgrader = fn;
+}
 
 export function getPHModelStats() {
   return { pending: pendingCount, loaded: loadedCount, failed: failedCount };
@@ -71,6 +76,7 @@ export function loadPHModel(
             if (m.map && !m.transparent) m.alphaTest = 0.38;
           }
           m.envMapIntensity = Math.max(m.envMapIntensity ?? 1, 0.85);
+          materialUpgrader?.(m);
           if (opts.materialOverride) {
             const ov = opts.materialOverride(m);
             if (ov) return ov;

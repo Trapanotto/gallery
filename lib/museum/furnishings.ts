@@ -128,29 +128,76 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
     }),
   );
 
-  const darkPlinthMat = track(mats.travertineSmooth.clone());
-  darkPlinthMat.color.set('#5e6776');
-  darkPlinthMat.roughness = 0.54;
-  darkPlinthMat.envMapIntensity = 0.72;
-  if (darkPlinthMat.map) {
-    darkPlinthMat.map = darkPlinthMat.map.clone();
-    darkPlinthMat.map.repeat.set(1.6, 1.2);
-    darkPlinthMat.map.needsUpdate = true;
-    track(darkPlinthMat.map);
+  // Dedicated 512x512 procedural honed Swiss slate-limestone grain for close-up vitrine plinths!
+  const plCan = document.createElement('canvas');
+  plCan.width = plCan.height = 512;
+  const plCtx = plCan.getContext('2d')!;
+  plCtx.fillStyle = '#4a525e';
+  plCtx.fillRect(0, 0, 512, 512);
+  let pSeed = 4219;
+  const pRand = () => { pSeed = (pSeed * 16807) % 2147483647; return (pSeed - 1) / 2147483646; };
+  // Broad soft cloudy limestone mineral mottling (reduces artificial horizontal banding!)
+  for (let i = 0; i < 65; i++) {
+    const cx = pRand() * 512;
+    const cy = pRand() * 512;
+    const rad = 42 + pRand() * 96;
+    const g = plCtx.createRadialGradient(cx, cy, 4, cx, cy, rad);
+    const bright = pRand() > 0.48;
+    g.addColorStop(0, bright ? 'rgba(138,148,162,0.11)' : 'rgba(26,30,36,0.13)');
+    g.addColorStop(1, 'rgba(74,82,94,0.0)');
+    plCtx.fillStyle = g;
+    plCtx.fillRect(0, 0, 512, 512);
   }
-  if (darkPlinthMat.normalMap) {
-    darkPlinthMat.normalMap = darkPlinthMat.normalMap.clone();
-    darkPlinthMat.normalMap.repeat.set(1.6, 1.2);
-    darkPlinthMat.normalMap.needsUpdate = true;
-    track(darkPlinthMat.normalMap);
+  for (let i = 0; i < 420; i++) {
+    const y = pRand() * 512;
+    const h = 1 + pRand() * 6;
+    const light = pRand() > 0.45;
+    plCtx.fillStyle = light ? `rgba(182,190,202,${0.018 + pRand() * 0.036})` : `rgba(28,32,38,${0.022 + pRand() * 0.05})`;
+    plCtx.fillRect(0, y, 512, h);
   }
-  if (darkPlinthMat.roughnessMap) {
-    darkPlinthMat.roughnessMap = darkPlinthMat.roughnessMap.clone();
-    darkPlinthMat.roughnessMap.repeat.set(1.6, 1.2);
-    darkPlinthMat.roughnessMap.needsUpdate = true;
-    track(darkPlinthMat.roughnessMap);
+  for (let i = 0; i < 3600; i++) {
+    const fx = pRand() * 512;
+    const fy = pRand() * 512;
+    const dark = pRand() > 0.46;
+    plCtx.fillStyle = dark ? 'rgba(20,24,30,0.22)' : 'rgba(210,218,228,0.18)';
+    plCtx.fillRect(fx, fy, 1.5 + pRand() * 3.5, 1 + pRand() * 2);
   }
-  darkPlinthMat.normalScale.set(0.58, 0.58);
+  const plImg = plCtx.getImageData(0, 0, 512, 512).data;
+  const plNCan = document.createElement('canvas');
+  plNCan.width = plNCan.height = 512;
+  const plNCtx = plNCan.getContext('2d')!;
+  const plNImg = plNCtx.createImageData(512, 512);
+  const plND = plNImg.data;
+  const sPl = (x: number, y: number) => plImg[((y & 511) * 512 + (x & 511)) * 4] / 255;
+  for (let y = 0; y < 512; y++) {
+    for (let x = 0; x < 512; x++) {
+      const gx = (sPl(x + 1, y) - sPl(x - 1, y)) * 2.8;
+      const gy = (sPl(x, y + 1) - sPl(x, y - 1)) * 2.8;
+      const inv = 1 / Math.hypot(gx, gy, 1);
+      const idx = (y * 512 + x) * 4;
+      plND[idx] = Math.round((-gx * inv * 0.5 + 0.5) * 255);
+      plND[idx + 1] = Math.round((-gy * inv * 0.5 + 0.5) * 255);
+      plND[idx + 2] = Math.round((inv * 0.5 + 0.5) * 255);
+      plND[idx + 3] = 255;
+    }
+  }
+  plNCtx.putImageData(plNImg, 0, 0);
+  const plinthTex = track(new THREE.CanvasTexture(plCan));
+  plinthTex.colorSpace = THREE.SRGBColorSpace;
+  plinthTex.wrapS = plinthTex.wrapT = THREE.RepeatWrapping;
+  plinthTex.anisotropy = 4;
+  const plinthNorm = track(new THREE.CanvasTexture(plNCan));
+  plinthNorm.wrapS = plinthNorm.wrapT = THREE.RepeatWrapping;
+  plinthNorm.anisotropy = 4;
+  const darkPlinthMat = track(new THREE.MeshStandardMaterial({
+    map: plinthTex,
+    normalMap: plinthNorm,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    color: '#9aa2ae',
+    roughness: 0.72,
+    metalness: 0.04,
+    envMapIntensity: 0.42,
+  }));
   const vitrineCapMat = track(mats.bronzeDark.clone());
   vitrineCapMat.color.set('#454850');
   vitrineCapMat.emissive.set('#1a1c22');

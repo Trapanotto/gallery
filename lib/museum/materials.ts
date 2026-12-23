@@ -966,11 +966,53 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
       envMapIntensity: 0.55,
     }),
   );
+  // Anisotropic 256×256 brushed-metal Normal & Roughness maps for brass, bronze & dark anodized bronze!
+  const brushedMetalNorm = track((() => {
+    const bSz = 256;
+    const bNoise = makeTileNoise(32, 613);
+    const bh = new Float32Array(bSz * bSz);
+    for (let y = 0; y < bSz; y++) {
+      const v = y / bSz;
+      for (let x = 0; x < bSz; x++) {
+        const u = x / bSz;
+        bh[y * bSz + x] = bNoise(u * 0.25, v, 3, 28) * 0.78 + bNoise(u, v, 2, 16) * 0.22;
+      }
+    }
+    const tex = buildNormalFromHeight(bh, bSz, 1.35);
+    tex.anisotropy = aniso;
+    return tex;
+  })());
+  const brushedMetalRough = track((() => {
+    const bSz = 256;
+    const bNoise = makeTileNoise(32, 647);
+    const rData = new Uint8Array(bSz * bSz * 4);
+    for (let y = 0; y < bSz; y++) {
+      const v = y / bSz;
+      for (let x = 0; x < bSz; x++) {
+        const u = x / bSz;
+        const n = bNoise(u * 0.25, v, 3, 24);
+        const val = Math.min(255, Math.max(40, Math.round((0.76 + (n - 0.5) * 0.36) * 255)));
+        const idx = (y * bSz + x) * 4;
+        rData[idx] = rData[idx + 1] = rData[idx + 2] = val;
+        rData[idx + 3] = 255;
+      }
+    }
+    const tex = new THREE.DataTexture(rData, bSz, bSz, THREE.RGBAFormat);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.anisotropy = aniso;
+    tex.needsUpdate = true;
+    return tex;
+  })());
+
   const bronze = track(
     new THREE.MeshPhysicalMaterial({
       color: '#a88248',
+      normalMap: brushedMetalNorm,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughnessMap: brushedMetalRough,
       metalness: 0.90,
-      roughness: 0.26,
+      roughness: 0.28,
       clearcoat: 0.2,
       clearcoatRoughness: 0.22,
       envMapIntensity: 1.25,
@@ -981,16 +1023,22 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
       color: '#3a3835',
       emissive: '#100f0e',
       emissiveIntensity: 0.45,
+      normalMap: brushedMetalNorm,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughnessMap: brushedMetalRough,
       metalness: 0.84,
-      roughness: 0.32,
+      roughness: 0.34,
       envMapIntensity: 1.0,
     }),
   );
   const brass = track(
     new THREE.MeshPhysicalMaterial({
       color: '#cfa660',
+      normalMap: brushedMetalNorm,
+      normalScale: new THREE.Vector2(0.16, 0.16),
+      roughnessMap: brushedMetalRough,
       metalness: 0.94,
-      roughness: 0.26,
+      roughness: 0.27,
       clearcoat: 0.20,
       clearcoatRoughness: 0.22,
       envMapIntensity: 1.30,
@@ -1039,8 +1087,12 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   const louverOak = track(
     new THREE.MeshStandardMaterial({
       color: '#a88a64',
-      roughness: 0.72,
+      normalMap: configTex(oak.normalMap.clone(), 1.5, 1.0, aniso),
+      normalScale: new THREE.Vector2(0.24, 0.24),
+      roughnessMap: configTex(oak.roughnessMap.clone(), 1.5, 1.0, aniso),
+      roughness: 0.74,
       metalness: 0.02,
+      envMapIntensity: 0.42,
     }),
   );
   const gravel = track(
@@ -1181,7 +1233,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     { mat: barkOlive, rx: 2.0, ry: 4.0, normScale: 1.15, rough: 0.92 },
   ]);
   applyPolyHavenSet('parquet', [
-    { mat: oakParquet, rx: 5.0, ry: 6.0, normScale: 0.56, skipArm: true },
+    { mat: oakParquet, rx: 5.0, ry: 6.0, normScale: 0.56, rough: 0.80, skipArm: false },
   ]);
   applyPolyHavenSet('basalt', [
     { mat: boulderStone, rx: 2.2, ry: 2.2, normScale: 1.25, rough: 0.88 },

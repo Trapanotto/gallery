@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
@@ -11,6 +10,16 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { assetUrl } from '../assets.ts';
 import type { LightingMood, QualityPreset, WeatherMode } from './architecture-spec.ts';
+import { TIER_PROFILES } from './device-profile.ts';
+import {
+  createSharedPbrMicroMaps,
+  upgradeMaterialToAAA,
+  upgradeSceneMaterialsToAAA,
+  JitteredScenePass,
+  AtmosphereContactPass,
+  TemporalAAVelocityPass,
+} from './aaa-pipeline.ts';
+import { registerPHMaterialUpgrader } from './ph-models.ts';
 import type { BuiltArchitecture } from './builder.ts';
 import type { EnvironmentSystem } from './environment.ts';
 
@@ -20,6 +29,15 @@ export interface PhotoParams {
   aperture: number; // 0..0.004
   exposure: number; // 0.5..1.4
   fov: number; // 32..75
+}
+
+export interface AAAPipelineStats {
+  hdriReady: boolean;
+  taaEnabled: boolean;
+  contactShadowStrength: number;
+  atmosphericDepthEnabled: boolean;
+  motionBlurStrength: number;
+  upgradedMaterials: number;
 }
 
 export interface LightingSystem {
@@ -37,6 +55,8 @@ export interface LightingSystem {
   toggleAccentLights: (zone: 'rotunda' | 'helvetia' | 'oneiric') => boolean;
   refreshShadows: () => void;
   refreshGtaoCache: () => void;
+  resetTemporalHistory: () => void;
+  getAAAPipelineStats: () => AAAPipelineStats;
   resize: (w: number, h: number) => void;
   render: () => void;
   dispose: () => void;
@@ -197,9 +217,18 @@ export function createLightingSystem(
   let hdriRT: THREE.WebGLRenderTarget | null = null;
   let hdriReady = false;
   scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.48;
+  scene.environmentIntensity = 0.58;
+  scene.environmentRotation.set(0, 0.45, 0);
 
-  // Stream REAL CC0 2K Alpine HDRI for physically accurate reflections across metals, glass, ceramic & stone!
+  // Global scene-wide PBR micro-map consistency (normal + roughness + HDRI IBL across every mesh & streamed GLB!)
+  const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+  const microMaps = createSharedPbrMicroMaps(maxAniso);
+  let upgradedMaterials = upgradeSceneMaterialsToAAA(scene, microMaps);
+  registerPHMaterialUpgrader((m) => {
+    if (upgradeMaterialToAAA(m, microMaps)) upgradedMaterials++;
+  });
+
+  // Stream REAL CC0 2K Alpine HDRI for physically accurate reflections across ALL moods (morning, golden & evening!)
   new RGBELoader().load(
     assetUrl('/pbr/alps_2k.hdr'),
     (hdrTex) => {
@@ -207,9 +236,7 @@ export function createLightingSystem(
       hdriRT = pmrem.fromEquirectangular(hdrTex);
       hdrTex.dispose();
       hdriReady = true;
-      if (currentMood !== 'evening') {
-        scene.environment = hdriRT.texture;
-      }
+      scene.environment = hdriRT.texture;
       arch.forceReflectorsRefresh?.();
     },
     undefined,
@@ -280,14 +307,15 @@ export function createLightingSystem(
   // Secondary soft vault flank bounce so Secret Vault walls show rich stone depth (no harsh orb!)
   addPoint('#ffdfa8', 14, 16, -11.2, 3.6, 20.9, 1.5);
 
-  // Subtle warm-neutral uplight fills under Oneiric GF perimeter + rebalanced lateral partition flank bounce!
+  // Subtle warm-neutral uplight fills under Oneiric GF perimeter + rebalanced lateral partition flank bounce (secondary lights toggle on Mid/Mobile!)
+  const secondaryFillLights: THREE.PointLight[] = [];
   for (const [ox, oz] of [[24, 5], [48, 5], [24, -17], [48, -17]]) {
-    addPoint('#d4c6b2', 11, 24, ox, 4.4, oz, 1.5);
+    secondaryFillLights.push(addPoint('#d4c6b2', 11, 24, ox, 4.4, oz, 1.5));
   }
-  addPoint('#d8cbb8', 9, 18, 27.2, 3.0, -4.5, 1.6);
-  addPoint('#d8cbb8', 5, 18, 43.2, 3.0, -7.5, 1.6);
+  secondaryFillLights.push(addPoint('#d8cbb8', 9, 18, 27.2, 3.0, -4.5, 1.6));
+  secondaryFillLights.push(addPoint('#d8cbb8', 5, 18, 43.2, 3.0, -7.5, 1.6));
   // Subtle warm upper-back corner fill lifting Secret Vault dark slate corners out of #030201 crush
-  addPoint('#cbbda8', 9, 14, -13.2, 4.4, 20.9, 1.5);
+  secondaryFillLights.push(addPoint('#cbbda8', 9, 14, -13.2, 4.4, 20.9, 1.5));
 
   // Dedicated Museum Pin-Spot on the Oneiric Corner Vitrine narrowed cleanly onto vessel (zero background painting glare!)
   const vitrinePinSpot = new THREE.SpotLight('#fff0d2', 90, 12, Math.PI * 0.155, 0.62, 1.8);
@@ -325,11 +353,16 @@ export function createLightingSystem(
   makeArea('#d6dfec', 1.5, 5.6, 4.0, -13.2, 2.8, 22.8, -13.2, 2.8, 25.0);
   makeArea('#d6dfec', 1.5, 5.6, 4.0, -13.2, 2.8, 19.0, -13.2, 2.8, 17.0);
 
-  // Full Modern Post-Processing Stack
+  // Full AAA Linear-HDR Post-Processing Stack (zero WebGL2 feedback loops!)
   const w = Math.max(renderer.domElement.width, 1);
   const h = Math.max(renderer.domElement.height, 1);
   const composer = new EffectComposer(renderer);
-  composer.addPass(new RenderPass(scene, camera));
+
+  const scenePass = new JitteredScenePass(scene, camera, w, h);
+  composer.addPass(scenePass);
+
+  const atmoPass = new AtmosphereContactPass(scenePass, camera);
+  composer.addPass(atmoPass);
 
   // High-res real-time GTAO with pre-cached skipGTAO array (crisp architectural crevices & contact AO!)
   const gtaoPass = new GTAOPass(scene, camera, Math.max(1, Math.floor(w * 0.62)), Math.max(1, Math.floor(h * 0.62)));
@@ -377,7 +410,10 @@ export function createLightingSystem(
   refreshGtaoCache();
   composer.addPass(gtaoPass);
 
-  const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.085, 0.36, 1.40);
+  const taaPass = new TemporalAAVelocityPass(scenePass, camera, w, h);
+  composer.addPass(taaPass);
+
+  const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.105, 0.42, 1.32);
   composer.addPass(bloom);
 
   const bokehPass = new BokehPass(scene, camera, {
@@ -400,39 +436,78 @@ export function createLightingSystem(
 
   let currentPreset: QualityPreset = 'high';
   let currentMood: LightingMood = 'morning';
-  let moodBaseExposure = 0.88;
+  let currentWeather: WeatherMode = 'clear';
+  let moodBaseExposure = 0.96;
+
+  const syncAtmoWeather = () => {
+    const profile = TIER_PROFILES[currentPreset];
+    if (!profile.atmosphericDepthEnabled) {
+      atmoPass.uniforms.uAtmosDensity.value = 0.0;
+      return;
+    }
+    if (currentWeather === 'mist') {
+      atmoPass.uniforms.uAtmosDensity.value = 0.014;
+      atmoPass.uniforms.uAtmosMax.value = 0.54;
+    } else if (currentWeather === 'snow') {
+      atmoPass.uniforms.uAtmosDensity.value = 0.0055;
+      atmoPass.uniforms.uAtmosMax.value = 0.30;
+    } else {
+      atmoPass.uniforms.uAtmosDensity.value = 0.0038;
+      atmoPass.uniforms.uAtmosMax.value = 0.22;
+    }
+  };
 
   const setQuality = (preset: QualityPreset) => {
     currentPreset = preset;
-    if (preset === 'ultra') {
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.0));
-      gtaoPass.enabled = true;
-      gtaoPass.blendIntensity = 0.72;
-      gtaoPass.updateGtaoMaterial({ samples: 12 });
-      smaaPass.enabled = true;
-      gradePass.uniforms.uCA.value = 0.00035;
-      arch.setFloorReflectionsVisible?.(true);
-    } else if (preset === 'high') {
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-      gtaoPass.enabled = true;
-      gtaoPass.blendIntensity = 0.66;
-      gtaoPass.updateGtaoMaterial({ samples: 12 });
-      smaaPass.enabled = true;
-      gradePass.uniforms.uCA.value = 0.0;
-      arch.setFloorReflectionsVisible?.(true);
-    } else {
-      renderer.setPixelRatio(1);
-      gtaoPass.enabled = false;
-      smaaPass.enabled = false;
-      gradePass.uniforms.uCA.value = 0.0;
-      arch.setFloorReflectionsVisible?.(false);
+    const profile = TIER_PROFILES[preset];
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.maxDpr));
+
+    if (sunLight.shadow.mapSize.x !== profile.shadowMapSize) {
+      sunLight.shadow.map?.dispose();
+      sunLight.shadow.map = null;
+      sunLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
+      renderer.shadowMap.needsUpdate = true;
     }
+
+    const useDepthPipeline = profile.taaEnabled || profile.contactShadowStrength > 0.001 || profile.atmosphericDepthEnabled;
+    scenePass.depthPipelineEnabled = useDepthPipeline;
+    scenePass.taaEnabled = profile.taaEnabled;
+
+    atmoPass.enabled = useDepthPipeline;
+    atmoPass.uniforms.uContactStrength.value = profile.contactShadowStrength;
+    syncAtmoWeather();
+
+    taaPass.enabled = useDepthPipeline && (profile.taaEnabled || profile.motionBlurStrength > 0.001);
+    taaPass.taaEnabled = profile.taaEnabled;
+    taaPass.motionBlurStrength = bokehPass.enabled ? 0.0 : profile.motionBlurStrength;
+    taaPass.resetHistory();
+
+    gtaoPass.enabled = profile.gtaoEnabled;
+    if (profile.gtaoEnabled) {
+      gtaoPass.blendIntensity = preset === 'ultra' ? 0.72 : preset === 'high' ? 0.66 : 0.52;
+      gtaoPass.updateGtaoMaterial({ samples: profile.gtaoSamples });
+    }
+    bloom.enabled = profile.bloomEnabled;
+    smaaPass.enabled = profile.smaaEnabled;
+    gradePass.uniforms.uSharpness.value = profile.casSharpness;
+    gradePass.uniforms.uCA.value = preset === 'ultra' ? 0.00035 : 0.0;
+
+    for (let i = 0; i < secondaryFillLights.length; i++) {
+      secondaryFillLights[i].visible = profile.secondaryLights;
+    }
+
+    arch.setQualityTier?.(preset);
+    env.setQualityTier?.(preset);
+    env.forceLakeReflectorRefresh?.();
+
     const sz = renderer.getSize(new THREE.Vector2());
     resize(sz.x, sz.y);
   };
 
   const setWeather = (mode: WeatherMode) => {
+    currentWeather = mode;
     env.setWeather(mode);
+    syncAtmoWeather();
     if (scene.fog instanceof THREE.Fog) {
       if (mode === 'mist') {
         scene.fog.near = 24;
@@ -482,8 +557,13 @@ export function createLightingSystem(
 
     const oldRT = envRT;
     envRT = buildMoodPMREM(pmrem, mood);
-    scene.environment = (hdriReady && hdriRT && mood !== 'evening') ? hdriRT.texture : envRT.texture;
+    // Use real CC0 2K Alpine HDRI across ALL 3 moods once loaded, rotated & attenuated per mood!
+    scene.environment = (hdriReady && hdriRT) ? hdriRT.texture : envRT.texture;
     oldRT.dispose();
+
+    (atmoPass.uniforms.uSunDirWorld.value as THREE.Vector3).copy(envColors.sunDir).normalize();
+    (atmoPass.uniforms.uHorizonColor.value as THREE.Color).copy(envColors.skyHorizon);
+    (atmoPass.uniforms.uSunColor.value as THREE.Color).copy(envColors.sunColor);
 
     if (mood === 'morning') {
       moodBaseExposure = 0.96;
@@ -492,7 +572,8 @@ export function createLightingSystem(
       hemi.color.set('#a8c8ee');
       hemi.groundColor.set('#7a5d3e');
       hemi.intensity = 0.32;
-      scene.environmentIntensity = 0.42;
+      scene.environmentIntensity = 0.58;
+      scene.environmentRotation.set(0, 0.45, 0);
       oculusArea.color.set('#eef6ff'); oculusArea.intensity = 1.9;
       helvArea.color.set('#fff8ec'); helvArea.intensity = 1.2;
       oneiricArea.color.set('#ffe2be'); oneiricArea.intensity = 3.2;
@@ -518,22 +599,23 @@ export function createLightingSystem(
       gradePass.uniforms.uCoolShadow.value.set(0.97, 0.99, 1.02);
       gradePass.uniforms.uContrast.value = 1.05;
       gradePass.uniforms.uSaturation.value = 1.06;
-      bloom.strength = 0.085;
-      bloom.radius = 0.36;
-      bloom.threshold = 1.40;
+      bloom.strength = 0.105;
+      bloom.radius = 0.42;
+      bloom.threshold = 1.32;
     } else if (mood === 'golden') {
       moodBaseExposure = 0.94;
       renderer.toneMappingExposure = moodBaseExposure;
-      sunLight.intensity = 4.25;
-      sunLight.color.set('#ff9b40');
+      sunLight.intensity = 4.95;
+      sunLight.color.set('#ff9638');
       // Rich cool north-sky blue shadow fill creating true warm-amber vs cool-slate chiaroscuro!
       hemi.color.set('#5e85c4');
       hemi.groundColor.set('#6a4728');
-      hemi.intensity = 0.34;
-      scene.environmentIntensity = 0.38;
+      hemi.intensity = 0.36;
+      scene.environmentIntensity = 0.48;
+      scene.environmentRotation.set(0, -1.15, 0);
       oculusArea.color.set('#ffd0a2'); oculusArea.intensity = 1.6;
       helvArea.color.set('#ffe0b8'); helvArea.intensity = 1.1;
-      oneiricArea.color.set('#ffca8c'); oneiricArea.intensity = 3.2;
+      oneiricArea.color.set('#ffca8c'); oneiricArea.intensity = 3.8;
       porticoArea.intensity = 1.6;
       wcMirrorArea.intensity = 2.6;
       vaultArea.intensity = 3.4;
@@ -557,9 +639,9 @@ export function createLightingSystem(
       gradePass.uniforms.uCoolShadow.value.set(0.90, 0.96, 1.09);
       gradePass.uniforms.uContrast.value = 1.06;
       gradePass.uniforms.uSaturation.value = 1.09;
-      bloom.strength = 0.105;
-      bloom.radius = 0.36;
-      bloom.threshold = 1.35;
+      bloom.strength = 0.125;
+      bloom.radius = 0.44;
+      bloom.threshold = 1.28;
     } else {
       // Lifted Evening Vernissage: velvety rich twilight gala — ZERO dead #000000 crushed black!
       moodBaseExposure = 1.02;
@@ -568,7 +650,8 @@ export function createLightingSystem(
       hemi.color.set('#5c7eb2');
       hemi.groundColor.set('#443728');
       hemi.intensity = 0.52;
-      scene.environmentIntensity = 0.42;
+      scene.environmentIntensity = 0.30;
+      scene.environmentRotation.set(0, 2.40, 0);
       oculusArea.color.set('#84a8d9'); oculusArea.intensity = 0.85;
       helvArea.color.set('#ffdcb0'); helvArea.intensity = 1.1;
       oneiricArea.color.set('#ffc88a'); oneiricArea.intensity = 3.6;
@@ -595,20 +678,26 @@ export function createLightingSystem(
       gradePass.uniforms.uCoolShadow.value.set(0.94, 0.98, 1.06);
       gradePass.uniforms.uContrast.value = 1.04;
       gradePass.uniforms.uSaturation.value = 1.08;
-      bloom.strength = 0.095;
-      bloom.radius = 0.36;
-      bloom.threshold = 1.42;
+      bloom.strength = 0.12;
+      bloom.radius = 0.44;
+      bloom.threshold = 1.32;
     }
 
     applyAccentMultipliers();
     renderer.shadowMap.needsUpdate = true;
     arch.forceReflectorsRefresh?.();
+    env.forceLakeReflectorRefresh?.();
+    taaPass.resetHistory();
     return { sunDir: envColors.sunDir, sunColor: envColors.sunColor };
   };
 
   const setPhotoParams = (params: Partial<PhotoParams>) => {
     const uniforms = bokehPass.uniforms as Record<string, { value: number }>;
-    if (params.dofEnabled !== undefined) bokehPass.enabled = params.dofEnabled;
+    if (params.dofEnabled !== undefined) {
+      bokehPass.enabled = params.dofEnabled;
+      // Disable velocity motion blur while inspecting a composed Photo Mode frame
+      taaPass.motionBlurStrength = params.dofEnabled ? 0.0 : TIER_PROFILES[currentPreset].motionBlurStrength;
+    }
     if (params.focus !== undefined && uniforms.focus) uniforms.focus.value = params.focus;
     if (params.aperture !== undefined && uniforms.aperture) uniforms.aperture.value = Math.min(params.aperture, 0.0006);
     if (params.exposure !== undefined) {
@@ -618,21 +707,30 @@ export function createLightingSystem(
       camera.fov = params.fov;
       camera.updateProjectionMatrix();
     }
+    taaPass.resetHistory();
   };
 
   const resize = (rw: number, rh: number) => {
     const safeW = Math.max(1, Math.round(rw));
     const safeH = Math.max(1, Math.round(rh));
     const dpr = renderer.getPixelRatio();
-    const gtaoScale = currentPreset === 'ultra' ? 0.75 : 0.62;
+    const pixW = Math.max(1, Math.floor(safeW * dpr));
+    const pixH = Math.max(1, Math.floor(safeH * dpr));
+    const profile = TIER_PROFILES[currentPreset];
     composer.setSize(safeW, safeH);
-    gtaoPass.setSize(Math.max(1, Math.floor(safeW * dpr * gtaoScale)), Math.max(1, Math.floor(safeH * dpr * gtaoScale)));
-    bloom.setSize(Math.max(1, Math.floor(safeW * 0.5)), Math.max(1, Math.floor(safeH * 0.5)));
-    smaaPass.setSize(safeW * dpr, safeH * dpr);
-    gradePass.uniforms.uResolution.value.set(safeW * dpr, safeH * dpr);
+    scenePass.setSize(pixW, pixH);
+    atmoPass.setSize(pixW, pixH);
+    taaPass.setSize(pixW, pixH);
+    if (profile.gtaoEnabled) {
+      gtaoPass.setSize(Math.max(1, Math.floor(pixW * profile.gtaoScale)), Math.max(1, Math.floor(pixH * profile.gtaoScale)));
+    }
+    if (profile.bloomEnabled) {
+      bloom.setSize(Math.max(1, Math.floor(safeW * profile.bloomScale)), Math.max(1, Math.floor(safeH * profile.bloomScale)));
+    }
+    smaaPass.setSize(pixW, pixH);
+    gradePass.uniforms.uResolution.value.set(pixW, pixH);
   };
 
-  void currentPreset;
   void currentMood;
 
   return {
@@ -650,12 +748,26 @@ export function createLightingSystem(
     toggleAccentLights,
     refreshShadows: () => { renderer.shadowMap.needsUpdate = true; },
     refreshGtaoCache,
+    resetTemporalHistory: () => taaPass.resetHistory(),
+    getAAAPipelineStats: () => ({
+      hdriReady,
+      taaEnabled: taaPass.enabled && taaPass.taaEnabled,
+      contactShadowStrength: atmoPass.enabled ? Number(atmoPass.uniforms.uContactStrength.value) : 0,
+      atmosphericDepthEnabled: atmoPass.enabled && Number(atmoPass.uniforms.uAtmosDensity.value) > 0,
+      motionBlurStrength: taaPass.enabled ? taaPass.motionBlurStrength : 0,
+      upgradedMaterials,
+    }),
     resize,
     render: () => composer.render(),
     dispose: () => {
+      registerPHMaterialUpgrader(null);
       envRT.dispose();
       hdriRT?.dispose();
       pmrem.dispose();
+      microMaps.dispose();
+      scenePass.dispose();
+      atmoPass.dispose();
+      taaPass.dispose();
       gtaoPass.dispose();
       bokehPass.dispose();
       composer.dispose();

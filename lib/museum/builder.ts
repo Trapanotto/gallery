@@ -5,7 +5,9 @@ import {
   PARTITION_WALLS,
   BENCHES,
   CATEGORIES,
+  type QualityPreset,
 } from './architecture-spec.ts';
+import { TIER_PROFILES } from './device-profile.ts';
 import type { MaterialLibrary } from './materials.ts';
 import { createReflectivePool, createPolishedFloorReflector, type AnimatedWaterSurface } from './water.ts';
 import { createCourtyardFoliage, type FoliageSystem } from './foliage.ts';
@@ -36,6 +38,7 @@ export interface BuiltArchitecture {
   oneiricAccentMaterials: THREE.MeshStandardMaterial[];
   skylightGlowMat: THREE.MeshStandardMaterial;
   setFloorReflectionsVisible: (visible: boolean) => void;
+  setQualityTier: (preset: QualityPreset) => void;
   updateVisibility: (camX: number, camZ: number, floorReflectionsEnabled: boolean, camY?: number) => void;
   forceReflectorsRefresh: () => void;
   update: (dt: number, time: number, sunDir: THREE.Vector3, sunColor: THREE.Color, playerPos: THREE.Vector3) => void;
@@ -357,7 +360,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   porticoCeilMat.color.set('#e5ddd0');
   porticoCeilMat.normalScale.set(0.08, 0.08);
   porticoCeilMat.roughness = 0.88;
-  addBox(17.8, 0.4, 10.0, 0, DIMENSIONS.ENTRY_HEIGHT + 0.2, 20.6, porticoCeilMat, true, true);
+  addBox(17.8, 0.4, 8.2, 0, DIMENSIONS.ENTRY_HEIGHT + 0.2, 21.2, porticoCeilMat, true, true);
   for (const cz of [18.5, 21.8]) {
     addBox(11.0, 0.05, 0.18, 0, DIMENSIONS.ENTRY_HEIGHT - 0.02, cz, warmCoveMat);
     for (const dx of [-4.2, 4.2]) {
@@ -453,8 +456,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   addBox(0.05, 1.03, 0.06, 4.36, 5.02, 17.09, mats.brass);
   // Header lintel above archway sealing drum seam cleanly with smooth honed limestone soffit underside
   const porticoSoffitMat = trackMat(mats.travertineSmooth.clone());
-  porticoSoffitMat.color.set('#e5ddd0');
-  porticoSoffitMat.normalScale.set(0.06, 0.06);
+  porticoSoffitMat.color.set('#b0a089');
+  porticoSoffitMat.normalScale.set(0.08, 0.08);
   porticoSoffitMat.roughness = 0.86;
   addBox(17.8, 1.25, 1.10, 0, 5.05, 16.52, porticoSoffitMat, false, true);
   // Portico baseboards
@@ -600,22 +603,22 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     new THREE.Vector2(DIMENSIONS.ROTUNDA_COLUMN_R - 0.68, DIMENSIONS.ROTUNDA_SPRING_Y + 0.36),
     new THREE.Vector2(DIMENSIONS.ROTUNDA_COLUMN_R - 0.62, DIMENSIONS.ROTUNDA_SPRING_Y - 0.12),
   ];
-  const architrave = new THREE.Mesh(trackGeo(new THREE.LatheGeometry(architravePts, 64)), mats.travertineDark);
+  const architrave = new THREE.Mesh(trackGeo(new THREE.LatheGeometry(architravePts, 96)), mats.travertineDark);
   architrave.receiveShadow = true;
   group.add(architrave);
 
-  // Smooth 48-seg Pantheon Lathe Dome Shell + Continuous Merged Radial Ribs (ZERO floating toothpicks!)
+  // Smooth 96-seg Pantheon Lathe Dome Shell + Continuous Merged Radial Ribs (sealed cornice seam!)
   const domeRings = 4;
   const domeMeridians = 24;
   const domeMat = mats.cofferedConcrete;
   const domeShellPts: THREE.Vector2[] = [];
-  for (let s = 0; s <= 24; s++) {
-    const t = s / 24;
-    const rad = THREE.MathUtils.lerp(DIMENSIONS.ROTUNDA_OUTER_R + 0.12, DIMENSIONS.ROTUNDA_OCULUS_R, t * 0.9 + t * t * 0.1);
-    const y = DIMENSIONS.ROTUNDA_SPRING_Y + Math.sin(t * Math.PI * 0.5) * DIMENSIONS.ROTUNDA_DOME_HEIGHT;
+  for (let s = 0; s <= 32; s++) {
+    const t = s / 32;
+    const rad = THREE.MathUtils.lerp(DIMENSIONS.ROTUNDA_OUTER_R + 0.14, DIMENSIONS.ROTUNDA_OCULUS_R, t * 0.9 + t * t * 0.1);
+    const y = (DIMENSIONS.ROTUNDA_SPRING_Y - 0.18) + Math.sin(t * Math.PI * 0.5) * (DIMENSIONS.ROTUNDA_DOME_HEIGHT + 0.18);
     domeShellPts.push(new THREE.Vector2(rad, y));
   }
-  group.add(new THREE.Mesh(trackGeo(new THREE.LatheGeometry(domeShellPts, 48)), domeMat));
+  group.add(new THREE.Mesh(trackGeo(new THREE.LatheGeometry(domeShellPts, 96)), domeMat));
 
   const ribGeos: THREE.BufferGeometry[] = [];
   for (let r = 0; r < domeRings; r++) {
@@ -624,7 +627,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     const rad0 = THREE.MathUtils.lerp(DIMENSIONS.ROTUNDA_OUTER_R - 0.16, DIMENSIONS.ROTUNDA_OCULUS_R, t0 * 0.9 + t0 * t0 * 0.1);
     const rad1 = THREE.MathUtils.lerp(DIMENSIONS.ROTUNDA_OUTER_R - 0.16, DIMENSIONS.ROTUNDA_OCULUS_R, t1 * 0.9 + t1 * t1 * 0.1);
     const y0 = DIMENSIONS.ROTUNDA_SPRING_Y + Math.sin(t0 * Math.PI * 0.5) * DIMENSIONS.ROTUNDA_DOME_HEIGHT;
-    const ringG = new THREE.TorusGeometry((rad0 + rad1) * 0.5 - 0.04, 0.19 - r * 0.025, 8, 48);
+    const ringG = new THREE.TorusGeometry((rad0 + rad1) * 0.5 - 0.04, 0.19 - r * 0.025, 10, 96);
     ringG.rotateX(Math.PI / 2);
     ringG.translate(0, y0 + 0.05, 0);
     ribGeos.push(ringG);
@@ -712,6 +715,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   cofferFrameInst.instanceMatrix.needsUpdate = true;
   cofferBackInst.instanceMatrix.needsUpdate = true;
   cofferRosInst.instanceMatrix.needsUpdate = true;
+  cofferRosInst.userData.skipGTAO = true;
   group.add(cofferFrameInst, cofferBackInst, cofferRosInst);
 
   // Bronze Oculus Compression Ring & delicate radial skylight mullions (casting real architectural shadows!)
@@ -975,6 +979,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   const inlayValserInst = new THREE.InstancedMesh(inlayValserGeo, inlayStoneMat, 16);
   const inlayBrassInst = new THREE.InstancedMesh(inlayBrassGeo, mats.brass, 16);
   inlayValserInst.receiveShadow = true;
+  inlayValserInst.userData.skipGTAO = true;
+  inlayBrassInst.userData.skipGTAO = true;
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
     cDummy.position.set(Math.cos(a) * 6.8, 0.007, Math.sin(a) * 6.8);
@@ -991,10 +997,23 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   inlayBrassInst.instanceMatrix.needsUpdate = true;
   group.add(inlayValserInst, inlayBrassInst);
 
-  // Flush Recessed Brass Floor Uplight Wells at the base of the 8 fluted Rotunda columns & both staircase feet!
-  const wellCollarGeo = trackGeo(new THREE.RingGeometry(0.09, 0.145, 24).rotateX(-Math.PI / 2));
-  const wellLensGeo = trackGeo(new THREE.CircleGeometry(0.092, 20).rotateX(-Math.PI / 2));
-  const wellLensMat = trackMat(new THREE.MeshBasicMaterial({ color: '#ffe5b4', transparent: true, opacity: 0.85 }));
+  // Flush Recessed Brass Floor Uplight Wells with warm radial filament-core lens (no flat white stickers!)
+  const wellCollarGeo = trackGeo(new THREE.RingGeometry(0.092, 0.155, 28).rotateX(-Math.PI / 2));
+  const wellLensGeo = trackGeo(new THREE.CircleGeometry(0.096, 24).rotateX(-Math.PI / 2));
+  const wellLensCan = document.createElement('canvas');
+  wellLensCan.width = wellLensCan.height = 128;
+  const wlCtx = wellLensCan.getContext('2d')!;
+  const wlGrad = wlCtx.createRadialGradient(64, 64, 4, 64, 64, 64);
+  wlGrad.addColorStop(0.0, 'rgba(255,244,210,1.0)');
+  wlGrad.addColorStop(0.32, 'rgba(255,212,136,0.92)');
+  wlGrad.addColorStop(0.68, 'rgba(92,68,38,0.88)');
+  wlGrad.addColorStop(1.0, 'rgba(28,24,20,0.98)');
+  wlCtx.fillStyle = wlGrad;
+  wlCtx.fillRect(0, 0, 128, 128);
+  const wellLensTex = new THREE.CanvasTexture(wellLensCan);
+  wellLensTex.colorSpace = THREE.SRGBColorSpace;
+  disposables.push(wellLensTex);
+  const wellLensMat = trackMat(new THREE.MeshBasicMaterial({ map: wellLensTex, transparent: true, opacity: 0.96 }));
   const wellPts: Array<[number, number]> = [
     [-9.2, 6.2], [9.2, 6.2], [-9.2, -6.2], [9.2, -6.2],
     [-11.8, 10.6], [11.8, 10.6], [-11.8, -10.6], [11.8, -10.6],
@@ -1002,6 +1021,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   ];
   const wellCollarInst = new THREE.InstancedMesh(wellCollarGeo, mats.bronzeDark, wellPts.length);
   const wellLensInst = new THREE.InstancedMesh(wellLensGeo, wellLensMat, wellPts.length);
+  wellCollarInst.userData.skipGTAO = true;
   wellLensInst.userData.skipGTAO = true;
   wellPts.forEach(([wx, wz], i) => {
     cDummy.position.set(wx, 0.008, wz);
@@ -1024,6 +1044,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     [26.0, -27.0, 0], [36.0, -27.0, 0], [46.0, -27.0, 0], [36.0, 13.0, 0],
   ];
   const grilleInst = new THREE.InstancedMesh(grilleGeo, grilleMat, grilleSpecs.length);
+  grilleInst.userData.skipGTAO = true;
   grilleSpecs.forEach(([gx, gz, gr], i) => {
     cDummy.position.set(gx, 0.007, gz);
     cDummy.rotation.set(0, gr, 0);
@@ -1052,12 +1073,15 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     addBox(0.045, 0.004, hd * 2, ox - hw, 0.0112, oz, mats.brass);
     addBox(0.045, 0.004, hd * 2, ox + hw, 0.0112, oz, mats.brass);
   }
+  // Crisp 0°-aligned square brass corner medallions centered cleanly at Oneiric outer rectangle corners!
+  const cornerMedGeo = trackGeo(new THREE.BoxGeometry(0.11, 0.005, 0.11));
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-    const dm = new THREE.Mesh(inlayDiamondGeo, mats.brass);
-    dm.position.set(36.0 + sx * 7.08, 0.0112, -6.0 + sz * 8.08);
-    dm.rotation.y = Math.PI * 0.25;
+    const dm = new THREE.Mesh(cornerMedGeo, mats.brass);
+    dm.position.set(36.0 + sx * 7.32, 0.0114, -6.0 + sz * 8.32);
+    dm.userData.skipGTAO = true;
     group.add(dm);
   }
+  void inlayDiamondGeo;
 
   // 3D Stepped Dark-Valser Baseboards & Brushed-Brass Dado Chair-Rail Moldings along Apse side walls
   for (const sx of [-14.2, 14.2]) {
@@ -1289,7 +1313,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     addBox(4.8, DIMENSIONS.APSE_HEIGHT, 1.2, sx, DIMENSIONS.APSE_HEIGHT / 2, DIMENSIONS.APSE_Z_MIN, mats.travertineDark, true, true);
   }
   // Refined Swiss gunmetal-bronze frame material for crisp North window & courtyard mullions (zero crushed pure black!)
-  const anodizedFrameMat = trackMat(new THREE.MeshStandardMaterial({ color: '#2c3036', metalness: 0.68, roughness: 0.38, envMapIntensity: 0.85 }));
+  const anodizedFrameMat = trackMat(new THREE.MeshStandardMaterial({ color: '#3c424a', metalness: 0.62, roughness: 0.36, envMapIntensity: 1.05 }));
   // Vertical mullions (depth 0.26) & Horizontal transoms (depth 0.21 -> ZERO intersection Z-fighting!)
   for (const mx of [-9.6, -6.4, -3.2, 3.2, 6.4, 9.6]) {
     addBox(0.14, 13.2, 0.26, mx, 6.6, DIMENSIONS.APSE_Z_MIN, anodizedFrameMat, true, false);
@@ -1467,6 +1491,13 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     addBox(36.8, H, 0.48, cx, H / 2, DIMENSIONS.WING_Z_MIN, wallMat, true, true); // North outer
     addBox(36.8, H, 0.48, cx, H / 2, DIMENSIONS.WING_Z_MAX, wallMat, true, true); // South outer
     addBox(0.48, H, 42.8, s * DIMENSIONS.WING_X_OUTER, H / 2, -7.0, wallMat, true, true); // Far outer
+    // Continuous dark Valser-stone waterfront foundation plinth grounding wing bases solidly past lake waterline (y = -1.60 -> -2.29), strictly below indoor y = 0.0!
+    // Butt-jointed corner: Far outer plinth starts strictly south of North plinth's south face (zero coplanar corner overlap!)
+    addBox(37.2, 2.28, 0.72, cx, -1.15, DIMENSIONS.WING_Z_MIN - 0.12, mats.valserMonolith, false, true);
+    addBox(0.72, 2.28, 42.48, s * (DIMENSIONS.WING_X_OUTER + 0.12), -1.15, -6.64, mats.valserMonolith, false, true);
+    // Exterior dark-stone drip-edge plinth caps strictly outside North & Far outer walls (butt-jointed, zero indoor overlap)
+    addBox(37.2, 0.12, 0.24, cx, 0.02, DIMENSIONS.WING_Z_MIN - 0.28, mats.valserMonolith, false, true);
+    addBox(0.24, 0.12, 42.96, s * (DIMENSIONS.WING_X_OUTER + 0.28), 0.02, -6.88, mats.valserMonolith, false, true);
 
     // Inner Rotunda-side Wing Wall (with openings for South/North Portals and Skybridge!)
     // South bay: z in [4.6, 14.0]
@@ -1551,8 +1582,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         addBox(35.8, 0.45, 0.38, cx, H - 0.22, z, mats.bronzeDark);
         addBox(35.8, 0.055, 0.12, cx, H - 0.46, z, warmCoveMat);
       }
-      // Floating champagne-bronze ring chandelier inside the Mirror Pool Atrium
-      for (const [rr, ry] of [[3.8, 8.8], [2.7, 7.6], [1.7, 6.5]]) {
+      // Floating champagne-bronze ring chandelier inside the Mirror Pool Atrium (raised cleanly above clock crown!)
+      for (const [rr, ry] of [[3.8, 9.35], [2.7, 8.15], [1.7, 7.05]]) {
         const ch = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(rr, 0.065, 10, 48)), mats.brass);
         ch.rotation.x = Math.PI / 2;
         ch.position.set(36.0, ry, -6.0);
@@ -1910,6 +1941,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     sign.position.set(cat.labelPos[0] + nx * 0.04, cat.labelPos[1], cat.labelPos[2] + nz * 0.04);
     sign.rotation.y = Math.atan2(nx, nz);
     sign.userData.skipGTAO = true;
+    sign.userData.skipReflector = true;
     group.add(sign);
 
     // Subtle colored architectural accent bar for Oneiric nocturnal salons
@@ -1926,6 +1958,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       const bar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.8, 0.035, 0.03)), aMat);
       bar.position.set(cat.labelPos[0] + nx * 0.04, cat.labelPos[1] - 0.30, cat.labelPos[2] + nz * 0.04);
       bar.rotation.y = sign.rotation.y;
+      bar.userData.skipReflector = true;
       group.add(bar);
     }
   }
@@ -1980,10 +2013,13 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   group.add(oneiricFloorRefl.mesh);
   floorReflectors.push(oneiricFloorRefl);
 
-  // Side Sanctuaries: WC-Monument "Thronsaal" & Secret VIP Vault "Schatzkammer" (skipReflector inside Rotunda mirrors!)
+  // Side Sanctuaries: WC-Monument "Thronsaal" & Secret VIP Vault "Schatzkammer" (skipReflector + skipLakeReflector!)
   const sanctuary = createSanctuaryAndVault(mats);
   sanctuary.group.traverse((o) => {
-    if (o !== sanctuary.group) o.userData.skipReflector = true;
+    if (o !== sanctuary.group) {
+      o.userData.skipReflector = true;
+      o.userData.skipLakeReflector = true;
+    }
   });
   group.add(sanctuary.group);
 
@@ -2106,26 +2142,27 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     '',
     'Täglich geöffnet 10:00 — 20:00',
   ], true);
-  addBox(0.96, 0.08, 0.42, -4.45, 0.04, 19.15, mats.valserMonolith, true, true);
-  addBox(0.86, 1.92, 0.14, -4.45, 1.04, 19.15, mats.bronzeDark, true, true);
+  const steleSteelMat = trackMat(new THREE.MeshStandardMaterial({ color: '#242830', roughness: 0.42, metalness: 0.65, envMapIntensity: 0.72 }));
+  addBox(0.96, 0.08, 0.42, -3.75, 0.04, 18.6, mats.valserMonolith, true, true);
+  addBox(0.86, 1.92, 0.14, -3.75, 1.04, 18.6, steleSteelMat, true, true);
   const steleFace = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.76, 0.96)), trackMat(new THREE.MeshStandardMaterial({ map: steleTex, roughness: 0.42, metalness: 0.18 })));
-  steleFace.position.set(-4.45, 1.38, 19.225);
+  steleFace.position.set(-3.75, 1.38, 18.675);
   steleFace.userData.skipReflector = true;
   group.add(steleFace);
   // Deep recessed brochure pockets with angled 3D leaflet stacks
   for (let pi = -1; pi <= 1; pi++) {
-    const px = -4.45 + pi * 0.24;
-    addBox(0.21, 0.26, 0.025, px, 0.62, 19.226, mats.valserMonolith); // dark recessed backplate
-    addBox(0.22, 0.022, 0.075, px, 0.50, 19.255, mats.brass); // bottom tray lip
-    addBox(0.22, 0.13, 0.012, px, 0.56, 19.29, mats.brass); // front rail bar
-    addRotBox(0.16, 0.22, 0.024, px, 0.63, 19.26, 0.0, catalogCoverMats[(pi + 1) % 3]);
-    addRotBox(0.15, 0.20, 0.012, px, 0.64, 19.245, 0.0, paperEdgeMat);
+    const px = -3.75 + pi * 0.24;
+    addBox(0.21, 0.26, 0.025, px, 0.62, 18.676, mats.valserMonolith); // dark recessed backplate
+    addBox(0.22, 0.022, 0.075, px, 0.50, 18.705, mats.brass); // bottom tray lip
+    addBox(0.22, 0.13, 0.012, px, 0.56, 18.74, mats.brass); // front rail bar
+    addRotBox(0.16, 0.22, 0.024, px, 0.63, 18.71, 0.0, catalogCoverMats[(pi + 1) % 3]);
+    addRotBox(0.15, 0.20, 0.012, px, 0.64, 18.695, 0.0, paperEdgeMat);
   }
-  addContactShadow(-4.45, 0, 19.15, 1.6, 1.1);
+  addContactShadow(-3.75, 0, 18.6, 1.6, 1.1);
 
-  // Refined Museum Bookshop & Monograph Display Shelf (West Entry wall x=-6.05, z=17.05 — cleanly separated from Stele!)
-  const bsX = -6.05;
-  const bsZ = 17.05;
+  // Refined Museum Bookshop & Monograph Display Shelf (West Entry wall x=-6.25, z=16.95 — >1.3m clear of Stele!)
+  const bsX = -6.25;
+  const bsZ = 16.95;
   addBox(1.86, 1.65, 0.34, bsX, 0.825, bsZ, mats.valserMonolith, true, true);
   addBox(1.90, 0.036, 0.38, bsX, 1.67, bsZ, mats.brass);
   for (const sy of [0.48, 0.96, 1.40]) {
@@ -2214,9 +2251,11 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     addStanchionPair(bx + dx - 0.35, bz + dz, bx + dx + 0.35, bz + dz);
   }
   const mStBrass = mergeGeometries(stBrassGeos, false); stBrassGeos.forEach((g) => g.dispose());
-  if (mStBrass) { trackGeo(mStBrass); const m = new THREE.Mesh(mStBrass, mats.brass); m.userData.skipReflector = true; group.add(m); }
+  let stanchionBrassMesh: THREE.Mesh | null = null;
+  let stanchionRopeMesh: THREE.Mesh | null = null;
+  if (mStBrass) { trackGeo(mStBrass); const m = new THREE.Mesh(mStBrass, mats.brass); m.userData.skipReflector = true; stanchionBrassMesh = m; group.add(m); }
   const mStRopes = mergeGeometries(stRopeGeos, false); stRopeGeos.forEach((g) => g.dispose());
-  if (mStRopes) { trackGeo(mStRopes); const m = new THREE.Mesh(mStRopes, woolDarkMat); m.userData.skipReflector = true; group.add(m); }
+  if (mStRopes) { trackGeo(mStRopes); const m = new THREE.Mesh(mStRopes, woolDarkMat); m.userData.skipReflector = true; stanchionRopeMesh = m; group.add(m); }
 
   // 4. Museum Viewing Lounges (grouped by wing for clean visibility culling!)
   const loungeTableTopMat = trackMat(new THREE.MeshPhysicalMaterial({ color: '#1b2028', roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.78, envMapIntensity: 1.0 }));
@@ -2451,13 +2490,29 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     group.add(mesh);
   }
 
-  // Curated museum display vitrines & illuminated catalog reading lecterns
+  // Curated museum display vitrines & illuminated catalog reading lecterns (skipReflector + skipLakeReflector!)
   const furnishings = createMuseumFurnishings(mats);
+  furnishings.group.traverse((o) => {
+    if (o !== furnishings.group) {
+      o.userData.skipReflector = true;
+      o.userData.skipLakeReflector = true;
+    }
+  });
   group.add(furnishings.group);
 
   // Courtyard botanical Olive & Silver Birch trees + mossy boulders + ferns + stepping stones
   const foliage = createCourtyardFoliage(mats.barkOlive, mats.barkBirch, mats.boulderStone);
+  foliage.group.traverse((o) => {
+    if (o !== foliage.group) o.userData.skipLakeReflector = true;
+  });
   group.add(foliage.group);
+
+  const microDecorMeshes: THREE.Object3D[] = [
+    wellCollarInst, wellLensInst, grilleInst, inlayValserInst, inlayBrassInst,
+    dlBaffleInst, sprInst, fBoxInst,
+  ];
+  if (stanchionBrassMesh) microDecorMeshes.push(stanchionBrassMesh);
+  if (stanchionRopeMesh) microDecorMeshes.push(stanchionRopeMesh);
 
   let floorReflEnabled = true;
 
@@ -2487,6 +2542,14 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       floorReflEnabled = visible;
       for (const fr of floorReflectors) fr.mesh.visible = visible;
     },
+    setQualityTier: (preset: QualityPreset) => {
+      const profile = TIER_PROFILES[preset];
+      floorReflEnabled = profile.floorReflections;
+      for (const fr of floorReflectors) fr.mesh.visible = floorReflEnabled;
+      for (const p of pools) p.setMirrorConfig?.(profile.poolMirrorEnabled, profile.poolUpdateInterval);
+      for (const md of microDecorMeshes) md.visible = profile.showMicroDecor;
+      dustGeo.setDrawRange(0, Math.max(1, Math.floor(dustCount * profile.dustRatio)));
+    },
     updateVisibility: (camX: number, camZ: number, floorEnabled: boolean, camY = 0) => {
       floorReflEnabled = floorEnabled;
       const inWC = camX > 8.4 && camZ > 16.4;
@@ -2505,7 +2568,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       furnishings.group.visible = inInterior && !inSanctuary && !inNorthOut;
       helvetiaPropsGroup.visible = inInterior && !inSanctuary && camX < -6.0;
       oneiricPropsGroup.visible = inInterior && !inSanctuary && camX > 6.0;
-      sanctuary.group.visible = inInterior && Math.abs(camX) < 22 && camZ > 8;
+      // Cull hidden interior WC/Vault rooms unless approaching Entry Portico doors or inside!
+      sanctuary.group.visible = inInterior && (inSanctuary || (camZ > 15.0 && Math.abs(camX) < 18));
     },
     forceReflectorsRefresh: () => {
       for (const p of pools) p.forceNextRender?.();

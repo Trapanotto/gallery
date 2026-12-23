@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PAINTING_SLOTS, SCULPTURES, DIMENSIONS, type PaintingSlot } from './architecture-spec.ts';
+import { PAINTING_SLOTS, SCULPTURES, DIMENSIONS, type PaintingSlot, type QualityPreset } from './architecture-spec.ts';
+import { TIER_PROFILES } from './device-profile.ts';
 import type { MaterialLibrary } from './materials.ts';
 import { swissSculpture } from '../swiss-sculptures.ts';
 import { assetUrl } from '../assets.ts';
@@ -33,6 +34,7 @@ export interface ArtworksSystem {
   rotatingSculptures: THREE.Object3D[];
   interactables: InteractiveTarget[];
   setSfxCallback: (cb: (k: SoundEffectKind) => void) => void;
+  setQualityTier: (preset: QualityPreset) => void;
   updateProgressiveTextures: (playerPos: THREE.Vector3) => void;
   updateVisibility: (camX: number, camZ: number) => void;
   updateAnimations: (time: number) => void;
@@ -96,6 +98,7 @@ export async function buildArtworksAndSculptures(
   const helvetiaGroup = new THREE.Group();
   const oneiricGroup = new THREE.Group();
   const centralGroup = new THREE.Group();
+  group.userData.skipLakeReflector = true;
   group.add(helvetiaGroup, oneiricGroup, centralGroup);
   const paintings: MountedPainting[] = [];
   const pickables: THREE.Object3D[] = [];
@@ -272,6 +275,7 @@ export async function buildArtworksAndSculptures(
     canvasMesh.applyMatrix4(worldMat);
     canvasMesh.userData.art = art;
     canvasMesh.userData.slot = slot;
+    if (!isDark) canvasMesh.userData.skipReflector = true;
     (isDark ? oneiricGroup : helvetiaGroup).add(canvasMesh);
 
     paintings.push({ slot, art, mesh: canvasMesh, material: canvasMat, loadedLevel: 'none' });
@@ -294,7 +298,10 @@ export async function buildArtworksAndSculptures(
     const mesh = new THREE.Mesh(merged, mat);
     mesh.castShadow = cast;
     mesh.receiveShadow = receive;
-    if (skipGTAO) mesh.userData.skipGTAO = true;
+    if (skipGTAO) {
+      mesh.userData.skipGTAO = true;
+      mesh.userData.skipReflector = true;
+    }
     targetParent.add(mesh);
   };
 
@@ -528,10 +535,13 @@ export async function buildArtworksAndSculptures(
 
   onProgress?.(85);
 
-  // Progressive texture loader with fast concurrency so walls are richly populated immediately
+  // Progressive texture loader with dynamic per-tier VRAM & concurrency budgets
   const texLoader = new THREE.TextureLoader();
   let inFlight = 0;
-  const maxConcurrent = 14;
+  let maxConcurrent = 12;
+  let fullResDist = 20;
+  let maxFullCached = 120;
+  let activeAniso = Math.min(8, aniso);
   const pendingSet = new Set<string>();
   let thumbsCount = 0;
   let fullCount = 0;
@@ -556,7 +566,7 @@ export async function buildArtworksAndSculptures(
           return;
         }
         tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = target === 'full' ? aniso : Math.min(4, aniso);
+        tex.anisotropy = target === 'full' ? activeAniso : Math.min(4, activeAniso);
         tex.generateMipmaps = true;
         tex.minFilter = THREE.LinearMipmapLinearFilter;
 
@@ -602,14 +612,34 @@ export async function buildArtworksAndSculptures(
       })
       .sort((a, b) => a.dist - b.dist);
 
+    const evictFarthestFull = (playerPos: THREE.Vector3) => {
+      if (fullCount <= maxFullCached) return;
+      const loadedFull = paintings
+        .filter((mp) => mp.loadedLevel === 'full')
+        .map((mp) => {
+          const dx = mp.slot.position[0] - playerPos.x;
+          const dy = mp.slot.position[1] - playerPos.y;
+          const dz = mp.slot.position[2] - playerPos.z;
+          return { mp, dist: Math.hypot(dx, dy * 1.8, dz) };
+        })
+        .sort((a, b) => b.dist - a.dist);
+      for (const { mp } of loadedFull) {
+        if (fullCount <= maxFullCached) break;
+        mp.loadedLevel = 'none';
+        fullCount = Math.max(0, fullCount - 1);
+        loadTextureForPainting(mp, 'thumb');
+      }
+    };
+
     for (const { mp, dist } of candidates) {
       if (inFlight >= maxConcurrent) break;
       if (mp.loadedLevel === 'none') {
-        loadTextureForPainting(mp, dist < 18 ? 'full' : 'thumb');
-      } else if (mp.loadedLevel === 'thumb' && dist < 24) {
+        loadTextureForPainting(mp, dist < Math.min(18, fullResDist) ? 'full' : 'thumb');
+      } else if (mp.loadedLevel === 'thumb' && dist < fullResDist && fullCount < maxFullCached) {
         loadTextureForPainting(mp, 'full');
       }
     }
+    evictFarthestFull(playerPos);
   };
 
   // Kick off initial fast thumbnail wave around visible entrance
@@ -622,6 +652,14 @@ export async function buildArtworksAndSculptures(
     rotatingSculptures,
     interactables,
     setSfxCallback: (cb) => { onSfx = cb; },
+    setQualityTier: (preset: QualityPreset) => {
+      const profile = TIER_PROFILES[preset];
+      maxConcurrent = profile.artConcurrency;
+      fullResDist = profile.artFullDist;
+      maxFullCached = profile.maxFullArtTextures;
+      activeAniso = Math.min(profile.maxAnisotropy, aniso);
+      lastUpdateMs = 0;
+    },
     updateProgressiveTextures,
     updateVisibility: (camX: number, camZ: number) => {
       const inWC = camX > 8.4 && camZ > 16.4;
@@ -629,8 +667,8 @@ export async function buildArtworksAndSculptures(
       const inSouthOut = camZ > 25.0;
       const inNorthOut = camZ < -37.2;
       const inEntry = camZ > 16.2 && Math.abs(camX) < 8.5;
-      helvetiaGroup.visible = !inWC && !inVault && !inSouthOut && !inNorthOut && !inEntry && camX < 16.5;
-      oneiricGroup.visible = !inWC && !inVault && !inSouthOut && !inNorthOut && !inEntry && camX > -16.5;
+      helvetiaGroup.visible = !inWC && !inVault && !inSouthOut && !inNorthOut && !inEntry && camX < -9.5;
+      oneiricGroup.visible = !inWC && !inVault && !inSouthOut && !inNorthOut && !inEntry && camX > 9.5;
       centralGroup.visible = !inWC && !inVault && !inNorthOut;
     },
     updateAnimations: (time: number) => {

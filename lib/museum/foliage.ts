@@ -301,21 +301,31 @@ function buildSculpturalTree(opts: TreeOptions) {
   trunkMesh.castShadow = true;
   trunkMesh.receiveShadow = true;
 
-  // Build crossed-curved botanical leaf sprig card geometry (gives rich volume from every angle!)
-  const cardGeo = new THREE.PlaneGeometry(0.68, 0.76, 2, 2);
-  // Subtle natural cup curvature so cards never read as razor-flat quads
-  const posAttr = cardGeo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < posAttr.count; i++) {
-    const px = posAttr.getX(i);
-    const py = posAttr.getY(i);
-    posAttr.setZ(i, -(px * px * 0.24 + py * py * 0.14));
-  }
+  // Crossed-curved botanical leaf sprig cluster geometry (gives rich 3D volume from every viewing angle!)
+  const makeCurvedSprig = (rotY: number) => {
+    const g = new THREE.PlaneGeometry(0.68, 0.76, 2, 2);
+    const pA = g.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pA.count; i++) {
+      const px = pA.getX(i);
+      const py = pA.getY(i);
+      pA.setZ(i, -(px * px * 0.24 + py * py * 0.14));
+    }
+    g.rotateY(rotY);
+    return g;
+  };
+  const sprA = makeCurvedSprig(0);
+  const sprB = makeCurvedSprig(Math.PI * 0.48);
+  const cardGeo = mergeGeometries([sprA, sprB], false)!;
+  sprA.dispose();
+  sprB.dispose();
   cardGeo.computeVertexNormals();
   // Gently bend leaf card normals outward/upward for soft continuous volumetric crown shading
+  const posAttr = cardGeo.attributes.position as THREE.BufferAttribute;
   const nAttr = cardGeo.attributes.normal as THREE.BufferAttribute;
   for (let i = 0; i < nAttr.count; i++) {
     const px = posAttr.getX(i);
-    const v = new THREE.Vector3(px * 0.75 + nAttr.getX(i) * 0.35, 0.72, 0.52).normalize();
+    const pz = posAttr.getZ(i);
+    const v = new THREE.Vector3(px * 0.65 + nAttr.getX(i) * 0.30, 0.74, pz * 0.65 + 0.35).normalize();
     nAttr.setXYZ(i, v.x, v.y, v.z);
   }
   nAttr.needsUpdate = true;
@@ -356,7 +366,8 @@ function buildSculpturalTree(opts: TreeOptions) {
 
   // Compute crown bounding center for realistic sun-top vs interior AO shading
   const crownCenter = new THREE.Vector3(0, height * 0.62, 0);
-  const sprigsPerTip = species === 'olive' ? 36 : 42;
+  // Slightly warm/ground courtyard silver birch bark so it never reads chalk-white under skylight
+  const sprigsPerTip = species === 'olive' ? 24 : 28;
   const totalInstances = canopyTips.length * sprigsPerTip;
   const leafInst = new THREE.InstancedMesh(cardGeo, leafMat, totalInstances);
   leafInst.castShadow = true;
@@ -392,7 +403,8 @@ function buildSculpturalTree(opts: TreeOptions) {
       const sunLift = THREE.MathUtils.clamp((dummy.position.y - height * 0.4) / (height * 0.45), 0, 1);
       const ao = THREE.MathUtils.clamp(0.24 + distOut * 0.46 + sunLift * 0.30 + (rand() - 0.5) * 0.14, 0.24, 0.96);
       if (species === 'olive') {
-        color.setRGB(0.58 * ao, 0.68 * ao, 0.48 * ao);
+        const warmShift = (rand() - 0.5) * 0.12;
+        color.setRGB((0.56 + warmShift) * ao, (0.68 + warmShift * 0.5) * ao, (0.44 - warmShift * 0.4) * ao);
       } else {
         color.setRGB(0.48 * ao, 0.78 * ao, 0.36 * ao);
       }
@@ -772,7 +784,7 @@ export function createCourtyardFoliage(
   };
   const ivyTex = createIvyClusterTexture();
   const vineGroup = new THREE.Group();
-  const vineStemMat = new THREE.MeshLambertMaterial({ color: '#3a462a' });
+  const vineStemMat = new THREE.MeshLambertMaterial({ color: '#3d2e22' });
   const vineTimeUniform = { value: 0 };
   const vineLeafMat = new THREE.MeshLambertMaterial({
     color: '#86a96a',
@@ -814,42 +826,84 @@ export function createCourtyardFoliage(
   };
 
   // Horizontal woody runner vines strictly hugging the steel transom header (y = 5.42) along all 4 sides
+  // WITH strongly asymmetric lush swags near climbing mullions & clean open architectural glass spans in between!
   const addRunnerEdge = (p0: THREE.Vector3, p1: THREE.Vector3, inward: THREE.Vector3, lenM: number) => {
     const pts: THREE.Vector3[] = [];
     for (let i = 0; i <= 8; i++) {
       const t = i / 8;
       pts.push(new THREE.Vector3().lerpVectors(p0, p1, t).addScaledVector(inward, 0.14 + Math.sin(t * Math.PI * 3) * 0.03));
     }
-    vineStemGeos.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.022, 5, false));
-    const count = Math.floor(lenM * 2.1);
+    vineStemGeos.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.024, 5, false));
+    const count = Math.floor(lenM * 2.8);
     for (let i = 0; i <= count; i++) {
       const t = i / count;
+      const nearEnd = Math.min(t, 1 - t);
+      const nearMid = Math.abs(t - 0.5);
+      if (nearEnd > 0.24 && nearMid > 0.12 && vineRand() < 0.22) continue;
       const pt = new THREE.Vector3().lerpVectors(p0, p1, t).addScaledVector(inward, 0.15);
-      // Natural fuller clustering near steel corner posts (ends) and lighter airy drape across middle
-      const cornerBoost = 1.0 + Math.pow(Math.abs(t - 0.5) * 2.0, 2.0) * 0.45;
-      pushIvyCluster(pt.x, pt.y - 0.06 + (vineRand() - 0.5) * 0.12, pt.z, (0.58 + vineRand() * 0.28) * cornerBoost, (vineRand() - 0.5) * 0.5, vineRand() * Math.PI, (vineRand() - 0.5) * 0.4);
-      // Asymmetrical short drapes right below runner (only ~45% of stations, organically anchored!)
-      if (vineRand() < 0.48 || t < 0.14 || t > 0.86) {
-        const drop = (0.35 + vineRand() * 0.72) * cornerBoost;
+      const cornerBoost = 1.0 + Math.pow(Math.max(0, 1 - nearEnd * 3.5), 1.8) * 0.55;
+      // Tighter overlapping darker-backed ivy rosettes along upper steel transom (zero sparse cutouts!)
+      pushIvyCluster(pt.x, pt.y - 0.03 + (vineRand() - 0.5) * 0.10, pt.z, (0.68 + vineRand() * 0.26) * cornerBoost, (vineRand() - 0.5) * 0.42, vineRand() * Math.PI, (vineRand() - 0.5) * 0.36);
+      pushIvyCluster(pt.x + (vineRand() - 0.5) * 0.14, pt.y - 0.14 + (vineRand() - 0.5) * 0.08, pt.z, (0.56 + vineRand() * 0.22) * cornerBoost, (vineRand() - 0.5) * 0.45, vineRand() * Math.PI, (vineRand() - 0.5) * 0.36);
+      const doDrape = nearEnd < 0.16 || (nearMid < 0.08 && vineRand() < 0.72) || vineRand() < 0.22;
+      if (doDrape) {
+        const drop = (0.38 + vineRand() * 0.92) * cornerBoost;
         const dc = new THREE.CatmullRomCurve3([
           pt.clone(),
-          pt.clone().add(new THREE.Vector3(0, -drop * 0.5, 0)).addScaledVector(inward, 0.05),
-          pt.clone().add(new THREE.Vector3((vineRand() - 0.5) * 0.12, -drop, (vineRand() - 0.5) * 0.12)).addScaledVector(inward, 0.08),
+          pt.clone().add(new THREE.Vector3((vineRand() - 0.5) * 0.14, -drop * 0.5, (vineRand() - 0.5) * 0.14)).addScaledVector(inward, 0.06),
+          pt.clone().add(new THREE.Vector3((vineRand() - 0.5) * 0.18, -drop, (vineRand() - 0.5) * 0.18)).addScaledVector(inward, 0.10),
         ]);
-        vineStemGeos.push(new THREE.TubeGeometry(dc, 6, 0.011, 4, false));
-        const steps = 3 + Math.floor(drop * 2.5);
+        vineStemGeos.push(new THREE.TubeGeometry(dc, 6, 0.013, 4, false));
+        const steps = 3 + Math.floor(drop * 2.6);
         for (let k = 1; k <= steps; k++) {
           const dt = k / steps;
           const dp = dc.getPointAt(dt);
-          pushIvyCluster(dp.x, dp.y, dp.z, (0.52 + vineRand() * 0.24) * (1.05 - dt * 0.45), (vineRand() - 0.5) * 0.45, vineRand() * Math.PI * 2, (vineRand() - 0.5) * 0.4);
+          pushIvyCluster(dp.x, dp.y, dp.z, (0.54 + vineRand() * 0.24) * (1.08 - dt * 0.46), (vineRand() - 0.5) * 0.45, vineRand() * Math.PI * 2, (vineRand() - 0.5) * 0.4);
         }
       }
     }
   };
-  addRunnerEdge(new THREE.Vector3(-41.9, 5.42, -12.9), new THREE.Vector3(-30.1, 5.42, -12.9), new THREE.Vector3(0, 0, 1), 11.8);
-  addRunnerEdge(new THREE.Vector3(-41.9, 5.42, 0.9), new THREE.Vector3(-30.1, 5.42, 0.9), new THREE.Vector3(0, 0, -1), 11.8);
-  addRunnerEdge(new THREE.Vector3(-41.9, 5.42, -12.9), new THREE.Vector3(-41.9, 5.42, 0.9), new THREE.Vector3(1, 0, 0), 13.8);
-  addRunnerEdge(new THREE.Vector3(-30.1, 5.42, -12.9), new THREE.Vector3(-30.1, 5.42, 0.9), new THREE.Vector3(-1, 0, 0), 13.8);
+  // 6 gnarled dark-brown woody climbing vine stems rooted in courtyard soil climbing up steel corner & mid mullions!
+  const climberSpecs: Array<[number, number, number, number]> = [
+    [-41.82, -12.82, 1, 1],
+    [-30.18, -12.82, -1, 1],
+    [-41.82, 0.82, 1, -1],
+    [-30.18, 0.82, -1, -1],
+    [-36.0, -12.82, 0, 1],
+    [-41.82, -6.0, 1, 0],
+  ];
+  for (const [cx, cz, inX, inZ] of climberSpecs) {
+    const cPts: THREE.Vector3[] = [];
+    for (let s = 0; s <= 10; s++) {
+      const f = s / 10;
+      const y = 0.08 + f * 5.34;
+      const twist = Math.sin(f * Math.PI * 2.8 + cx * 0.3) * 0.09;
+      cPts.push(new THREE.Vector3(cx + inX * 0.14 + (inZ !== 0 ? twist : 0), y, cz + inZ * 0.14 + (inX !== 0 ? twist : 0)));
+    }
+    const cCurve = new THREE.CatmullRomCurve3(cPts);
+    vineStemGeos.push(new THREE.TubeGeometry(cCurve, 18, 0.026, 6, false));
+    // Secondary branching runner twisting alongside main stem
+    const bPts = cPts.map((p, idx) => p.clone().add(new THREE.Vector3(inZ * Math.cos(idx * 1.1) * 0.055, 0, inX * Math.sin(idx * 1.1) * 0.055)));
+    vineStemGeos.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(bPts), 14, 0.015, 5, false));
+    for (let k = 1; k <= 16; k++) {
+      const f = k / 16;
+      const cp = cCurve.getPointAt(f);
+      const leafSc = 0.38 + Math.sin(f * Math.PI * 0.85) * 0.34 + vineRand() * 0.14;
+      pushIvyCluster(
+        cp.x + inX * 0.06 + (vineRand() - 0.5) * 0.12,
+        cp.y,
+        cp.z + inZ * 0.06 + (vineRand() - 0.5) * 0.12,
+        leafSc,
+        (vineRand() - 0.5) * 0.4,
+        vineRand() * Math.PI * 2,
+        (vineRand() - 0.5) * 0.4,
+      );
+    }
+  }
+  addRunnerEdge(new THREE.Vector3(-41.9, 5.34, -12.9), new THREE.Vector3(-30.1, 5.34, -12.9), new THREE.Vector3(0, 0, 1), 11.8);
+  addRunnerEdge(new THREE.Vector3(-41.9, 5.34, 0.9), new THREE.Vector3(-30.1, 5.34, 0.9), new THREE.Vector3(0, 0, -1), 11.8);
+  addRunnerEdge(new THREE.Vector3(-41.9, 5.34, -12.9), new THREE.Vector3(-41.9, 5.34, 0.9), new THREE.Vector3(1, 0, 0), 13.8);
+  addRunnerEdge(new THREE.Vector3(-30.1, 5.34, -12.9), new THREE.Vector3(-30.1, 5.34, 0.9), new THREE.Vector3(-1, 0, 0), 13.8);
 
   const mergedVineStems = mergeGeometries(vineStemGeos, false);
   vineStemGeos.forEach((g) => g.dispose());
