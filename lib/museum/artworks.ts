@@ -158,6 +158,52 @@ export async function buildArtworksAndSculptures(
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
   const manifest = await loadArtManifest();
+  /** Dissolves from the picture shown so far into the one that has just arrived. */
+  interface Dissolve { tPrev: { value: THREE.Texture }; uPrevArea: { value: THREE.Vector4 }; uFade: { value: number }; start: number; next: THREE.Texture | null }
+  const dissolves = new Map<THREE.MeshStandardMaterial, Dissolve>();
+  const running = new Set<THREE.MeshStandardMaterial>();
+  const addDissolve = (material: THREE.MeshStandardMaterial) => {
+    const state: Dissolve = { tPrev: { value: material.map! }, uPrevArea: { value: new THREE.Vector4(0, 0, 1, 1) }, uFade: { value: 1 }, start: 0, next: null };
+    dissolves.set(material, state);
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, { tPrev: state.tPrev, uPrevArea: state.uPrevArea, uFade: state.uFade });
+      // Colour and glow share one texel, so the second picture costs no extra texture unit
+      shader.fragmentShader = `uniform sampler2D tPrev; uniform vec4 uPrevArea; uniform float uFade;\n${shader.fragmentShader}`
+        .replace('#include <map_fragment>', 'vec4 picture = mix( texture2D( tPrev, vMapUv * uPrevArea.zw + uPrevArea.xy ), texture2D( map, vMapUv ), uFade );\n diffuseColor *= picture;')
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= picture.rgb;');
+    };
+    material.customProgramCacheKey = () => 'painting';
+  };
+  const show = (material: THREE.MeshStandardMaterial, tex: THREE.Texture) => {
+    const state = dissolves.get(material)!;
+    if (running.has(material)) { // finish the current dissolve first
+      state.next?.dispose();
+      state.next = tex;
+      return;
+    }
+    const old = material.map!;
+    state.tPrev.value = old;
+    state.uPrevArea.value.set(old.offset.x, old.offset.y, old.repeat.x, old.repeat.y);
+    state.uFade.value = 0;
+    state.start = performance.now();
+    material.map = material.emissiveMap = tex;
+    running.add(material);
+  };
+  const advanceDissolves = (now: number) => {
+    for (const material of running) {
+      const state = dissolves.get(material)!;
+      const t = Math.min(1, (now - state.start) / 700);
+      state.uFade.value = t * t * (3 - 2 * t);
+      if (t < 1) continue;
+      running.delete(material);
+      state.tPrev.value.dispose();
+      state.tPrev.value = material.map!;
+      state.uPrevArea.value.set(0, 0, 1, 1);
+      const next = state.next;
+      state.next = null;
+      if (next) show(material, next);
+    }
+  };
   // Every canvas starts with this map, so a painting arriving never recompiles a shader.
   // It is a 16 px swatch of the painting, so an unloaded wall already has the right colours.
   const swatchRows = Math.ceil(manifest.length / 16);
@@ -316,8 +362,9 @@ export async function buildArtworksAndSculptures(
       map: swatch,
       emissiveMap: swatch,
       emissive: '#ffffff',
-      emissiveIntensity: isDark ? 0.14 : 0.06,
+      emissiveIntensity: isDark ? 0.16 : 0.055,
     });
+    addDissolve(canvasMat);
     disposables.push(canvasMat);
 
     const canvasMesh = new THREE.Mesh(canvasGeo, canvasMat);
@@ -616,13 +663,7 @@ export async function buildArtworksAndSculptures(
           tex.dispose();
           return;
         }
-        const oldMap = mp.material.map;
-        mp.material.map = tex;
-        mp.material.emissiveMap = tex;
-        mp.material.color.set('#f0ede7');
-        mp.material.emissive.set('#ffffff');
-        mp.material.emissiveIntensity = mp.slot.wing === 'oneiric' ? 0.16 : 0.055;
-        oldMap?.dispose();
+        show(mp.material, tex);
 
         if (target === 'thumb' && mp.loadedLevel === 'none') thumbsCount++;
         if (target === 'full' && mp.loadedLevel !== 'full') {
@@ -641,6 +682,7 @@ export async function buildArtworksAndSculptures(
   let lastUpdateMs = 0;
   const updateProgressiveTextures = (playerPos: THREE.Vector3, yaw = 0) => {
     const now = performance.now();
+    advanceDissolves(now);
     if (now - lastUpdateMs < 140 && thumbsCount + fullCount > 36) return;
     lastUpdateMs = now;
     if (inFlight >= maxConcurrent) return;
@@ -740,6 +782,8 @@ export async function buildArtworksAndSculptures(
     dispose: () => {
       for (const mp of paintings) {
         mp.material.map?.dispose();
+        dissolves.get(mp.material)?.tPrev.value.dispose();
+        dissolves.get(mp.material)?.next?.dispose();
       }
       disposables.forEach((d) => d.dispose());
     },

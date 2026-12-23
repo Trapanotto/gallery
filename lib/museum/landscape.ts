@@ -229,9 +229,24 @@ const FAR_FRAGMENT = /* glsl */ `
     vec3 nv = vec3( d.rg * 2.0 - 1.0, 0.0 ); nv.z = sqrt( max( 0.0, 1.0 - dot( nv.xy, nv.xy ) ) );
     vec3 n = normalize( vRight * nv.x + vec3( 0.0, nv.y, 0.0 ) + vTo * nv.z );
     albedo *= vTint.x * mix( vec3( 1.0 ), vec3( 1.22, 1.02, 0.72 ), vTint.y );
-    float up = smoothstep( 0.22, 0.70, n.y + ( texture2D( tNoise, vUv * 1.7 + vTint.xy * 9.0 + vAo ).g - 0.5 ) * 1.3 );
-    albedo = mix( albedo, vec3( 0.70, 0.75, 0.81 ), uSnow * up * 0.24 );
-    float ao = mix( 0.42, 0.95, smoothstep( 0.0, 0.7, vAo.x ) );
+    if ( uSnow > 0.0 ) {
+      vec2 at = vec2( vUv.x, vAo.x * 2.0 ) + vTint.xy * 9.0;
+      float clump = texture2D( tNoise, at * 0.9 ).g, fine = texture2D( tNoise, at * 2.6 ).r;
+      if ( vUv.y > 3.5 ) {
+        // Birch and maple have shed: a few rusty leaves and rimed twigs
+        if ( albedo.g > albedo.r * 1.12 && fine > 0.47 ) discard;
+        albedo = mix( vec3( 0.105, 0.080, 0.058 ), vec3( 0.46, 0.50, 0.55 ), smoothstep( 0.40, 0.62, clump ) );
+      } else {
+        // Snow lies in pads on the boughs; the needles between them stay dark
+        float hold = 0.30 + 0.50 * fract( vTint.x * 57.0 );
+        albedo *= vec3( 0.62, 0.60, 0.72 );
+        vec2 bough = vec2( at.x * 1.6, at.y * 5.2 );
+        float lay = texture2D( tNoise, bough ).b * 0.5 + texture2D( tNoise, bough * 2.3 ).r * 0.5;
+        float pad = smoothstep( 0.63, 0.77, lay + ( n.y - 0.42 ) * 0.40 + ( vAo.x - 0.5 ) * 0.10 );
+        albedo = mix( albedo, vec3( 0.66, 0.71, 0.78 ), pad * hold );
+      }
+    }
+    float ao = mix( mix( 0.42, 0.24, uSnow ), 0.95, smoothstep( 0.0, 0.7, vAo.x ) );
     vec3 v = normalize( cameraPosition - vWp );
     vec3 col = leafLight( albedo, n, v, vVis * mix( 0.45, 1.0, smoothstep( 0.05, 0.6, vAo.x ) ), ao );
     gl_FragColor = vec4( aerial( col, vWp ), 1.0 );
@@ -263,18 +278,21 @@ const LEAF_VERTEX = `${SHADOW_VERTEX_PARS}${OUTDOOR_GLSL}${SWAY_GLSL}
   }`;
 
 const LEAF_FRAGMENT = `${SHADOW_FRAGMENT_PARS}${OUTDOOR_GLSL}
-  uniform sampler2D tLeaf, tLeafData; uniform float uPx;
+  uniform sampler2D tLeaf, tLeafData; uniform float uPx, uSheds;
   varying vec2 vUv; varying vec3 vWp, vN, vTint; varying float vAo, vVis;
   void main() {
     vec3 d = texture2D( tLeafData, vUv ).rgb;
     float lod = log2( max( length( dFdx( vUv ) ), length( dFdy( vUv ) ) ) * uPx );
     if ( d.b < mix( 0.48, 0.24, clamp( lod * 0.28, 0.0, 1.0 ) ) ) discard;
+    // One twig in five keeps its withered leaves through the winter
+    if ( uSnow * uSheds > 0.5 && fract( vAo * 313.7 ) > 0.20 ) discard;
     vec3 albedo = texture2D( tLeaf, vUv ).rgb * vTint;
+    albedo = mix( albedo, mix( albedo * 0.62, dot( albedo, vec3( 0.5 ) ) * vec3( 0.95, 0.58, 0.30 ), uSheds ), uSnow );
     vec3 px = dFdx( vWp ), py = dFdy( vWp ); vec2 ux = dFdx( vUv ), uy = dFdy( vUv );
     vec3 T = normalize( px * uy.y - py * ux.y + 1e-6 ), B = normalize( py * ux.x - px * uy.x + 1e-6 );
     vec2 t = ( d.rg * 2.0 - 1.0 ) * ( 1.0 - clamp( lod * 0.2, 0.0, 0.8 ) );
     vec3 n = normalize( normalize( vN ) + ( T * t.x + B * t.y ) * 0.55 );
-    albedo = mix( albedo, vec3( 0.76, 0.80, 0.85 ), uSnow * smoothstep( 0.25, 0.70, n.y ) * smoothstep( 0.35, 0.8, vAo ) * 0.85 );
+    albedo = mix( albedo, vec3( 0.76, 0.80, 0.85 ), uSnow * smoothstep( 0.52, 0.82, n.y ) * smoothstep( 0.35, 0.8, vAo ) * mix( 0.85, 0.35, uSheds ) );
     float vis = vVis * getShadowMask();
     vec3 col = leafLight( albedo, n, normalize( cameraPosition - vWp ), vis, vAo );
     gl_FragColor = vec4( aerial( col, vWp ), 1.0 );
@@ -456,7 +474,7 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
       tLeaf: { value: textures.get(`leaf_${kind.card}_albedo`, { srgb: true, priority: 1, wrap: false }) },
       tLeafData: { value: textures.get(`leaf_${kind.card}_data`, { priority: 1, wrap: false, fill: [128, 128, 60] }) },
     };
-    const leaf = track(outdoorMaterial(outdoor, { ...leafMaps, uPx: { value: px }, uHeight: { value: trees[i].height } }, {
+    const leaf = track(outdoorMaterial(outdoor, { ...leafMaps, uPx: { value: px }, uSheds: { value: kind.card === 'spruce' ? 0 : 1 }, uHeight: { value: trees[i].height } }, {
       shadows: true, vertexColors: true, side: THREE.DoubleSide, vertexShader: LEAF_VERTEX, fragmentShader: LEAF_FRAGMENT,
     }));
     const wood = track(outdoorMaterial(outdoor, {
@@ -467,9 +485,9 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
     }, { shadows: true, vertexColors: true, vertexShader: LEAF_VERTEX, fragmentShader: WOOD_FRAGMENT }));
     const depth = track(new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
-      uniforms: { tLeafData: leafMaps.tLeafData },
-      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4( position, 1.0 ); }',
-      fragmentShader: 'uniform sampler2D tLeafData; varying vec2 vUv; void main() { if ( texture2D( tLeafData, vUv ).b < 0.4 ) discard; gl_FragColor = vec4( 1.0 ); }',
+      uniforms: { tLeafData: leafMaps.tLeafData, uSnow: outdoor.uSnow, uSheds: { value: kind.card === 'spruce' ? 0 : 1 } },
+      vertexShader: 'attribute vec3 color; varying vec2 vUv; varying float vAo; void main() { vUv = uv; vAo = color.r; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4( position, 1.0 ); }',
+      fragmentShader: 'uniform sampler2D tLeafData; uniform float uSnow, uSheds; varying vec2 vUv; varying float vAo; void main() { if ( texture2D( tLeafData, vUv ).b < 0.4 || ( uSnow * uSheds > 0.5 && fract( vAo * 313.7 ) > 0.20 ) ) discard; gl_FragColor = vec4( 1.0 ); }',
     }));
     const make = (g: THREE.BufferGeometry, m: THREE.Material) => {
       const mesh = track(new THREE.InstancedMesh(g, m, nearCap));
@@ -702,7 +720,7 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
     setMood: (mood) => applyOutdoorMood(outdoor, mood),
     setWeather: (mode) => {
       outdoor.uSnow.value = mode === 'snow' ? 1 : 0;
-      outdoor.uHaze.value = mode === 'mist' ? 0.0085 : mode === 'snow' ? 0.0010 : 0.00055;
+      outdoor.uHaze.value = mode === 'mist' ? 0.0085 : mode === 'snow' ? 0.0008 : 0.00055;
     },
     setGroundVisible: (visible) => {
       if (groundVisible === visible) return;
