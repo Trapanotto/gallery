@@ -45,6 +45,20 @@ const decode = async (url: string, flipY: boolean): Promise<ImageBitmap> => {
   });
 };
 
+const decodeImage = async (url: string): Promise<HTMLImageElement> => {
+  const img = new Image();
+  img.decoding = 'async';
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error(`image ${url} failed`));
+    img.src = assetUrl(url);
+  });
+  await img.decode?.().catch(() => {}); // only a hint: onload already guarantees the pixels
+  return img;
+};
+
+interface Upload { tex: THREE.Texture; resolve: (t: THREE.Texture) => void; reject?: (error: Error) => void }
+
 /**
  * Streams every image texture. Materials get a usable 1×1 texture at once, so
  * their shaders never change; images decode off the main thread and at most one
@@ -56,12 +70,14 @@ export class TextureStream {
   private loading = 0;
   private renderer: THREE.WebGLRenderer | null = null;
   private maxAnisotropy = 8;
+  private compact = false;
   private folder = '2k';
   private concurrency = 6;
   private started = false;
 
   configure(renderer: THREE.WebGLRenderer, compact: boolean, maxAnisotropy: number): void {
     this.renderer = renderer;
+    this.compact = compact;
     this.folder = compact ? '1k' : '2k';
     this.maxAnisotropy = Math.min(maxAnisotropy, renderer.capabilities.getMaxAnisotropy());
     this.concurrency = compact ? 4 : 8;
@@ -124,7 +140,7 @@ export class TextureStream {
     entry.state = 'loading';
     this.loading++;
     try {
-      const url = entry.path.startsWith('/') ? entry.path : `/tex/${MANIFEST[entry.path]?.large ? this.folder : '1k'}/${entry.path}.webp`;
+      const url = entry.path.startsWith('/') ? entry.path : `/tex/${this.compact && entry.path.endsWith('_arm') ? '512' : MANIFEST[entry.path]?.large ? this.folder : '1k'}/${entry.path}.webp`;
       entry.bitmap = await decode(url, entry.flipY);
       entry.state = 'decoded';
       this.uploads.push(entry);
@@ -145,17 +161,18 @@ export class TextureStream {
 
   /** One-off texture (paintings): resolves after its upload; the bitmap is freed. */
   async load(url: string, options: { srgb?: boolean; anisotropy?: number } = {}): Promise<THREE.Texture> {
-    const tex = new THREE.Texture(await decode(url, true) as unknown as HTMLImageElement);
-    tex.flipY = false;
+    // Phones upload a plain <img>: ImageBitmaps that are closed right after the upload are not safe on every mobile GPU driver
+    const tex = new THREE.Texture(this.compact ? await decodeImage(url) : await decode(url, true) as unknown as HTMLImageElement);
+    tex.flipY = this.compact;
     tex.colorSpace = options.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     tex.anisotropy = Math.min(options.anisotropy ?? this.maxAnisotropy, this.maxAnisotropy);
     tex.needsUpdate = true;
-    return new Promise((resolve) => this.paintings.push({ tex, resolve }));
+    return new Promise((resolve, reject) => this.paintings.push({ tex, resolve, reject }));
   }
 
   /** Paintings are what people look at, so they are uploaded before anything else. */
-  private paintings: Array<{ tex: THREE.Texture; resolve: (t: THREE.Texture) => void }> = [];
-  private single: Array<{ tex: THREE.Texture; resolve: (t: THREE.Texture) => void }> = [];
+  private paintings: Upload[] = [];
+  private single: Upload[] = [];
 
   /** Queues GPU uploads for textures that arrived inside a GLB. */
   upload(tex: THREE.Texture): Promise<THREE.Texture> {
@@ -173,6 +190,16 @@ export class TextureStream {
           // The pixels live on the GPU now; keep only the size
           const { width, height } = next.tex.image;
           next.tex.image.close();
+          (next.tex.source as { data: unknown }).data = { width, height };
+        } else if (next.reject && this.compact) {
+          // Out of memory leaves an unusable black texture; keep the placeholder instead
+          const gl = this.renderer?.getContext();
+          if (gl && gl.getError() === gl.OUT_OF_MEMORY) {
+            next.tex.dispose();
+            next.reject(new Error('out of texture memory'));
+            return;
+          }
+          const { width, height } = next.tex.image as HTMLImageElement;
           (next.tex.source as { data: unknown }).data = { width, height };
         }
         next.resolve(next.tex);

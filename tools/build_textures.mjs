@@ -25,6 +25,7 @@ async function build(file) {
   const max = name.startsWith('clouds_') ? 4096 : 2048;
   const encode = (dir, px, q) => run('ffmpeg', ['-y', '-loglevel', 'error', '-i', file, '-vf', `scale=${px}:-1:flags=lanczos`, '-c:v', 'libwebp', '-quality', String(q), '-compression_level', '6', '-preset', 'none', `public/tex/${dir}/${name}.webp`]);
   await encode('1k', Math.min(width, max / 2), quality(name));
+  if (name.endsWith('_arm')) await encode('512', 512, quality(name)); // gloss maps for phones
   if (width > 1024) await encode('2k', Math.min(width, max), quality(name) - 4);
 }
 

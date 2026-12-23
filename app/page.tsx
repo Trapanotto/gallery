@@ -2106,7 +2106,18 @@ export default function Museum() {
               setZoomed((z) => !z);
             }}
           >
-            <img src={assetUrl(selectedArt.src)} alt={selectedArt.title} />
+            <img
+              key={selectedArt.id}
+              src={assetUrl(selectedArt.src)}
+              alt={selectedArt.title}
+              onError={(e) => {
+                // Weak connection: the small version is better than a broken picture
+                const img = e.currentTarget;
+                if (!selectedArt.thumb || img.dataset.fallback) return;
+                img.dataset.fallback = '1';
+                img.src = assetUrl(selectedArt.thumb);
+              }}
+            />
           </div>
 
           <div className="kh-lb-caption" onClick={(e) => e.stopPropagation()}>

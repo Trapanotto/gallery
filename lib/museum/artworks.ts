@@ -27,6 +27,7 @@ export interface MountedPainting {
   mesh: THREE.Mesh; // raycastable canvas surface
   material: THREE.MeshStandardMaterial;
   loadedLevel: 'none' | 'thumb' | 'full';
+  swatch: THREE.Texture;
 }
 
 export interface ArtworksSystem {
@@ -376,7 +377,7 @@ export async function buildArtworksAndSculptures(
     if (!isDark) canvasMesh.userData.skipReflector = true;
     (isDark ? oneiricGroup : helvetiaGroup).add(canvasMesh);
 
-    paintings.push({ slot, art, mesh: canvasMesh, material: canvasMat, loadedLevel: 'none' });
+    paintings.push({ slot, art, mesh: canvasMesh, material: canvasMat, loadedLevel: 'none', swatch });
     pickables.push(canvasMesh);
   }
 
@@ -639,9 +640,10 @@ export async function buildArtworksAndSculptures(
   let maxConcurrent = 12;
   let fullResDist = 20;
   let maxFullCached = 120;
-  const thumbDist = 62; // one wing ahead
+  let thumbDist = 62; // one wing ahead
   let activeAniso = Math.min(8, aniso);
   const pendingSet = new Set<string>();
+  const retryAt = new Map<string, number>(); // failed pictures wait before the next attempt
   let thumbsCount = 0;
   let fullCount = 0;
 
@@ -650,6 +652,11 @@ export async function buildArtworksAndSculptures(
     if (pendingSet.has(key)) return;
     if (target === 'thumb' && mp.loadedLevel !== 'none') return;
     if (target === 'full' && mp.loadedLevel === 'full') return;
+    if (performance.now() < (retryAt.get(key) ?? 0)) {
+      // The large picture did not work: the small one is far better than none
+      if (target === 'full') loadTextureForPainting(mp, 'thumb');
+      return;
+    }
 
     const url = target === 'thumb' && mp.art.thumb ? mp.art.thumb : mp.art.src;
     pendingSet.add(key);
@@ -675,6 +682,7 @@ export async function buildArtworksAndSculptures(
       () => {
         inFlight--;
         pendingSet.delete(key);
+        retryAt.set(key, performance.now() + (target === 'full' ? 20000 : 3000));
       },
     );
   };
@@ -685,8 +693,6 @@ export async function buildArtworksAndSculptures(
     advanceDissolves(now);
     if (now - lastUpdateMs < 140 && thumbsCount + fullCount > 36) return;
     lastUpdateMs = now;
-    if (inFlight >= maxConcurrent) return;
-
     // Sort paintings by distance to visitor; prioritize full-res nearby, thumbs everywhere else
     const candidates = paintings
       .map((mp) => {
@@ -701,7 +707,7 @@ export async function buildArtworksAndSculptures(
       .sort((a, b) => a.rank - b.rank);
 
     const evictFarthestFull = (playerPos: THREE.Vector3) => {
-      if (fullCount <= maxFullCached) return;
+      if (fullCount < maxFullCached) return;
       const loadedFull = paintings
         .filter((mp) => mp.loadedLevel === 'full')
         .map((mp) => {
@@ -711,8 +717,9 @@ export async function buildArtworksAndSculptures(
           return { mp, dist: Math.hypot(dx, dy * 1.8, dz) };
         })
         .sort((a, b) => b.dist - a.dist);
-      for (const { mp } of loadedFull) {
-        if (fullCount <= maxFullCached) break;
+      // A full budget must not keep the paintings in front of the visitor soft
+      for (const { mp, dist } of loadedFull) {
+        if (fullCount < maxFullCached || dist < fullResDist) break;
         mp.loadedLevel = 'none';
         fullCount = Math.max(0, fullCount - 1);
         loadTextureForPainting(mp, 'thumb');
@@ -729,6 +736,14 @@ export async function buildArtworksAndSculptures(
       }
     }
     evictFarthestFull(playerPos);
+    // Give back the memory of rooms left behind
+    for (const { mp, dist } of candidates) {
+      if (dist < thumbDist * 1.2 || mp.loadedLevel === 'none') continue;
+      if (mp.loadedLevel === 'full') fullCount--;
+      else thumbsCount--;
+      mp.loadedLevel = 'none';
+      show(mp.material, mp.swatch);
+    }
   };
 
   return {
@@ -743,6 +758,7 @@ export async function buildArtworksAndSculptures(
       maxConcurrent = profile.artConcurrency;
       fullResDist = profile.artFullDist;
       maxFullCached = profile.maxFullArtTextures;
+      thumbDist = profile.artThumbDist;
       activeAniso = Math.min(profile.maxAnisotropy, aniso);
       lastUpdateMs = 0;
     },

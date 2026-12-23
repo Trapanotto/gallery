@@ -1330,6 +1330,15 @@ body,
 }
 
 @media (max-width: 640px) {
+  /* The painting gets the full width; the arrows move below it */
+  .kh-lightbox {
+    padding: 80px 14px 92px;
+  }
+  .kh-lb-nav {
+    top: auto;
+    bottom: 24px;
+    transform: none;
+  }
   .kh-hide-xs {
     display: none;
   }

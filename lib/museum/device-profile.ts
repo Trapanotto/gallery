@@ -29,6 +29,8 @@ export interface TierProfile {
   artConcurrency: number;
   artFullDist: number;
   maxFullArtTextures: number;
+  /** Paintings farther away than this show only their colour swatch. */
+  artThumbDist: number;
   dustRatio: number;
   weatherRatio: number;
   showPlazaButterflies: boolean;
@@ -63,6 +65,7 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     artConcurrency: 14,
     artFullDist: 24,
     maxFullArtTextures: 200,
+    artThumbDist: 62,
     dustRatio: 1.0,
     weatherRatio: 1.0,
     showPlazaButterflies: true,
@@ -95,6 +98,7 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     artConcurrency: 12,
     artFullDist: 20,
     maxFullArtTextures: 120,
+    artThumbDist: 62,
     dustRatio: 1.0,
     weatherRatio: 1.0,
     showPlazaButterflies: true,
@@ -127,6 +131,7 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     artConcurrency: 8,
     artFullDist: 14,
     maxFullArtTextures: 64,
+    artThumbDist: 62,
     dustRatio: 0.65,
     weatherRatio: 0.6,
     showPlazaButterflies: true,
@@ -157,8 +162,9 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     secondaryLights: false,
     maxAnisotropy: 4,
     artConcurrency: 6,
-    artFullDist: 10,
-    maxFullArtTextures: 32,
+    artFullDist: 7,
+    maxFullArtTextures: 8,
+    artThumbDist: 34,
     dustRatio: 0.35,
     weatherRatio: 0.30,
     showPlazaButterflies: false,
