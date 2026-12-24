@@ -451,6 +451,38 @@ export function createLightingSystem(
   let currentPreset: QualityPreset = 'high';
   let currentMood: LightingMood = 'morning';
   let moodBaseExposure = 0.96;
+  let photoExposure = 1;
+
+  // In the stone halls the eye opens up, while the fill sinks: the sun that falls through the
+  // oculus then stands out against the room instead of drowning in an even grey.
+  // The daylight galleries of the west wing are the brightest rooms of the house. [exposure, fill]
+  const ADAPT: Record<LightingMood, { hall: [number, number]; daylight: [number, number] }> = {
+    morning: { hall: [1.24, 0.62], daylight: [1.14, 1.12] },
+    golden: { hall: [1.12, 0.8], daylight: [1.1, 1.05] },
+    evening: { hall: [1, 1], daylight: [1.05, 1.05] },
+  };
+  let gain = 1;
+  let fill = 1;
+  let adaptedAt = 0;
+  let moodEnvIntensity = 0;
+  let moodHemiIntensity = 0;
+  const lastEye = new THREE.Vector3(1e3, 0, 0);
+  const adaptEye = (settle = false) => {
+    const now = performance.now();
+    const { x, y, z } = camera.position;
+    const inside = y > 0 && z > -36.5;
+    const [toGain, toFill] = inside && Math.abs(x) < 15.5 && z < 16.5 ? ADAPT[currentMood].hall
+      : inside && x < -17.5 && x > -54 && z > -28 && z < 14 ? ADAPT[currentMood].daylight : [1, 1];
+    const jumped = settle || lastEye.distanceToSquared(camera.position) > 9;
+    lastEye.copy(camera.position);
+    const k = jumped ? 1 : 1 - Math.exp(-Math.min(now - adaptedAt, 200) / 700);
+    gain += (toGain - gain) * k;
+    fill += (toFill - fill) * k;
+    adaptedAt = now;
+    renderer.toneMappingExposure = moodBaseExposure * photoExposure * gain;
+    scene.environmentIntensity = moodEnvIntensity * fill;
+    hemi.intensity = moodHemiIntensity * fill;
+  };
 
   const showFillLights = (on: boolean) => { for (const l of secondaryFillLights) l.visible = on; };
 
@@ -587,6 +619,7 @@ export function createLightingSystem(
     const envColors = env.setMood(mood);
     sunLight.position.copy(envColors.sunDir).multiplyScalar(58);
     sunLight.color.copy(envColors.sunColor);
+    arch.setSun(envColors.sunDir);
 
     const oldRT = envRT;
     envRT = buildMoodPMREM(pmrem, mood);
@@ -613,7 +646,7 @@ export function createLightingSystem(
       vaultArea.intensity = 3.0;
       vitrinePinSpot.intensity = 20;
       arch.godRayMat.uniforms.uColor.value.set('#fff0d2');
-      arch.godRayMat.uniforms.uOpacity.value = 0.095;
+      arch.godRayMat.uniforms.uOpacity.value = 0.13;
       arch.skylightGlowMat.emissiveIntensity = 0.52;
       entryLight.color.set('#fff1dd');
       entryLight.intensity = 32;
@@ -717,6 +750,9 @@ export function createLightingSystem(
       bloom.threshold = 1.32;
     }
 
+    moodEnvIntensity = scene.environmentIntensity;
+    moodHemiIntensity = hemi.intensity;
+    adaptEye(true);
     applyAccentMultipliers();
     renderer.shadowMap.needsUpdate = true;
     arch.forceReflectorsRefresh?.();
@@ -735,7 +771,8 @@ export function createLightingSystem(
     if (params.focus !== undefined && uniforms.focus) uniforms.focus.value = params.focus;
     if (params.aperture !== undefined && uniforms.aperture) uniforms.aperture.value = Math.min(params.aperture, 0.0006);
     if (params.exposure !== undefined) {
-      renderer.toneMappingExposure = moodBaseExposure * params.exposure;
+      photoExposure = params.exposure;
+      adaptEye();
     }
     if (params.fov !== undefined) {
       camera.fov = params.fov;
@@ -801,6 +838,7 @@ export function createLightingSystem(
       env.forceLakeReflectorRefresh?.();
     },
     render: () => {
+      adaptEye();
       // Mirrors draw the scene several times a frame; the matrices only change once.
       scene.matrixWorldAutoUpdate = false;
       scene.updateMatrixWorld();

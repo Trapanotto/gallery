@@ -3,8 +3,8 @@ import type { LightingMood } from './architecture-spec.ts';
 
 /** Sun and moon directions match tools/bake/terrain.mjs and tools/bake/sky.ts. */
 export const SUN_DIRECTIONS: Record<LightingMood, [number, number, number]> = {
-  morning: [0.66, 0.46, 0.58],
-  golden: [-0.80, 0.27, 0.46],
+  morning: [0.50, 0.72, 0.71], // through the oculus on to the west stairs
+  golden: [-0.80, 0.33, 0.46],
   evening: [-0.35, 0.34, -0.80],
 };
 

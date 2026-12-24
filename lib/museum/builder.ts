@@ -41,6 +41,7 @@ export interface BuiltArchitecture {
   setQualityTier: (preset: QualityPreset) => void;
   updateVisibility: (camX: number, camZ: number, floorReflectionsEnabled: boolean, camY?: number) => void;
   forceReflectorsRefresh: () => void;
+  setSun: (dir: THREE.Vector3) => void;
   update: (dt: number, time: number, sunDir: THREE.Vector3, sunColor: THREE.Color, playerPos: THREE.Vector3) => void;
   dispose: () => void;
 }
@@ -651,7 +652,14 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     const behind = 0.62 * (1 - THREE.MathUtils.smoothstep(t, 0.84, 1));
     domeShellPts.push(new THREE.Vector2(rad + behind * Math.cos(t * 1.25), y + behind * Math.sin(t * 1.25)));
   }
-  group.add(new THREE.Mesh(trackGeo(new THREE.LatheGeometry(domeShellPts, 96)), domeMat));
+  const domeShell = new THREE.Mesh(trackGeo(new THREE.LatheGeometry(domeShellPts, 96)), domeMat);
+  group.add(domeShell);
+  // The vault keeps the sun out, so that it falls through the oculus alone (seen by the shadow map only)
+  const sunStop = trackMat(new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }));
+  const domeShade = new THREE.Mesh(domeShell.geometry, sunStop);
+  domeShade.castShadow = true;
+  domeShade.userData.skipGTAO = domeShade.userData.skipReflector = domeShade.userData.skipLakeReflector = true;
+  group.add(domeShade);
 
   // Coffers carved into the shell: five rings of three-stepped wells that narrow towards the
   // oculus, every face following the curve of the vault.
@@ -809,8 +817,9 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   sconceWashInst.instanceMatrix.needsUpdate = true;
   group.add(sconceBracketInst, sconceDiffInst, sconceWashInst);
 
-  // Sculptural Volumetric God-Ray Shaft descending from the Oculus onto the Reflecting Pool (airy, zero milky haze!)
-  const godRayGeo = trackGeo(new THREE.CylinderGeometry(DIMENSIONS.ROTUNDA_OCULUS_R - 0.35, 6.4, oculusY + 1.0, 48, 1, true));
+  // Shaft of sunlight through the oculus, slanted along the sun (see setSun) so that it ends in the disc of light
+  const godRayGeo = trackGeo(new THREE.CylinderGeometry(DIMENSIONS.ROTUNDA_OCULUS_R - 0.35, DIMENSIONS.ROTUNDA_OCULUS_R, oculusY, 48, 8, true));
+  godRayGeo.translate(0, -oculusY / 2, 0);
   const godRayMat = trackMat(
     new THREE.ShaderMaterial({
       transparent: true,
@@ -843,7 +852,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         varying vec3 vViewDir;
         void main() {
           float edgeFade = pow(abs(dot(vNormalV, vViewDir)), 1.85);
-          float vertFade = smoothstep(0.0, 0.28, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
+          float vertFade = smoothstep(0.0, 0.20, vUv.y) * smoothstep(1.0, 0.93, vUv.y);
           float streak = 0.45 + 0.55 * smoothstep(0.25, 0.90, 0.5 + 0.5 * sin(vUv.x * 31.4159 + uTime * 0.14) * sin(vUv.x * 18.849 - uTime * 0.09 + 1.2));
           float alpha = edgeFade * vertFade * streak * uOpacity;
           gl_FragColor = vec4(uColor, alpha);
@@ -852,9 +861,13 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     }),
   );
   const godRay = new THREE.Mesh(godRayGeo, godRayMat);
-  godRay.position.set(0.6, oculusY / 2, -0.5);
-  godRay.rotation.z = -0.06;
-  godRay.rotation.x = 0.05;
+  godRay.matrixAutoUpdate = false;
+  godRay.frustumCulled = false;
+  const setSun = (dir: THREE.Vector3) => {
+    const kx = dir.x / dir.y, kz = dir.z / dir.y;
+    godRay.matrix.set(1, kx, 0, 0, 0, 1, 0, oculusY, 0, kz, 1, 0, 0, 0, 0, 1);
+    godRay.matrixWorldNeedsUpdate = true;
+  };
   godRay.userData.skipGTAO = true;
   group.add(godRay);
 
@@ -1248,13 +1261,56 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   for (const sx of [-2.4, 2.4]) addBox(0.06, 0.012, 26.8, sx, 0.0, -24.0, mats.brass);
 
   // Apse side enclosure walls butted cleanly (zero overlap!)
+  const linkY = DIMENSIONS.MEZZ_Y;
+  const linkTop = linkY + 3.3;
   for (const s of [-1, 1]) {
-    addBox(0.55, DIMENSIONS.APSE_HEIGHT, 12.4, s * 14.3, DIMENSIONS.APSE_HEIGHT / 2, -31.8, mats.travertine, true, true);
-    addBox(0.75, DIMENSIONS.APSE_HEIGHT + 0.5, 17.5, s * 14.3, (DIMENSIONS.APSE_HEIGHT + 0.5) / 2, -16.8, mats.travertine, true, true);
+    const wallTop = DIMENSIONS.APSE_HEIGHT + 0.5;
+    addBox(0.55, DIMENSIONS.APSE_HEIGHT, 11.8, s * 14.3, DIMENSIONS.APSE_HEIGHT / 2, -32.1, mats.travertine, true, true);
+    addBox(0.75, wallTop, 13.95, s * 14.3, wallTop / 2, -15.025, mats.travertine, true, true);
+    // Doorway at the head of the stairs (z in [-26.2, -22.0]), through which the skybridge reaches the upper galleries
+    addBox(0.75, linkY - 0.4, 4.2, s * 14.3, (linkY - 0.4) / 2, -24.1, mats.travertine, true, true);
+    addBox(0.75, wallTop - linkTop, 4.2, s * 14.3, (wallTop + linkTop) / 2, -24.1, mats.travertine, true, true);
+    for (const z of [-26.17, -22.03]) addBox(0.83, linkTop - linkY, 0.07, s * 14.3, (linkTop + linkY) / 2, z, mats.bronzeDark, false, true);
+    addBox(0.83, 0.07, 4.2, s * 14.3, linkTop - 0.035, -24.1, mats.bronzeDark, false, true);
+    // The link itself: glazed towards the lake, stone towards the plaza, flat roof
+    addBox(3.08, linkTop - linkY + 0.4, 0.3, s * 16.21, (linkTop + linkY - 0.4) / 2, -21.85, mats.travertine, true, true);
+    addBox(3.08, 0.3, 4.76, s * 16.21, linkTop + 0.15, -24.08, mats.travertineDark, true, true);
+    addBox(2.2, 0.03, 0.12, s * 16.21, linkTop - 0.012, -24.1, warmCoveMat);
+    addBox(3.08, linkTop - linkY, 0.03, s * 16.21, (linkTop + linkY) / 2, -26.3, mats.glassLowIron, false, false);
+    addBox(3.08, 0.42, 0.24, s * 16.21, linkY - 0.21, -26.32, mats.travertineDark, true, true);
+    for (const x of [14.72, 16.21, 17.7]) addBox(0.06, linkTop - linkY, 0.12, s * x, (linkTop + linkY) / 2, -26.3, mats.bronzeDark, true, true);
+    addBox(3.08, 0.07, 0.12, s * 16.21, linkTop - 0.035, -26.3, mats.bronzeDark, true, true);
   }
   // North Apse Coffered Ceiling (starts cleanly NORTH of the Rotunda dome shell — zero dome clipping!)
   addBox(30.0, 0.6, 21.8, 0, DIMENSIONS.APSE_HEIGHT + 0.3, -26.8, mats.cofferedConcrete, true, true);
-  for (const bz of [-17.5, -22.0, -26.5, -31.0, -35.5]) {
+  // The two corners between that ceiling and the round drum, and the drum itself up to the ceiling
+  const drumR = DIMENSIONS.ROTUNDA_OUTER_R + 0.6;
+  for (const s of [-1, 1]) {
+    const x0 = Math.sqrt(drumR * drumR - 15.9 * 15.9), x1 = 14.9;
+    const corner = new THREE.Shape();
+    corner.moveTo(s * x0, -15.9);
+    corner.lineTo(s * x1, -15.9);
+    for (let i = 0; i <= 16; i++) {
+      const x = x1 + (x0 - x1) * (i / 16);
+      corner.lineTo(s * x, -Math.sqrt(drumR * drumR - x * x));
+    }
+    const geo = trackGeo(new THREE.ExtrudeGeometry(corner, { depth: 0.6, bevelEnabled: false }));
+    geo.rotateX(Math.PI / 2);
+    geo.translate(0, DIMENSIONS.APSE_HEIGHT + 0.6, 0);
+    const uv = geo.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 30, uv.getY(i) / 22);
+    const m = new THREE.Mesh(geo, mats.cofferedConcrete);
+    m.castShadow = m.receiveShadow = true;
+    group.add(m);
+  }
+  for (let i = 0; i < segCount; i++) {
+    const a = (i + 0.5) * ((2 * Math.PI) / segCount);
+    const r = drumR - 0.2 + (i % 2) * 0.004;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (z > -8 || Math.abs(x) > 14.9) continue;
+    pushDrumBox((2 * Math.PI * drumR) / segCount + 0.06, 2.7, 0.4, x, DIMENSIONS.APSE_HEIGHT - 1.3, z, -a + Math.PI / 2, mats.travertine, true, true);
+  }
+  for (const bz of [-18.6, -22.8, -27.0, -31.2, -35.4]) {
     addBox(29.0, 0.55, 0.55, 0, DIMENSIONS.APSE_HEIGHT - 0.28, bz, mats.travertineDark);
   }
 
@@ -1438,7 +1494,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
 
   // North Alpine Mezzanine Skybridge (y = 5.6m, z in [-26.2, -22.0], x in [-18.2, +18.2])
   addBox(DIMENSIONS.SKYBRIDGE_X_HALF * 2, 0.42, 4.2, 0, DIMENSIONS.MEZZ_Y - 0.21, -24.1, mats.travertineDark, true, true);
-  addBox(DIMENSIONS.SKYBRIDGE_X_HALF * 2 - 0.5, 0.026, 3.8, 0, DIMENSIONS.MEZZ_Y + 0.015, -24.1, mats.oakParquet, false, true);
+  addWorldUVFloorBox(DIMENSIONS.SKYBRIDGE_X_HALF * 2 - 0.5, 0.026, 3.8, 0, DIMENSIONS.MEZZ_Y + 0.015, -24.1, mats.oakParquet, 1 / 28);
   // Glass guardrails along North & South edges of Skybridge (skip stair openings on South edge!)
   addBox(20.6, 0.06, 0.09, 0, DIMENSIONS.MEZZ_Y + 1.08, -22.05, mats.brass);
   addBox(20.6, 1.0, 0.03, 0, DIMENSIONS.MEZZ_Y + 0.54, -22.05, mats.glassLowIron);
@@ -1496,6 +1552,11 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     addBox(0.48, H, 9.4, s * DIMENSIONS.WING_X_INNER, H / 2, 9.3, wallMat, true, true);
     // North bay: z in [-22.0, -4.6] (Skybridge opens at z in [-26.2, -22.0] on mezzanine!)
     addBox(0.48, H, 17.4, s * DIMENSIONS.WING_X_INNER, H / 2, -13.3, wallMat, true, true);
+    // Upper wall round the skybridge doorway
+    addBox(0.48, H - DIMENSIONS.MEZZ_Y, 2.0, s * DIMENSIONS.WING_X_INNER, (H + DIMENSIONS.MEZZ_Y) / 2, -27.2, wallMat, true, true);
+    addBox(0.48, H - linkTop, 4.2, s * DIMENSIONS.WING_X_INNER, (H + linkTop) / 2, -24.1, wallMat, true, true);
+    for (const z of [-26.17, -22.03]) addBox(0.56, linkTop - linkY, 0.07, s * DIMENSIONS.WING_X_INNER, (linkTop + linkY) / 2, z, trimMat, false, true);
+    addBox(0.56, 0.07, 4.2, s * DIMENSIONS.WING_X_INNER, linkTop - 0.035, -24.1, trimMat, false, true);
     // Ground-floor fill under Skybridge end so GF stays cleanly closed
     addBox(0.48, DIMENSIONS.MEZZ_Y, 6.2, s * DIMENSIONS.WING_X_INNER, DIMENSIONS.MEZZ_Y / 2, -25.0, wallMat, true, true);
 
@@ -1545,6 +1606,14 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       addBox(36.0, 0.25, 13.0, cx, H + 0.12, 7.5, mats.plasterWarm);
       addBox(12.0, 0.25, 14.0, s * 48.0, H + 0.12, -6.0, mats.plasterWarm);
       addBox(12.0, 0.25, 14.0, s * 24.0, H + 0.12, -6.0, mats.plasterWarm);
+      // Frosted skylights spread the daylight: direct sun reaches the galleries through the courtyard glass only
+      for (const [w, d, x, z] of [[36.2, 15.2, cx, -20.5], [36.2, 13.2, cx, 7.5], [12.2, 14, s * 48.0, -6], [12.2, 14, s * 24.0, -6]]) {
+        const lid = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, 0.1, d)), sunStop);
+        lid.position.set(x, H + 0.12, z);
+        lid.castShadow = true;
+        lid.userData.skipGTAO = lid.userData.skipReflector = lid.userData.skipLakeReflector = true;
+        group.add(lid);
+      }
       // Recessed daylight skylight bays with warm timber louver baffles
       for (const lx of [-48, -36, -24]) {
         for (const lz of [-21, 7.5]) {
@@ -2202,13 +2271,18 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     const bt = makeBannerTex(top, main, bg, ink);
     const bm = new THREE.Mesh(
       trackGeo(new THREE.PlaneGeometry(0.92, 3.4)),
-      trackMat(new THREE.MeshStandardMaterial({ map: bt, roughness: 0.88, metalness: 0.02, side: THREE.DoubleSide })),
+      trackMat(new THREE.MeshStandardMaterial({ map: bt, roughness: 0.88, metalness: 0.02 })),
     );
     bm.position.set(bx, 7.9, bz);
     bm.castShadow = false;
     bm.userData.skipReflector = true;
     bannerMeshes.push(bm);
     group.add(bm);
+    const back = new THREE.Mesh(bm.geometry, bm.material); // printed on both sides
+    back.rotation.y = Math.PI;
+    back.position.z = -0.004;
+    back.userData.skipReflector = true;
+    bm.add(back);
     const rTop = new THREE.CylinderGeometry(0.022, 0.022, 1.06, 10).rotateZ(Math.PI / 2); rTop.translate(bx, 9.6, bz); bannerRodGeos.push(rTop);
     const rBot = new THREE.CylinderGeometry(0.022, 0.022, 1.06, 10).rotateZ(Math.PI / 2); rBot.translate(bx, 6.2, bz); bannerRodGeos.push(rBot);
     const cL = new THREE.CylinderGeometry(0.006, 0.006, 4.1, 6); cL.translate(bx - 0.42, 11.65, bz); bannerCableGeos.push(cL);
@@ -2569,6 +2643,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       // Cull hidden interior WC/Vault rooms unless approaching Entry Portico doors or inside!
       sanctuary.group.visible = inInterior && (inSanctuary || (camZ > 15.0 && Math.abs(camX) < 18));
     },
+    setSun,
     forceReflectorsRefresh: () => {
       for (const p of pools) p.forceNextRender?.();
       for (const fr of floorReflectors) fr.forceNextRender?.();

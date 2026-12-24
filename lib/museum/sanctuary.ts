@@ -705,8 +705,8 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   // =========================================================================
   addBox(9.2, 0.3, 8.2, -13.1, -0.15, 20.9, vaultFloorMat, false, true);
   addBox(9.6, 0.32, 8.4, -13.1, H + 0.16, 20.9, vaultWallMat, true, true);
-  addBox(9.6, H, 0.45, -13.1, H / 2, 17.0, vaultWallMat, true, true);
-  addBox(9.6, H, 0.45, -13.1, H / 2, 24.85, vaultWallMat, true, true);
+  addBox(9.4, H, 0.45, -13.2, H / 2, 17.0, vaultWallMat, true, true);
+  addBox(9.4, H, 0.45, -13.2, H / 2, 24.85, vaultWallMat, true, true);
   addBox(9.4, H + 0.1, 0.16, -13.0, H / 2, 25.18, mats.travertine, true, true); // Exterior South facade cladding
   const vaultBackWallMat = track(vaultWallMat.clone());
   if (vaultBackWallMat.map) { vaultBackWallMat.map = vaultBackWallMat.map.clone(); vaultBackWallMat.map.repeat.set(1.0, 1.0); vaultBackWallMat.map.needsUpdate = true; track(vaultBackWallMat.map); }
