@@ -13,6 +13,7 @@ import type { MaterialLibrary } from './materials.ts';
 import { createReflectivePool, type AnimatedWaterSurface } from './water.ts';
 import { createPolishedFloor, createRoomProbe, type PolishedFloor } from './polished-floor.ts';
 import { createGlassSheen } from './glass.ts';
+import { createCeilingDetail } from './ceiling.ts';
 import { buildSculpturalTree, createBotanicalSprigTexture, createCourtyardFoliage, type FoliageSystem } from './foliage.ts';
 import { createMuseumFurnishings } from './furnishings.ts';
 import { mergeStatic } from './merge-static.ts';
@@ -2163,6 +2164,13 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   };
   const oakSheen = sheen(-36, 0, true), oakSheenUp = sheen(-36, top, true), basaltSheenUp = sheen(36, top, false);
 
+  // Boards, air outlets and hatches on the otherwise blank ceilings
+  const ceilings = [-36, 36].map((x) => createCeilingDetail({
+    shape: new THREE.ShapeGeometry(oneiricShape), height: DIMENSIONS.WING_GF_CEILING - 0.004, position: [x, -7], half: [17.75, 20.75], hole: [0, 1, 6, 7], ink: x < 0 ? 0.3 : 0.45,
+  }));
+  ceilings.push(createCeilingDetail({ shape: new THREE.PlaneGeometry(17, 9), height: DIMENSIONS.ENTRY_HEIGHT - 0.004, position: [0, 20.5], half: [8.5, 4.5], board: [1.8, 0.9] }));
+  for (const c of ceilings) { trackGeo(c.geometry); trackMat(c.material as THREE.ShaderMaterial); group.add(c); }
+
   // Glass that answers: the lake front from the terrace and, at night, from the hall; the planted court
   const flat = (w: number, h: number, x: number, y: number, z: number, turn: number) =>
     new THREE.PlaneGeometry(w, h).rotateY(turn).translate(x, y, z);
@@ -2809,6 +2817,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       rotFloorRefl.mesh.visible = floorReflEnabled && inInterior && !inSanctuary && !onUpper && Math.abs(camX) < 24;
       oneiricFloorRefl.mesh.visible = floorReflEnabled && inInterior && !inSanctuary && !onUpper && camX > 10;
       const inside = inInterior && !inSanctuary;
+      ceilings[0].visible = inside && camX < 0;
+      ceilings[1].visible = inside && camX > 0;
       courtGlass.visible = oakSheen.mesh.visible = inside && !onUpper && camX < -10;
       courtGlassUp.visible = oakSheenUp.mesh.visible = inside && onUpper && camX < -10;
       glassOutside.visible = camZ < DIMENSIONS.APSE_Z_MIN;

@@ -238,7 +238,7 @@ export const BENCHES: BenchSpec[] = [
 export interface FurnitureSpec {
   kind: 'sofa' | 'club' | 'rug' | 'low-table' | 'side-table' | 'floor-lamp' | 'reading-table' | 'guard' | 'coat-rail' | 'umbrella-stand'
     | 'doormat' | 'easel' | 'stool' | 'crate' | 'ladder' | 'trolley' | 'pier-things' | 'extinguisher' | 'exit-sign' | 'tree' | 'plant' | 'cafe' | 'tapestry' | 'archive' | 'basket'
-    | 'pushchair' | 'kids-table' | 'leaflets' | 'bar-cart' | 'pot';
+    | 'pushchair' | 'kids-table' | 'leaflets' | 'bar-cart' | 'pot' | 'lockers' | 'guide-board' | 'desk-chair';
   x: number;
   y: number;
   z: number;
@@ -263,8 +263,9 @@ export const FURNITURE: FurnitureSpec[] = (() => {
     easel: [0.7, 0.8], stool: [0.36, 0.36], crate: [1.8, 1.0], ladder: [0.6, 0.95], trolley: [0.85, 0.5], 'pier-things': [0.5, 0.3],
     extinguisher: [0.2, 0.2], 'exit-sign': [0.1, 0.5], tree: [1.0, 1.0], plant: [0.55, 0.55], cafe: [1.5, 1.5], tapestry: [2.9, 0.1], archive: [2.1, 0.45], basket: [0.42, 0.42],
     pushchair: [0.6, 0.95], 'kids-table': [1.7, 1.7], leaflets: [0.6, 0.45], 'bar-cart': [1.0, 0.5], pot: [0.5, 0.5],
+    lockers: [2.7, 0.5], 'guide-board': [2.3, 0.1], 'desk-chair': [0.6, 0.6],
   };
-  const open = new Set<FurnitureSpec['kind']>(['rug', 'doormat', 'pier-things', 'extinguisher', 'exit-sign', 'tapestry']);
+  const open = new Set<FurnitureSpec['kind']>(['rug', 'doormat', 'pier-things', 'extinguisher', 'exit-sign', 'tapestry', 'guide-board']);
   const add = (kind: FurnitureSpec['kind'], x: number, y: number, z: number, rot: number, wing: FurnitureSpec['wing'], more: Partial<FurnitureSpec> = {}) =>
     list.push({ kind, x, y, z, rot, wing, w: size[kind][0], d: size[kind][1], open: open.has(kind), ...more });
   const turn = Math.PI / 2;
@@ -273,6 +274,9 @@ export const FURNITURE: FurnitureSpec[] = (() => {
   add('doormat', 0, 0.012, 23.6, 0, 'shared');
   add('rug', 0, 0, 19.7, turn, 'shared', { variant: 5, w: 5.4, d: 3.0 });
   add('coat-rail', -5.3, 0, 24.1, 0, 'shared');
+  add('lockers', 5.0, 0, 24.72, Math.PI, 'shared');
+  add('guide-board', -8.46, 1.3, 23.3, turn, 'shared');
+  add('desk-chair', 5.9, 0.024, 17.35, 0.5, 'shared');
   add('umbrella-stand', -3.9, 0, 24.2, 0, 'shared');
   for (const s of [-1, 1]) {
     for (const z of [18.2, 23.8]) add(z > 20 ? 'pot' : 'plant', s * 7.2, 0, z, s * 5 + z * 0.3, 'shared', { variant: s < 0 ? 1 : 2 });

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sortedBySize } from './small-things.ts';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { FURNITURE, PARTITION_WALLS, type FurnitureSpec } from './architecture-spec.ts';
+import { CATEGORIES, FURNITURE, PARTITION_WALLS, type FurnitureSpec } from './architecture-spec.ts';
 import type { MaterialLibrary } from './materials.ts';
 
 /**
@@ -10,7 +10,7 @@ import type { MaterialLibrary } from './materials.ts';
  * reading tables, coats, bags, cups, a hang in progress. Each room is drawn in about ten calls,
  * because colour is carried by the vertices and all pieces share a few materials.
  */
-type Surface = 'cloth' | 'matte' | 'gloss' | 'wood' | 'brass' | 'dark' | 'shade' | 'shadow' | 'glow' | 'wear' | 'wear-dark' | 'grime' | 'wallgrime' | 'grille' | 'tapestry' | `rug${number}` | 'print';
+type Surface = 'cloth' | 'matte' | 'gloss' | 'wood' | 'brass' | 'dark' | 'shade' | 'shadow' | 'glow' | 'wear' | 'wear-dark' | 'grime' | 'wallgrime' | 'grille' | 'tapestry' | `rug${number}` | 'print' | 'guide';
 type Wing = FurnitureSpec['wing'];
 
 const TONES = {
@@ -254,6 +254,48 @@ function printTexture() {
     ctx.beginPath(); ctx.moveTo(204, 916); ctx.lineTo(192, 952); ctx.lineTo(218, 966); ctx.lineTo(214, 994); ctx.moveTo(192, 952); ctx.lineTo(172, 974); ctx.lineTo(150, 972); ctx.moveTo(204, 922); ctx.lineTo(236, 934); ctx.moveTo(200, 920); ctx.lineTo(172, 930); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(112, 940); ctx.lineTo(48, 940); ctx.moveTo(74, 912); ctx.lineTo(46, 940); ctx.lineTo(74, 968); ctx.stroke();
     lines(740, 850, 230, 9, 14);
+  });
+}
+
+/** The plan of the house by the entrance: both floors, the names of the rooms, where one stands. */
+function guideTexture() {
+  return canvasTexture(1448, 936, (ctx) => {
+    ctx.fillStyle = '#1c2126'; ctx.fillRect(0, 0, 1448, 936);
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#f0e8d8'; ctx.font = '600 54px Georgia, serif'; ctx.fillText('Orientierung', 60, 92);
+    ctx.fillStyle = '#c4a46a'; ctx.fillRect(60, 116, 1328, 2);
+    const px = (x: number) => 724 + x * 8.6;
+    for (const floor of [0, 1]) {
+      const cy = floor ? 300 : 620, pz = (z: number) => cy + z * 4.7;
+      ctx.fillStyle = '#c4a46a'; ctx.font = '600 24px Arial, sans-serif'; ctx.fillText(floor ? 'OBERGESCHOSS' : 'ERDGESCHOSS', 60, pz(-28) + 4);
+      ctx.strokeStyle = '#d9cfbb'; ctx.lineWidth = 3; ctx.fillStyle = '#2a3138';
+      for (const s of [-1, 1]) {
+        const x0 = px(s < 0 ? -54 : 18), w = 36 * 8.6;
+        ctx.fillRect(x0, pz(-28), w, 42 * 4.7); ctx.strokeRect(x0, pz(-28), w, 42 * 4.7);
+        ctx.fillStyle = s < 0 ? '#3f5a48' : '#26394a'; ctx.fillRect(px(s * 36 - 6), pz(-13), 12 * 8.6, 14 * 4.7); ctx.fillStyle = '#2a3138';
+      }
+      ctx.beginPath(); ctx.ellipse(px(0), pz(0), 16.6 * 8.6, 16.6 * 4.7, 0, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.rect(px(-9.6), pz(-28), 19.2 * 8.6, 14 * 4.7); ctx.fill(); ctx.stroke();
+      if (!floor) { ctx.beginPath(); ctx.rect(px(-8.5), pz(15.6), 17 * 8.6, 9.4 * 4.7); ctx.fill(); ctx.stroke(); }
+      for (const c of CATEGORIES.filter((k) => k.floor === floor)) {
+        const s = c.wing === 'helvetia' ? -1 : 1;
+        const [lx, lz] = [[27, 9.5], [39, 5.6], [48, -1.5], [48, -18], [33, -22.5]][c.salonIndex] ?? [36, 0];
+        ctx.beginPath(); ctx.arc(px(s * lx), pz(lz), 15, 0, 7); ctx.fillStyle = c.accent; ctx.fill();
+        ctx.fillStyle = '#14181c'; ctx.font = '700 18px Arial, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(String(c.id + 1), px(s * lx), pz(lz) + 7); ctx.textAlign = 'left';
+      }
+      if (!floor) {
+        ctx.fillStyle = '#d9583c'; ctx.beginPath(); ctx.arc(px(-6.6), pz(22), 9, 0, 7); ctx.fill();
+      }
+    }
+    ctx.font = '19px Arial, sans-serif';
+    const names = [...CATEGORIES].sort((a, b) => a.id - b.id);
+    names.forEach((c, i) => {
+      const x = 60 + Math.floor(i / 5) * 336, y = 782 + (i % 5) * 30;
+      ctx.fillStyle = c.accent; ctx.beginPath(); ctx.arc(x + 9, y - 6, 9, 0, 7); ctx.fill();
+      ctx.fillStyle = '#e6decf'; ctx.fillText(`${c.id + 1}  ${c.name}`, x + 28, y, 296);
+    });
+    ctx.fillStyle = '#d9583c'; ctx.beginPath(); ctx.arc(1176, 82, 9, 0, 7); ctx.fill();
+    ctx.fillStyle = '#e6decf'; ctx.font = '22px Arial, sans-serif'; ctx.fillText('Sie sind hier', 1196, 90);
   });
 }
 
@@ -943,6 +985,44 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
       at(-0.55, h - 0.02, 0, () => box(0.5, 0.26, 0.32, 0, 0.13, 0, 'matte', '#8b6a40', 0.006));
       at(0.45, h - 0.02, 0.02, () => vase('#5d4634'));
     },
+    lockers: () => {
+      const cols = 6, rows = 4, cw = 0.45, ch = 0.44;
+      shadow(3.1, 1.1);
+      box(cols * cw + 0.04, 0.08, 0.42, 0, 0.04, 0, 'dark');
+      box(cols * cw + 0.03, rows * ch + 0.03, 0.44, 0, 0.09 + (rows * ch) / 2, -0.01, 'matte', '#33403f');
+      box(cols * cw + 0.08, 0.03, 0.5, 0, 0.12 + rows * ch, 0, 'wood');
+      for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
+        const x = (c - (cols - 1) / 2) * cw, y = 0.095 + (r + 0.5) * ch, n = c * rows + r;
+        if (n === 9) { // left open, a bag inside
+          box(cw - 0.05, ch - 0.05, 0.004, x, y, 0.212, 'dark');
+          at(x - cw / 2 + 0.01, y, 0.215, () => { box(cw - 0.012, ch - 0.012, 0.018, cw / 2, 0, 0, 'matte', '#5d6f66', 0.004); box(0.03, 0.05, 0.02, cw - 0.06, 0, 0.012, 'brass', undefined, 0.004); }, -1.9);
+          box(0.26, 0.24, 0.05, x + 0.02, y - 0.07, 0.2, 'cloth', '#8a4f35', 0.03);
+          continue;
+        }
+        box(cw - 0.012, ch - 0.012, 0.018, x, y, 0.219, 'matte', n % 7 === 3 ? '#6b7d74' : '#5d6f66', 0.004);
+        box(0.05, 0.035, 0.003, x, y + 0.13, 0.2295, 'matte', '#e8e2d2');
+        put(new THREE.CylinderGeometry(0.014, 0.014, 0.016, 16).rotateX(Math.PI / 2).translate(x + 0.16, y, 0.232), 'brass');
+        if ((n * 7) % 5 > 1) { bar([x + 0.16, y, 0.242], [x + 0.16, y - 0.055, 0.245], 0.002, 'brass'); box(0.024, 0.038, 0.004, x + 0.16, y - 0.07, 0.246, 'matte', '#a3392c', 0.002); }
+        for (let k = -1; k <= 1; k++) box(0.09, 0.005, 0.002, x, y - 0.13 - k * 0.018, 0.2285, 'dark');
+      }
+      at(-0.8, 0.135 + rows * ch, 0, () => box(0.4, 0.16, 0.28, 0, 0.08, 0, 'cloth', '#6d7059', 0.05), 0.3);
+      at(0.55, 0.135 + rows * ch, 0.02, () => { rod(0.115, 0.1, 0, 0.05, 0, 'cloth', '#c9bda4', 0.1, 28); rod(0.17, 0.008, 0, 0.004, 0, 'cloth', '#c9bda4', 0.17, 32); }, 0);
+    },
+    'guide-board': () => {
+      box(2.3, 1.5, 0.03, 0, 0.75, 0, 'dark', undefined, 0.004);
+      const g = new THREE.PlaneGeometry(2.26, 1.46).translate(0, 0.75, 0.017);
+      put(g, 'guide', '#ffffff', true);
+      for (const s of [-1, 1]) for (const y of [0.06, 1.44]) put(new THREE.CylinderGeometry(0.014, 0.014, 0.012, 16).rotateX(Math.PI / 2).translate(s * 1.09, y, 0.02), 'brass');
+    },
+    'desk-chair': () => {
+      shadow(0.95, 0.95);
+      for (let i = 0; i < 5; i++) { const a = i * 1.257; bar([0, 0.09, 0], [Math.cos(a) * 0.28, 0.055, Math.sin(a) * 0.28], 0.015, 'dark'); put(new THREE.SphereGeometry(0.028, 12, 8).translate(Math.cos(a) * 0.28, 0.028, Math.sin(a) * 0.28), 'dark'); }
+      rod(0.024, 0.36, 0, 0.27, 0, 'dark');
+      box(0.48, 0.07, 0.46, 0, 0.485, 0, 'cloth', '#6b4630', 0.03);
+      at(0, 0.82, -0.24, () => box(0.43, 0.46, 0.05, 0, 0, 0, 'cloth', '#6b4630', 0.024), 0, -0.13);
+      bar([0, 0.44, -0.18], [0, 0.72, -0.28], 0.014, 'dark');
+      at(0, 1.05, -0.275, () => drape(0.42, 0.2, 0.3, '#3b4652', 0.1, 2), 0, -0.1);
+    },
     'exit-sign': () => {
       box(0.05, 0.22, 0.5, 0, 0, 0, 'matte', '#e4e0d6', 0.01);
       for (const s of [-1, 1]) {
@@ -1030,6 +1110,12 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
   wear(6.4, 7.6, 0, 20.9);
   // The reception desk in use
   at(5.35, 1.092, 18.2, () => {
+    box(0.36, 0.016, 0.13, 0.62, 0.008, -0.3, 'matte', '#d8d4ca', 0.005);
+    for (let r = 0; r < 4; r++) box(0.33, 0.004, 0.02, 0.62, 0.018, -0.345 + r * 0.028, 'matte', '#f0ece2');
+    box(0.06, 0.028, 0.1, 0.9, 0.014, -0.3, 'matte', '#2b2d30', 0.012);
+    at(-0.82, 0, -0.22, () => { box(0.1, 0.02, 0.16, 0, 0.02, 0, 'dark', undefined, 0.008); box(0.075, 0.003, 0.05, 0, 0.032, -0.035, 'gloss', '#4f6f73'); }, -0.4);
+    box(0.2, 0.13, 0.13, -0.5, 0.065, -0.28, 'wood', undefined, 0.006);
+    for (let i = 0; i < 5; i++) box(0.17, 0.12, 0.0025, -0.5, 0.12, -0.315 + i * 0.016, 'matte', i % 2 ? '#e8e2d2' : '#c9bda4');
     at(1.02, 0, 0.18, cup, 0.6);
     at(-0.48, 0, 0.2, () => { print('label', new THREE.PlaneGeometry(0.21, 0.297).rotateX(-Math.PI / 2).translate(0, 0.003, 0)); bar([0.13, 0.006, -0.05], [0.16, 0.006, 0.08], 0.004, 'dark'); }, 0.15);
     for (let i = 0; i < 6; i++) at(-1.13 + i * 0.012, 0.002 + i * 0.003, 0.24, () => box(0.1, 0.002, 0.21, 0, 0, 0, 'matte', i % 2 ? '#7a3c2f' : '#e3dac6'), -0.25 + i * 0.09);
@@ -1113,6 +1199,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     brass: mats.brass,
     dark: mats.bronzeDark,
     shade: track(new THREE.MeshStandardMaterial({ color: '#e8d6b4', emissive: '#ffc887', emissiveIntensity: 0.85, roughness: 0.9, side: THREE.DoubleSide })),
+    guide: track(new THREE.MeshStandardMaterial({ map: track(guideTexture()), roughness: 0.55, envMapIntensity: 0.5 })),
     print: track(new THREE.MeshStandardMaterial({ map: sheet, roughness: 0.9, envMapIntensity: 0.5 })),
     shadow: track(new THREE.MeshBasicMaterial({ map: mats.contactShadowTex, transparent: true, depthWrite: false, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })),
     glow: track(new THREE.MeshBasicMaterial({ map: track(radialTexture([[0, 'rgba(255,205,140,0.5)'], [0.45, 'rgba(255,190,120,0.17)'], [1, 'rgba(255,180,100,0)']])), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })),
