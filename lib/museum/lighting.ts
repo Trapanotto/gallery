@@ -57,6 +57,7 @@ export interface LightingSystem {
   refreshShadows: () => void;
   refreshGtaoCache: () => void;
   resetTemporalHistory: () => void;
+  setCarriedDepth: (metres: number) => void;
   getAAAPipelineStats: () => AAAPipelineStats;
   resize: (w: number, h: number) => void;
   /** Lowers the internal resolution (0.7–1) when a device cannot keep up. */
@@ -847,6 +848,7 @@ export function createLightingSystem(
     refreshShadows: () => { renderer.shadowMap.needsUpdate = true; },
     refreshGtaoCache,
     resetTemporalHistory: () => taaPass.resetHistory(),
+    setCarriedDepth: (metres) => { taaPass.carriedDepth = metres; },
     getAAAPipelineStats: () => ({
       hdriReady,
       taaEnabled: taaPass.enabled && taaPass.taaEnabled,

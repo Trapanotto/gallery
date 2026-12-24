@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createAlpineLakeSurface, type AnimatedWaterSurface } from './water.ts';
 import { loadPHModel } from './ph-models.ts';
 import { mergeStatic } from './merge-static.ts';
+import { createRower, GRIP_Z } from './rower.ts';
 import { createLandscape, type HeightField } from './landscape.ts';
 import { SUN_DIRECTIONS } from './outdoor-shading.ts';
 import { textures } from './texture-stream.ts';
@@ -530,9 +531,9 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     boatGroup.add(slat);
   }
   // Twin honey-ash wooden oars with sculpted tapered bevel blades & leather grips in U-shaped brass oarlocks!
-  const oarShaftGeo = new THREE.CylinderGeometry(0.023, 0.020, 1.66, 10);
+  const oarShaftGeo = new THREE.CylinderGeometry(0.0185, 0.0205, 2.3, 14);
   oarShaftGeo.rotateX(Math.PI * 0.5);
-  const oarGripGeo = new THREE.CylinderGeometry(0.027, 0.026, 0.26, 10);
+  const oarGripGeo = new THREE.CylinderGeometry(0.0225, 0.0215, 0.26, 18);
   oarGripGeo.rotateX(Math.PI * 0.5);
   const bladeShape = new THREE.Shape();
   bladeShape.moveTo(-0.024, 0);
@@ -545,7 +546,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   oarBladeGeo.translate(0, -0.006, 0);
   const oarLockGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.115, 10);
   const oarHornGeo = new THREE.TorusGeometry(0.042, 0.010, 6, 12, Math.PI);
-  const oarPommelGeo = new THREE.SphereGeometry(0.0275, 12, 8);
+  const oarPommelGeo = new THREE.SphereGeometry(0.0245, 20, 14);
   const oarFerruleGeo = new THREE.CylinderGeometry(0.0285, 0.0285, 0.026, 12);
   oarFerruleGeo.rotateX(Math.PI * 0.5);
   boatExtraGeos.push(oarShaftGeo, oarGripGeo, oarBladeGeo, oarLockGeo, oarHornGeo, oarPommelGeo, oarFerruleGeo);
@@ -560,26 +561,31 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     boatGroup.add(lock, horn);
     pivot.position.set(side * 0.56, 0.535, 0.04);
     const oar = new THREE.Mesh(oarShaftGeo, oarAshMat);
-    oar.position.set(0, 0.012, -0.68);
+    oar.position.set(0, 0.012, -0.61);
     oar.castShadow = true;
     const grip = new THREE.Mesh(oarGripGeo, oarGripMat);
-    grip.position.set(0, 0.012, 0.20);
+    grip.position.set(0, 0.012, GRIP_Z);
     grip.castShadow = true;
     const pommel = new THREE.Mesh(oarPommelGeo, oarGripMat);
-    pommel.position.set(0, 0.012, 0.33);
+    pommel.position.set(0, 0.012, GRIP_Z + 0.13);
     pommel.castShadow = true;
     const ferrule = new THREE.Mesh(oarFerruleGeo, telBrassMat);
-    ferrule.position.set(0, 0.012, 0.075);
+    ferrule.position.set(0, 0.012, GRIP_Z - 0.125);
     const blade = new THREE.Mesh(oarBladeGeo, oarAshMat);
-    blade.position.set(0, 0.012, -0.96);
+    blade.position.set(0, 0.012, -1.21);
     blade.castShadow = true;
     pivot.add(oar, grip, pommel, ferrule, blade);
     // Resting cleanly outboard along gunwale (positive Y rotates local -Z blade toward -X left/outboard!)
+    pivot.rotation.order = 'YXZ'; // swing first, then dip in the oar's own plane
     pivot.rotation.set(0.04, -side * 0.12, 0);
     boatGroup.add(pivot);
   };
   buildOarSide(-1, leftOarPivot);
   buildOarSide(1, rightOarPivot);
+  const rower = createRower({ left: leftOarPivot, right: rightOarPivot });
+  boatGroup.add(rower.group);
+  // How hard each oar is worked: forwards, backwards or, when turning, one against the other
+  const stroke = { left: 0, right: 0, wantLeft: 0, wantRight: 0, beat: 0 };
   group.add(boatGroup);
 
   // Subtle stern wake ripple ring trailing behind moving rowboat
@@ -1862,11 +1868,11 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   group.add(snowSeats);
   // One draw per material for all the masonry and metalwork that stands still
   const moving = [
-    boatGroup, boatHit, boatWakeMesh, telHit, fountainHit, valveMesh, extSwitchHit, extDome, plazaBfInst, curbDebrisInst,
+    ...rower.hands, boatGroup, boatHit, boatWakeMesh, telHit, fountainHit, valveMesh, extSwitchHit, extDome, plazaBfInst, curbDebrisInst,
     fRipple, fRippleOuter, fStreamGroup, fDrops, coinSplashRing, snowTrimGroup, snowSeats, landscape.group, lake.mesh, ...flagMeshes,
   ];
   const mergedGeos = [northPierGroup, southOutdoorGroup, extDomeGroup, leftOarPivot, rightOarPivot].flatMap((g) => mergeStatic(g, { keep: moving, ownsGeometry: false }));
-  mergedGeos.push(...mergeStatic(boatGroup, { keep: [leftOarPivot, rightOarPivot, boatSnowGroup], ownsGeometry: false }));
+  mergedGeos.push(...mergeStatic(boatGroup, { keep: [leftOarPivot, rightOarPivot, boatSnowGroup, rower.group], ownsGeometry: false }));
   mergedGeos.push(...mergeStatic(group, { keep: [...moving, northPierGroup, southOutdoorGroup, extDomeGroup], ownsGeometry: false }));
   // Lights stay out of the groups that get hidden: a changing light count rebuilds every shader
   group.add(...plazaLights);
@@ -1956,8 +1962,10 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       isRowingActive = rowing;
       if (rowing) {
         boatUndocked = true;
-        oarPhase += cDt * (3.6 + Math.abs(fwd) * 1.4);
+        oarPhase += cDt * (2.5 + Math.abs(fwd) * 0.9);
       }
+      stroke.wantLeft = THREE.MathUtils.clamp(fwd + turn * 0.8, -1, 1);
+      stroke.wantRight = THREE.MathUtils.clamp(fwd - turn * 0.8, -1, 1);
       const targetTurn = -turn * 1.25;
       boatTurnVel = THREE.MathUtils.lerp(boatTurnVel, targetTurn, Math.min(1, cDt * 4.2));
       boatYaw += boatTurnVel * cDt;
@@ -2067,19 +2075,26 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       boatGroup.position.set(boatX, boatBasePos.y + boatHeave, boatZ);
       boatGroup.rotation.set(boatPitch, boatYaw, boatRoll - boatTurnVel * 0.06);
       updateMooringRope(boatHeave, boatRoll, boatPitch);
-      if (isRowingActive) {
-        const sweep = Math.sin(oarPhase) * 0.26;
-        const dip = -0.20 + Math.cos(oarPhase) * 0.10;
-        // Right-hand rule around +Y: +rotY swings left oar blade OUT (-X), -rotY swings right oar blade OUT (+X)!
-        leftOarPivot.rotation.set(dip, 0.62 - sweep, 0);
-        rightOarPivot.rotation.set(dip, -0.62 + sweep, 0);
-      } else if (boatOccupied) {
-        // Ready-to-row outward stance: negative X drops -Z blades toward water & lifts grips cleanly above middle thwart!
-        leftOarPivot.rotation.x = THREE.MathUtils.lerp(leftOarPivot.rotation.x, -0.22, Math.min(1, dt * 4));
-        leftOarPivot.rotation.y = THREE.MathUtils.lerp(leftOarPivot.rotation.y, 0.56, Math.min(1, dt * 4));
-        rightOarPivot.rotation.x = THREE.MathUtils.lerp(rightOarPivot.rotation.x, -0.22, Math.min(1, dt * 4));
-        rightOarPivot.rotation.y = THREE.MathUtils.lerp(rightOarPivot.rotation.y, -0.56, Math.min(1, dt * 4));
+      rower.setVisible(boatOccupied);
+      if (boatOccupied) {
+        const ease = Math.min(1, dt * 5);
+        stroke.left += ((isRowingActive ? stroke.wantLeft : 0) - stroke.left) * ease;
+        stroke.right += ((isRowingActive ? stroke.wantRight : 0) - stroke.right) * ease;
+        // Facing the bow, the hands push forward while the blade is in the water and come back with it lifted
+        const swing = -Math.cos(oarPhase), pull = Math.sin(oarPhase);
+        for (const [pivot, side, work] of [[leftOarPivot, 1, stroke.left], [rightOarPivot, -1, stroke.right]] as const) {
+          const power = Math.min(1, Math.abs(work) * 1.4);
+          const wet = THREE.MathUtils.smoothstep(pull * Math.sign(work), -0.25, 0.45);
+          const y = side * (1.06 + swing * 0.3 * power);
+          const x = THREE.MathUtils.lerp(-0.3, THREE.MathUtils.lerp(-0.25, -0.425, wet), power);
+          pivot.rotation.x += (x - pivot.rotation.x) * Math.min(1, dt * 12);
+          pivot.rotation.y += (y - pivot.rotation.y) * Math.min(1, dt * 12);
+        }
+        const beat = Math.floor(oarPhase / (Math.PI * 2));
+        if (beat !== stroke.beat) { stroke.beat = beat; if (isRowingActive) onEnvSfx?.('oar'); }
+        rower.update(swing * Math.min(1, Math.abs(stroke.left) + Math.abs(stroke.right)));
       } else {
+        stroke.left = stroke.right = 0;
         leftOarPivot.rotation.x = THREE.MathUtils.lerp(leftOarPivot.rotation.x, 0.04, Math.min(1, dt * 4));
         leftOarPivot.rotation.y = THREE.MathUtils.lerp(leftOarPivot.rotation.y, 0.12, Math.min(1, dt * 4));
         rightOarPivot.rotation.x = THREE.MathUtils.lerp(rightOarPivot.rotation.x, 0.04, Math.min(1, dt * 4));
@@ -2304,6 +2319,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       oarAshMat.dispose();
       oarGripMat.dispose();
       boatExtraGeos.forEach((g) => g.dispose());
+      rower.dispose();
       boatWakeGeo.dispose();
       boatWakeMat.dispose();
       hullGeo.dispose();

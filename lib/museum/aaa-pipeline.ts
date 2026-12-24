@@ -526,6 +526,7 @@ const TAAResolveShader = {
     uPrevViewProj: { value: new THREE.Matrix4() },
     uTexelSize: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
     uResetHistory: { value: 1.0 },
+    uCarried: { value: 0.0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -542,6 +543,7 @@ const TAAResolveShader = {
     uniform mat4 uPrevViewProj;
     uniform vec2 uTexelSize;
     uniform float uResetHistory;
+    uniform float uCarried; // what is nearer than this travels with the camera
     varying vec2 vUv;
 
     vec3 toYCoCg(vec3 c) {
@@ -580,7 +582,7 @@ const TAAResolveShader = {
       vec4 wp = uInvCurrViewProj * clip;
       vec3 worldPos = wp.xyz / max(0.00001, wp.w);
       vec4 prevClip = uPrevViewProj * vec4(worldPos, 1.0);
-      vec2 prevUv = (prevClip.xy / max(0.00001, prevClip.w)) * 0.5 + 0.5;
+      vec2 prevUv = 1.0 / max(0.00001, wp.w) < uCarried ? vUv : (prevClip.xy / max(0.00001, prevClip.w)) * 0.5 + 0.5;
 
       if (prevUv.x < 0.001 || prevUv.x > 0.999 || prevUv.y < 0.001 || prevUv.y > 0.999) {
         gl_FragColor = vec4(curr, currSample.a);
@@ -626,6 +628,7 @@ const VelocityMotionBlurShader = {
     uPrevViewProj: { value: new THREE.Matrix4() },
     uMotionBlurStrength: { value: 0.46 },
     uResetHistory: { value: 1.0 },
+    uCarried: { value: 0.0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -641,6 +644,7 @@ const VelocityMotionBlurShader = {
     uniform mat4 uPrevViewProj;
     uniform float uMotionBlurStrength;
     uniform float uResetHistory;
+    uniform float uCarried; // what is nearer than this travels with the camera
     varying vec2 vUv;
 
     void main() {
@@ -655,7 +659,7 @@ const VelocityMotionBlurShader = {
       vec4 wp = uInvCurrViewProj * clip;
       vec3 worldPos = wp.xyz / max(0.00001, wp.w);
       vec4 prevClip = uPrevViewProj * vec4(worldPos, 1.0);
-      vec2 prevUv = (prevClip.xy / max(0.00001, prevClip.w)) * 0.5 + 0.5;
+      vec2 prevUv = 1.0 / max(0.00001, wp.w) < uCarried ? vUv : (prevClip.xy / max(0.00001, prevClip.w)) * 0.5 + 0.5;
       vec2 vel = vUv - prevUv;
       float vLen = length(vel);
       if (vLen < 0.0012) {
@@ -690,6 +694,8 @@ export class TemporalAAVelocityPass extends Pass {
   motionBlurStrength = 0.46;
   private _historyA: THREE.WebGLRenderTarget;
   private _historyB: THREE.WebGLRenderTarget;
+  /** Depth up to which everything moves along with the camera (the boat one sits in). */
+  carriedDepth = 0;
   private _taaMat: THREE.ShaderMaterial;
   private _mbMat: THREE.ShaderMaterial;
   private _taaQuad: FullScreenQuad;
@@ -775,6 +781,7 @@ export class TemporalAAVelocityPass extends Pass {
     (this._mbMat.uniforms.uPrevViewProj.value as THREE.Matrix4).copy(this._prevViewProj);
     this._mbMat.uniforms.uMotionBlurStrength.value = isCut ? 0.0 : this.motionBlurStrength;
     this._mbMat.uniforms.uResetHistory.value = isCut ? 1.0 : 0.0;
+    this._taaMat.uniforms.uCarried.value = this._mbMat.uniforms.uCarried.value = this.carriedDepth;
 
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this._mbQuad.render(renderer);

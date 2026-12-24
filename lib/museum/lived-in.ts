@@ -67,6 +67,8 @@ const RUGS: Array<{ ground: string; lines: string[] }> = [
   { ground: '#7f4a36', lines: ['#c9a987', '#4f3027', '#2f3a40'] },
   { ground: '#27343d', lines: ['#a87f4a', '#475761', '#141a20'] },
   { ground: '#4a3440', lines: ['#b28a6a', '#2a2029', '#74606a'] },
+  { ground: '#8d8f86', lines: ['#6b6d66', '#a5a69c', '#b9b7a8'] }, // plain, long in use
+  { ground: '#3a4a50', lines: ['#c4a779', '#8a4b35', '#23303a'] }, // flat-woven stripes
 ];
 
 /** A hand-knotted rug: borders, a quiet field of lozenges, uneven dye lots and a worn middle. */
@@ -77,16 +79,24 @@ function rugTexture(index: number) {
   return canvasTexture(w, h, (ctx) => {
     ctx.fillStyle = ground;
     ctx.fillRect(0, 0, w, h);
+    if (index === 5) {
+      for (let x = 40, i = 0; x < w - 40; i++) {
+        const band = [10, 34, 10, 6, 52, 6][i % 6];
+        ctx.fillStyle = [lines[0], lines[1], lines[0], lines[2], ground, lines[2]][i % 6];
+        ctx.fillRect(x, 0, Math.min(band, w - 40 - x), h);
+        x += band;
+      }
+    }
     ctx.lineWidth = 3;
     ctx.strokeStyle = lines[1];
-    for (let y = 74; y < h - 60; y += 46) for (let x = 78; x < w - 60; x += 68) {
+    if (index < 4) for (let y = 74; y < h - 60; y += 46) for (let x = 78; x < w - 60; x += 68) {
       const o = ((y - 74) / 46) % 2 ? 34 : 0;
       if (x + o > w - 72) continue;
       ctx.beginPath();
       ctx.moveTo(x + o, y - 15); ctx.lineTo(x + o + 20, y); ctx.lineTo(x + o, y + 15); ctx.lineTo(x + o - 20, y); ctx.closePath();
       ctx.stroke();
     }
-    ([[14, 9, 0], [32, 4, 1], [46, 7, 2]] as const).forEach(([inset, width, k]) => {
+    (index === 5 ? [] : index === 4 ? [[10, 14, 0]] as const : [[14, 9, 0], [32, 4, 1], [46, 7, 2]] as const).forEach(([inset, width, k]) => {
       ctx.lineWidth = width;
       ctx.strokeStyle = lines[k];
       ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
@@ -107,10 +117,12 @@ function rugTexture(index: number) {
   });
 }
 
-/** Two woven hangings side by side: ridges under a moon, terraces under a sun. */
+/** Woven hangings side by side: ridges under a moon, terraces under a sun, arches, tall leaves. */
 function tapestryTexture() {
   const rand = seeded(33);
-  return canvasTexture(1536, 1024, (ctx) => {
+  return canvasTexture(2048, 1024, (ctx) => {
+    ctx.save();
+    ctx.scale(2 / 3, 1);
     const designs = [
       { sky: ['#c9b999', '#b59f7c'], disc: '#e6dcc4', ink: ['#8f8a78', '#6a7370', '#48575a', '#2f3d42', '#7d4a35'] },
       { sky: ['#a9694a', '#c08a5c'], disc: '#e2c48e', ink: ['#8a4f3a', '#6d3f36', '#4c343a', '#2d3038', '#a98a5a'] },
@@ -130,8 +142,31 @@ function tapestryTexture() {
       ctx.strokeStyle = disc; ctx.lineWidth = 4; ctx.strokeRect(x0 + 34, 34, 700, 956);
       ctx.restore();
     });
+    // Arches: half circles in rows, each row a little out of step
+    const row = ['#b5533a', '#d9c39a', '#2f4a52', '#c98f4e', '#6d7f73'];
+    ctx.save(); ctx.beginPath(); ctx.rect(1536, 0, 768, 1024); ctx.clip();
+    ctx.fillStyle = '#e0d3b8'; ctx.fillRect(1536, 0, 768, 1024);
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 4; x++) {
+      const cx = 1536 + 96 + x * 192, cy = 128 + y * 128;
+      for (const [k, r] of [[0, 92], [1, 60], [2, 28]]) { ctx.fillStyle = k === 1 ? '#e0d3b8' : row[(x * 2 + y + k + (y % 3)) % 5]; ctx.beginPath(); if ((x + y) % 3) ctx.arc(cx, cy, r, Math.PI, 0); else ctx.arc(cx, cy - 128, r, 0, Math.PI); ctx.fill(); }
+    }
+    ctx.restore();
+    // Leaves: three tall stems on a dark ground
+    ctx.save(); ctx.beginPath(); ctx.rect(2304, 0, 768, 1024); ctx.clip();
+    ctx.fillStyle = '#2d3b36'; ctx.fillRect(2304, 0, 768, 1024);
+    for (const [sx, top, tone] of [[2480, 210, '#a9b08a'], [2690, 90, '#d4c193'], [2895, 290, '#7f9478']] as Array<[number, number, string]>) {
+      ctx.strokeStyle = ctx.fillStyle = tone; ctx.lineWidth = 7;
+      ctx.beginPath(); ctx.moveTo(sx, 1024); ctx.lineTo(sx, top); ctx.stroke();
+      for (let y = top, i = 0; y < 960; y += 62, i++) for (const s of [-1, 1]) {
+        const len = 34 + 62 * Math.sin(Math.min(1, (i + 1) / 7) * 1.5);
+        ctx.save(); ctx.translate(sx, y + (s > 0 ? 24 : 0)); ctx.rotate(s * 0.95); ctx.beginPath(); ctx.ellipse(0, -len, 19, len, 0, 0, 7); ctx.fill(); ctx.restore();
+      }
+    }
+    ctx.strokeStyle = '#d4c193'; ctx.lineWidth = 6; ctx.strokeRect(2334, 30, 708, 964);
+    ctx.restore();
+    ctx.restore();
     // Weft: every thread takes the dye a little differently
-    for (let y = 0; y < 1024; y += 3) for (let x = 0; x < 1536; x += 48) {
+    for (let y = 0; y < 1024; y += 3) for (let x = 0; x < 2048; x += 48) {
       ctx.fillStyle = rand() < 0.5 ? `rgba(0,0,0,${rand() * 0.15})` : `rgba(255,244,220,${rand() * 0.11})`;
       ctx.fillRect(x + rand() * 30, y, 30 + rand() * 60, 3);
     }
@@ -733,7 +768,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
       for (let i = 0; i < p.count; i++) {
         const down = 1 - p.getY(i) / h;
         p.setZ(i, p.getZ(i) + 0.016 * Math.sin(p.getX(i) * 5.2 + (f.variant ?? 0)) * (0.3 + down) + 0.03 * down);
-        uv.setX(i, (uv.getX(i) + (f.variant ?? 0)) / 2);
+        uv.setX(i, (uv.getX(i) + (f.variant ?? 0)) / 4);
       }
       g.computeVertexNormals();
       put(g, 'tapestry', '#ffffff', true);
@@ -747,6 +782,134 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
       put(wall, 'matte', '#a5865a');
       put(new THREE.TorusGeometry(0.192, 0.014, 8, 40).rotateX(Math.PI / 2).translate(0, 0.435, 0), 'matte', '#8a6d45');
       for (const [x, z, r, c] of [[-0.05, 0.03, 0.3, '#e6dfd0'], [0.07, -0.04, 1.4, '#d9d0bd'], [0.02, 0.08, 2.3, '#efe9dc']] as Array<[number, number, number, string]>) at(x, 0.41, z, () => box(0.22, 0.1, 0.16, 0, 0, 0, 'cloth', c, 0.045), r, 0.2, 0.15);
+    },
+    pushchair: () => {
+      shadow(0.95, 1.3);
+      for (const s of [-1, 1]) {
+        for (const [z, r] of [[-0.3, 0.13], [0.34, 0.085]]) {
+          put(new THREE.TorusGeometry(r - 0.012, 0.014, 10, 32).rotateY(Math.PI / 2).translate(s * 0.25, r, z), 'dark');
+          put(new THREE.CylinderGeometry(r * 0.3, r * 0.3, 0.03, 18).rotateZ(Math.PI / 2).translate(s * 0.25, r, z), 'matte', '#b9b4a8');
+          for (let k = 0; k < 5; k++) { const a = k * 1.257; bar([s * 0.25, r, z], [s * 0.25, r + Math.sin(a) * (r - 0.02), z + Math.cos(a) * (r - 0.02)], 0.004, 'matte', '#b9b4a8'); }
+          foot(s * 0.25, z, 0.09);
+        }
+        bar([s * 0.23, 0.13, -0.3], [s * 0.22, 0.52, 0.06], 0.012, 'matte', '#2b2d30');
+        bar([s * 0.23, 0.09, 0.34], [s * 0.22, 0.62, -0.1], 0.012, 'matte', '#2b2d30');
+        bar([s * 0.22, 0.62, -0.1], [s * 0.22, 1.02, -0.46], 0.012, 'matte', '#2b2d30');
+      }
+      bar([-0.22, 1.02, -0.46], [0.22, 1.02, -0.46], 0.017, 'matte', '#6b4630');
+      at(0, 0.5, 0.04, () => box(0.4, 0.07, 0.34, 0, 0, 0, 'cloth', '#4c5a55', 0.03), 0, 0.08);
+      at(0, 0.7, -0.16, () => box(0.4, 0.44, 0.06, 0, 0, 0, 'cloth', '#4c5a55', 0.03), 0, -0.42);
+      bar([-0.21, 0.72, 0.14], [0.21, 0.72, 0.14], 0.016, 'matte', '#6b4630');
+      // Hood, half open
+      const hood = new THREE.SphereGeometry(0.27, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.42).scale(0.82, 0.8, 1).rotateX(-0.75).translate(0, 0.86, -0.2);
+      const under = hood.clone().scale(0.985, 0.985, 0.985).translate(0, 0.012, 0);
+      const ix = under.index!;
+      for (let i = 0; i < ix.count; i += 3) { const a = ix.getX(i); ix.setX(i, ix.getX(i + 1)); ix.setX(i + 1, a); }
+      under.computeVertexNormals();
+      put(hood, 'cloth', '#4c5a55'); put(under, 'cloth', '#38423f');
+      box(0.38, 0.12, 0.42, 0, 0.24, 0, 'cloth', '#33393a', 0.04);
+      at(0.02, 0.53, 0.1, () => { box(0.36, 0.05, 0.26, 0, 0.03, 0, 'cloth', '#d3b98a', 0.024); box(0.34, 0.2, 0.02, 0, -0.05, 0.15, 'cloth', '#d3b98a', 0.009); });
+      at(0, 0.6, 0.02, () => { put(new THREE.SphereGeometry(0.055, 18, 12).translate(0, 0.06, 0), 'cloth', '#a87f56'); put(new THREE.SphereGeometry(0.043, 18, 12).translate(0, 0.145, 0.01), 'cloth', '#a87f56'); for (const s of [-1, 1]) put(new THREE.SphereGeometry(0.016, 10, 8).translate(s * 0.032, 0.182, 0.005), 'cloth', '#8b6541'); });
+    },
+    'kids-table': () => {
+      shadow(1.3, 1.3);
+      rod(0.46, 0.035, 0, 0.46, 0, 'wood', undefined, 0.46, 48);
+      for (let i = 0; i < 4; i++) { const a = i * 1.571 + 0.78; bar([Math.cos(a) * 0.37, 0, Math.sin(a) * 0.37], [Math.cos(a) * 0.3, 0.45, Math.sin(a) * 0.3], 0.018, 'wood'); foot(Math.cos(a) * 0.37, Math.sin(a) * 0.37, 0.08); }
+      const small = (x: number, z: number, color: string) => at(x, 0, z, () => {
+        shadow(0.48, 0.48);
+        for (let i = 0; i < 3; i++) { const a = i * 2.094 + x; bar([Math.cos(a) * 0.13, 0, Math.sin(a) * 0.13], [Math.cos(a) * 0.08, 0.27, Math.sin(a) * 0.08], 0.012, 'wood'); }
+        rod(0.14, 0.03, 0, 0.285, 0, 'gloss', color, 0.14, 28);
+      });
+      small(0.62, 0.2, '#b5533a'); small(-0.38, 0.6, '#c9a24a'); small(-0.7, -0.32, '#4f6f73'); small(0.3, -0.66, '#7c8b62');
+      const tones = ['#b5402f', '#d8a53a', '#2f6e8f', '#4f8a4d', '#6b4a86', '#d9772f'];
+      at(0, 0.478, 0, () => {
+        // Drawings in the making: a sun, a mountain, a house
+        const page = (x: number, z: number, r: number, k: number) => at(x, 0.001 + k * 0.0006, z, () => {
+          const flatShape = (g: THREE.BufferGeometry, color: string, y: number) => put(g.rotateX(-Math.PI / 2).translate(0, y, 0), 'matte', color);
+          flatShape(new THREE.PlaneGeometry(0.3, 0.21), '#f0eadc', 0.0005);
+          if (k === 0) { flatShape(new THREE.CircleGeometry(0.03, 18).translate(0.08, 0.05, 0), '#d8a53a', 0.0015); flatShape(new THREE.CircleGeometry(0.09, 3, Math.PI / 6).translate(-0.05, -0.05, 0), '#2f6e8f', 0.0015); }
+          if (k === 1) { flatShape(new THREE.PlaneGeometry(0.09, 0.07).translate(0, -0.03, 0), '#b5402f', 0.0015); flatShape(new THREE.CircleGeometry(0.065, 3, Math.PI / 6).translate(0, 0.03, 0), '#6b4a30', 0.0015); }
+          if (k === 2) for (let i = 0; i < 5; i++) flatShape(new THREE.RingGeometry(0.035 + i * 0.012, 0.045 + i * 0.012, 24, 1, 0, Math.PI).translate(0, -0.05, 0), tones[i], 0.0015);
+        }, r);
+        page(0.2, 0.12, 0.5, 0); page(-0.14, 0.2, -0.3, 1); page(-0.12, -0.2, 2.5, 2);
+        put(new THREE.CylinderGeometry(0.04, 0.036, 0.09, 20, 1, true).translate(0.1, 0.045, -0.12), 'gloss', '#d9d4c8');
+        for (let i = 0; i < 7; i++) { const a = i * 0.9; bar([0.1 + Math.cos(a) * 0.012, 0.004, -0.12 + Math.sin(a) * 0.012], [0.1 + Math.cos(a) * 0.045, 0.15 + (i % 3) * 0.012, -0.12 + Math.sin(a) * 0.045], 0.0045, 'matte', tones[i % 6]); }
+        for (let i = 0; i < 6; i++) { const a = rand() * 6.28, r = 0.1 + rand() * 0.25, d = rand() * 3; bar([Math.cos(a) * r, 0.007, Math.sin(a) * r], [Math.cos(a) * r + Math.cos(d) * 0.1, 0.007, Math.sin(a) * r + Math.sin(d) * 0.1], 0.005, 'matte', tones[i]); }
+      });
+      // One pencil and one sheet have gone over the edge
+      bar([0.86, 0.007, -0.3], [0.94, 0.007, -0.36], 0.005, 'matte', tones[2]);
+      at(-0.2, 0.026, -0.98, () => put(new THREE.PlaneGeometry(0.3, 0.21).rotateX(-Math.PI / 2), 'matte', '#efe8d8'), 0.7);
+    },
+    leaflets: () => {
+      shadow(0.95, 0.8);
+      box(0.5, 0.03, 0.4, 0, 0.015, 0, 'dark', undefined, 0.008);
+      box(0.46, 1.25, 0.03, 0, 0.64, -0.12, 'wood', undefined, 0.006);
+      for (let k = 0; k < 4; k++) at(0, 0.3 + k * 0.27, -0.09, () => {
+        box(0.46, 0.012, 0.075, 0, 0, 0.035, 'brass'); box(0.46, 0.05, 0.006, 0, 0.025, 0.072, 'brass');
+        for (let c = 0; c < 4; c++) {
+          const n = 1 + Math.floor(rand() * 4), color = COVERS[(k * 2 + c) % COVERS.length];
+          for (let j = 0; j < n; j++) at(-0.165 + c * 0.11, 0.008, 0.012 + j * 0.011, () => { box(0.095, 0.2 - (j === n - 1 && c % 3 === 1 ? 0.012 : 0), 0.004, 0, 0.1, 0, 'matte', color); if (j === n - 1) box(0.06, 0.012, 0.001, -0.008, 0.16, 0.0026, 'matte', '#efe6d2'); }, 0, -0.1, (rand() - 0.5) * 0.05);
+        }
+      });
+    },
+    'bar-cart': () => {
+      shadow(1.6, 1.0);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        put(new THREE.CylinderGeometry(0.05, 0.05, 0.025, 18).rotateZ(Math.PI / 2).translate(sx * 0.44, 0.05, sz * 0.2), 'dark');
+        rod(0.011, 0.86, sx * 0.44, 0.5, sz * 0.2, 'dark');
+      }
+      for (const y of [0.22, 0.88]) { box(0.94, 0.025, 0.46, 0, y, 0, 'wood', undefined, 0.006); for (const sz of [-1, 1]) bar([-0.44, y + 0.07, sz * 0.22], [0.44, y + 0.07, sz * 0.22], 0.006, 'dark'); }
+      at(-0.28, 0.893, 0, () => { for (let i = 0; i < 6; i++) at((i % 2) * 0.1, Math.floor(i / 2) * 0.05, 0, cup, i); });
+      for (const [x, z, c] of [[0.02, -0.08, '#2f4a3a'], [0.12, -0.05, '#7a5a30'], [0.2, -0.1, '#c9c3b2']] as Array<[number, number, string]>) put(new THREE.LatheGeometry([[0, 0], [0.036, 0], [0.037, 0.18], [0.014, 0.23], [0.014, 0.3], [0, 0.3]].map(([a, b]) => new THREE.Vector2(a, b)), 22).translate(x, 0.893, z), 'gloss', c);
+      at(0.3, 0.893, 0.05, () => { box(0.2, 0.03, 0.2, 0, 0.015, 0, 'cloth', '#e6dfd0', 0.01); box(0.19, 0.03, 0.19, 0.005, 0.046, 0, 'cloth', '#d9d0bd', 0.01); });
+      box(0.34, 0.2, 0.3, -0.22, 0.335, 0, 'matte', '#8b6a40', 0.01);
+      at(0.2, 0.233, 0, () => bowl('#8a8f86'));
+    },
+    pot: (f) => {
+      const v = (f.variant ?? 0) % 4;
+      shadow(0.9, 0.9);
+      const both = (g: THREE.BufferGeometry, color: string) => {
+        g.computeVertexNormals();
+        const back = g.clone(), ix = back.index!;
+        for (let i = 0; i < ix.count; i += 3) { const a = ix.getX(i); ix.setX(i, ix.getX(i + 1)); ix.setX(i + 1, a); }
+        back.computeVertexNormals();
+        put(g, 'matte', color); put(back, 'matte', color);
+      };
+      const tall = v % 2 ? 0.34 : 0.46;
+      const profile = v % 2 ? [[0, 0], [0.17, 0], [0.24, 0.1], [0.25, 0.24], [0.22, tall], [0.205, tall], [0.2, tall - 0.05]] : [[0, 0], [0.16, 0], [0.225, tall - 0.06], [0.24, tall - 0.06], [0.24, tall], [0.215, tall], [0.21, tall - 0.05]];
+      put(new THREE.LatheGeometry(profile.map(([a, b]) => new THREE.Vector2(a, b)), 40), 'matte', ['#a5603f', '#3a3d3f', '#8a8173', '#6f7c78'][v]);
+      put(new THREE.CircleGeometry(0.21, 28).rotateX(-Math.PI / 2).translate(0, tall - 0.05, 0), 'matte', '#2c2119');
+      if (v % 2) {
+        // Mother-in-law's tongue: stiff blades with a slight twist
+        for (let i = 0; i < 17; i++) {
+          const a = i * 2.4, r = 0.03 + 0.024 * Math.sqrt(i) * 1.3, h = 0.5 + rand() * 0.5, lean = 0.05 + r * 0.9, twist = rand() * 2;
+          const g = new THREE.PlaneGeometry(1, 1, 2, 9), p = g.attributes.position;
+          for (let k = 0; k < p.count; k++) {
+            const t = p.getY(k) + 0.5, u = p.getX(k) * 2, w = 0.034 * Math.sin(Math.min(1, t * 1.25 + 0.42) * Math.PI * 0.5) * Math.min(1, (1 - t) * 4.5), b = a + twist * t + 1.57;
+            const out = r + lean * t * t;
+            p.setXYZ(k, Math.cos(a) * out + Math.cos(b) * u * w, tall - 0.06 + t * h, Math.sin(a) * out + Math.sin(b) * u * w + Math.abs(u) * 0.008);
+          }
+          both(g, ['#4c6844', '#5d7a4d', '#3f5a40'][i % 3]);
+        }
+      } else {
+        // A young fig: three stems, large leathery leaves
+        for (let s = 0; s < 3; s++) {
+          const a = s * 2.1 + 0.4, h = 0.9 + s * 0.22, lean = 0.1 + s * 0.04;
+          const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(Math.cos(a) * 0.05, tall - 0.06, Math.sin(a) * 0.05), new THREE.Vector3(Math.cos(a) * 0.07, tall + h * 0.5, Math.sin(a) * 0.07), new THREE.Vector3(Math.cos(a) * lean, tall + h, Math.sin(a) * lean));
+          put(new THREE.TubeGeometry(curve, 8, 0.009, 7), 'matte', '#5b4a35');
+          const leaves = 12 + s * 2;
+          for (let i = 0; i < leaves; i++) {
+            const t = 0.28 + (0.72 * i) / (leaves - 1), at0 = curve.getPoint(t), dir = i * 2.4 + s, len = 0.27 - 0.11 * t + rand() * 0.04, rise = -0.1 + 0.75 * t;
+            const g = new THREE.PlaneGeometry(1, 1, 4, 7), p = g.attributes.position;
+            for (let k = 0; k < p.count; k++) {
+              const l = p.getY(k) + 0.5, u = p.getX(k) * 2, w = len * 0.36 * Math.sin(Math.PI * Math.pow(l, 0.8)) + 0.002, out = 0.02 + l * len;
+              const y = Math.sin(rise) * out - 0.3 * out * out * 4 * (1 - t * 0.5) + Math.abs(u) * w * 0.35 + Math.sin(l * 9) * u * u * 0.006;
+              p.setXYZ(k, at0.x + Math.cos(dir) * out * Math.cos(rise) - Math.sin(dir) * u * w, at0.y + y, at0.z + Math.sin(dir) * out * Math.cos(rise) + Math.cos(dir) * u * w);
+            }
+            both(g, ['#3f5f3a', '#4d7043', '#35523a', '#5c7d4a'][(i + s) % 4]);
+          }
+        }
+      }
     },
     archive: (f) => {
       const w = 2.1, h = 2.15, d = 0.4;

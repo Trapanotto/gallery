@@ -1297,7 +1297,7 @@ export default function Museum() {
 
         if (st.entered) {
           // Smooth Alpine Panorama Telescope & Rowing Cockpit FOV zoom
-          const targetFov = st.telescope ? 20 : st.photoMode ? photoParams.fov : st.inBoat ? 66 : 58;
+          const targetFov = st.telescope ? 20 : st.photoMode ? photoParams.fov : st.inBoat ? (camera.aspect < 0.8 ? 80 : 66) : 58;
           if (!st.photoMode && Math.abs(camera.fov - targetFov) > 0.08) {
             camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 7.5));
             camera.updateProjectionMatrix();
@@ -1327,6 +1327,7 @@ export default function Museum() {
         }
       }
 
+      lighting?.setCarriedDepth(st.inBoat ? 2.7 : 0);
       env?.update(st.simTime);
       arch?.update(dt, st.simTime, currentSunDir, currentSunCol, camera.position);
       arch?.updateVisibility(camera.position.x, camera.position.z, TIER_PROFILES[st.quality].floorReflections, camera.position.y);
