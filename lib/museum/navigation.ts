@@ -1,3 +1,4 @@
+import { FIR, firSeason } from './fir-spec.ts';
 import {
   DIMENSIONS,
   PARTITION_WALLS,
@@ -36,6 +37,7 @@ export interface ZoneInfo {
 }
 
 const EPS = 0.02;
+const FIR_STANDS = firSeason(new Date());
 
 function insideRect(x: number, z: number, x0: number, x1: number, z0: number, z1: number, pad = 0) {
   return x >= x0 + pad && x <= x1 - pad && z >= z0 + pad && z <= z1 - pad;
@@ -240,7 +242,7 @@ export function getFloorHeight(
         onGround = true;
       }
       if (!onGround && insideRect(x, z, -21.0, 21.0, 30.3, 45.0, pad * 0.6)) {
-        if (Math.hypot(x, z - 38.5) >= 3.4 + pad * 0.6) {
+        if (Math.hypot(x, z - 38.5) >= 3.4 + pad * 0.6 && !(FIR_STANDS && Math.hypot(x - FIR.x, z - FIR.z) < FIR.girth + pad)) {
           groundY = -0.60;
           onGround = true;
         }

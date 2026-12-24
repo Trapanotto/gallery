@@ -5,6 +5,8 @@ import {
   OUTDOOR_GLSL, SHADOW_FRAGMENT_PARS, SHADOW_VERTEX_PARS, TERRAIN,
   applyOutdoorMood, createOutdoorUniforms, outdoorMaterial, type OutdoorUniforms,
 } from './outdoor-shading.ts';
+import { trimFir } from './fir.ts';
+import { FIR, firSeason } from './fir-spec.ts';
 import { createHamlet } from './hamlet.ts';
 import { ISLAND, ISLAND_TREES, islandHeight, toLocal, toWorld } from './pavilion-spec.ts';
 import { textures } from './texture-stream.ts';
@@ -324,7 +326,7 @@ const LEAF_VERTEX = `${SHADOW_VERTEX_PARS}${OUTDOOR_GLSL}${SWAY_GLSL}
   }`;
 
 const LEAF_FRAGMENT = `${SHADOW_FRAGMENT_PARS}${OUTDOOR_GLSL}
-  uniform sampler2D tLeaf, tLeafData; uniform float uPx, uSheds;
+  uniform sampler2D tLeaf, tLeafData; uniform float uPx, uSheds; uniform vec3 uString;
   varying vec2 vUv; varying vec3 vWp, vN, vTint; varying float vAo, vVis;
   void main() {
     vec3 d = texture2D( tLeafData, vUv ).rgb;
@@ -340,7 +342,7 @@ const LEAF_FRAGMENT = `${SHADOW_FRAGMENT_PARS}${OUTDOOR_GLSL}
     vec3 n = normalize( normalize( vN ) + ( T * t.x + B * t.y ) * 0.55 );
     albedo = mix( albedo, vec3( 0.76, 0.80, 0.85 ), uSnow * smoothstep( 0.52, 0.82, n.y ) * smoothstep( 0.35, 0.8, vAo ) * mix( 0.85, 0.35, uSheds ) );
     float vis = vVis * getShadowMask();
-    vec3 col = leafLight( albedo, n, normalize( cameraPosition - vWp ), vis, vAo );
+    vec3 col = leafLight( albedo, n, normalize( cameraPosition - vWp ), vis, vAo ) + albedo * dot( uString, uMood ) * vec3( 1.0, 0.56, 0.24 ) * vAo * vAo;
     gl_FragColor = vec4( aerial( col, vWp ), 1.0 );
   }`;
 
@@ -534,7 +536,7 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
   const nearCap = compact ? 26 : 70;
   const trees = TREE_KINDS.map((k) => k.build(compact ? 5 : 8)); // finer boughs than the photographed far trees
   trees.forEach((t) => { track(t.foliage); track(t.wood); });
-  let potMaterials: { leaf: THREE.Material; wood: THREE.Material; depth: THREE.Material } | undefined;
+  let potMaterials: { leaf: THREE.Material; lit: () => THREE.Material; wood: THREE.Material; depth: THREE.Material } | undefined;
   const sides = [0, 1, 2, 3, 4, 5]; // one set per side of the house, so that only those in view are drawn
   const near = TREE_KINDS.map((kind, i) => {
     const px = kind.card === 'spruce' ? 1024 : 512;
@@ -542,9 +544,10 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
       tLeaf: { value: textures.get(`leaf_${kind.card === 'spruce' ? 'twig' : kind.card}_albedo`, { srgb: true, priority: 1, wrap: false }) },
       tLeafData: { value: textures.get(`leaf_${kind.card === 'spruce' ? 'twig' : kind.card}_data`, { priority: 1, wrap: false, fill: [128, 128, 60] }) },
     };
-    const leaf = track(outdoorMaterial(outdoor, { ...leafMaps, uPx: { value: px }, uSheds: { value: kind.card === 'spruce' ? 0 : 1 }, uHeight: { value: trees[i].height } }, {
+    const leafMaterial = (string: number[]) => track(outdoorMaterial(outdoor, { ...leafMaps, uString: { value: new THREE.Vector3(...string) }, uPx: { value: px }, uSheds: { value: kind.card === 'spruce' ? 0 : 1 }, uHeight: { value: trees[i].height } }, {
       shadows: true, vertexColors: true, side: THREE.DoubleSide, vertexShader: LEAF_VERTEX, fragmentShader: LEAF_FRAGMENT,
     }));
+    const leaf = leafMaterial([0, 0, 0]);
     const wood = track(outdoorMaterial(outdoor, {
       tBark: { value: textures.get(kind.bark === 'birch' ? 'birch_albedo' : 'bark_albedo', { srgb: true }) },
       tBarkNormal: { value: textures.get(kind.bark === 'birch' ? 'birch_normal' : 'bark_normal') },
@@ -565,7 +568,7 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
       plain(mesh);
       return mesh;
     };
-    if (i === 1) potMaterials = { leaf, wood, depth };
+    if (i === 1) potMaterials = { leaf, lit: () => leafMaterial([0, 0.2, 1.9]), wood, depth };
     return sides.map(() => {
       const foliage = make(trees[i].foliage, leaf);
       foliage.customDepthMaterial = depth;
@@ -592,6 +595,21 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
       if (m === potMaterials.leaf) mesh.customDepthMaterial = potMaterials.depth;
       plain(mesh);
     }
+  }
+
+  if (potMaterials && firSeason(new Date())) {
+    const fir = buildSpruce({ seed: 24, height: FIR.height, radius: FIR.radius, whorl: compact ? 0.30 : 0.22, bare: 0.98, fine: compact ? 5 : 7 });
+    const at = new THREE.Matrix4().setPosition(FIR.x, FIR.y + FIR.tub - 0.08, FIR.z);
+    for (const [g, m] of [[track(fir.foliage), potMaterials.lit()], [track(fir.wood), potMaterials.wood]] as const) {
+      const mesh = track(new THREE.InstancedMesh(g, m, 1));
+      mesh.setMatrixAt(0, at);
+      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array([0.92, 0.95, 0.90]), 3);
+      mesh.castShadow = mesh.receiveShadow = true;
+      if (m !== potMaterials.wood) mesh.customDepthMaterial = potMaterials.depth;
+      plain(mesh);
+    }
+    const trim = track(trimFir(outdoor, SWAY_GLSL));
+    for (const mesh of trim.meshes) plain(mesh);
   }
 
   const quad = new THREE.InstancedBufferGeometry();
