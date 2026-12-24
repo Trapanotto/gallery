@@ -344,8 +344,8 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   };
 
   // Anisotropic 256×256 brushed-metal Normal & Roughness maps for brass, bronze & dark anodized bronze!
-  const brushedMetalNorm = track(textures.get('brushed_normal'));
-  const brushedMetalRough = track(textures.get('brushed_arm'));
+  const brushedMetalNorm = track(textures.get('brushed_normal', { repeat: [5, 5] }));
+  const brushedMetalRough = track(textures.get('brushed_arm', { repeat: [5, 5] }));
 
   const bronze = track(
     new THREE.MeshPhysicalMaterial({
@@ -366,7 +366,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
       emissive: '#100f0e',
       emissiveIntensity: 0.45,
       normalMap: brushedMetalNorm,
-      normalScale: new THREE.Vector2(0.18, 0.18),
+      normalScale: new THREE.Vector2(0.07, 0.07),
       roughnessMap: brushedMetalRough,
       metalness: 0.84,
       roughness: 0.34,
@@ -472,12 +472,34 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   );
   const barkBirch = track(
     new THREE.MeshStandardMaterial({
-      ...pbr('birch', 1.5, 4),
-      normalScale: new THREE.Vector2(0.85, 0.85),
+      ...pbr('birch', 1.0, 1.0),
+      normalScale: new THREE.Vector2(0.6, 0.6),
       roughness: 0.82,
       metalness: 0.0,
+      vertexColors: true, // dark young twigs
     }),
   );
+  // The scan darkens towards its foot; mirrored and cropped it repeats without rings
+  barkBirch.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBark;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBark = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vBark;
+        float barkNoise( vec2 p ) { return sin( p.x * 5.1 + sin( p.y * 2.3 ) * 1.7 ) * sin( p.y * 3.7 + sin( p.x * 3.1 ) * 1.3 ); }
+        vec2 barkUv( vec2 uv ) { return vec2( uv.x, 0.20 + 0.79 * abs( fract( uv.y * 0.5 ) * 2.0 - 1.0 ) ); }`)
+      .replace('#include <map_fragment>', `diffuseColor.rgb *= pow( texture2D( map, barkUv( vMapUv ) ).rgb, vec3( 1.25 ) );
+        float a = atan( vBark.z, vBark.x );
+        // Short lenticels, black cracked plates low on the trunk, a warm blush higher up
+        float row = floor( vBark.y * 34.0 ), h = fract( sin( row * 91.7 ) * 4375.5 );
+        float dash = smoothstep( 0.80, 0.95, sin( a * ( 2.0 + floor( h * 3.0 ) ) + h * 40.0 ) ) * step( 0.55, h ) * smoothstep( 0.5, 0.2, abs( fract( vBark.y * 34.0 ) - 0.5 ) );
+        diffuseColor.rgb *= 1.0 - 0.55 * dash;
+        float crack = smoothstep( 0.25, 0.75, barkNoise( vec2( a * 1.6, vBark.y * 2.6 ) ) + 0.75 - vBark.y * 0.55 );
+        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.050, 0.042, 0.036 ), crack * 0.86 );
+        diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.93, 0.84, 0.75 ), smoothstep( -0.4, 0.7, barkNoise( vBark.xy * 1.3 + 4.0 ) ) );`)
+      .replace('texture2D( normalMap, vNormalMapUv )', 'texture2D( normalMap, barkUv( vNormalMapUv ) )');
+  };
 
   for (const m of [valserQuartzite, valserMonolith, travertine, travertineDark, travertineSmooth, travertineFloor, plasterWarm, plasterDark, oakParquet, oakBench, basaltFloor, basaltWall, cofferedConcrete, louverOak, gravel, pebbleBed, boulderStone, barkOlive, barkBirch]) {
     for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) track(t);

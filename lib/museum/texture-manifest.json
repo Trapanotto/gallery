@@ -137,17 +137,17 @@
  },
  "clouds_cover": {
   "fill": [
-   82,
-   220,
-   82
+   91,
+   218,
+   87
   ],
   "large": true
  },
  "clouds_light": {
   "fill": [
-   125,
-   122,
-   124
+   126,
+   123,
+   128
   ],
   "large": true
  },

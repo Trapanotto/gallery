@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import {
   ArrowLeft,
   ArrowRight,
@@ -76,6 +77,7 @@ declare global {
       setCrouch: (on: boolean) => void;
       stepTime: (dt: number) => void;
       renderNow: () => void;
+      showAmbientOcclusion: (on: boolean) => void;
       getAAAPipelineStats: () => AAAPipelineStats | null;
       getStats: () => {
         pos: [number, number, number];
@@ -229,6 +231,18 @@ const TOUR_WAYPOINTS: Array<{ pos: [number, number, number]; look: [number, numb
   { pos: [25.0, 1.74, 3.2], look: [36.0, 2.8, -6.0] },
   { pos: [0, 1.74, -24.8], look: [0, 3.0, -75] },
 ];
+
+/** Canvas signs are painted once, so the web fonts must be there first (but never hold up the visit). */
+async function museumFonts(): Promise<void> {
+  const deadline = performance.now() + 2500;
+  // The stylesheet itself arrives asynchronously
+  while (document.fonts.size === 0 && performance.now() < deadline) await new Promise((r) => setTimeout(r, 30));
+  const faces = ['500 40px "Cormorant Garamond"', '600 40px "Cormorant Garamond"', '400 20px Inter', '500 20px Inter', '600 20px Inter'];
+  await Promise.race([
+    Promise.all(faces.map((face) => document.fonts.load(face, 'KUNSTHALLE Trapanotto äöü'))),
+    new Promise((r) => setTimeout(r, Math.max(0, deadline - performance.now()))),
+  ]).catch(() => {});
+}
 
 export default function Museum() {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -543,6 +557,7 @@ export default function Museum() {
         setLoadProgress(next);
       }
     };
+    const fontsReady = museumFonts();
     resetModels();
     textures.reset();
     void loadArtManifest();
@@ -561,6 +576,7 @@ export default function Museum() {
         textures.start();
         report(16, 'Landschaft entsteht');
         await yieldUI();
+        await fontsReady; // signs and labels are painted once
         const compact = detectedQuality === 'mobile' || detectedQuality === 'standard';
         env = createAlpineEnvironment(await loadHeightField(), compact);
         if (disposed) return;
@@ -827,6 +843,9 @@ export default function Museum() {
           setWeather: (wMode) => {
             applyWeather(wMode);
             renderFrame();
+          },
+          showAmbientOcclusion: (on) => {
+            if (lighting) lighting.gtaoPass.output = on ? GTAOPass.OUTPUT.Denoise : GTAOPass.OUTPUT.Default;
           },
           setQuality: (q) => {
             applyQuality(q, true);
@@ -2057,7 +2076,22 @@ export default function Museum() {
                 )}
               </g>
             </svg>
-            <p className="kh-minimap-tip">Klicke auf einen goldenen Punkt, um direkt dorthin zu wechseln.</p>
+            <p className="kh-minimap-tip">Wähle einen goldenen Punkt, um direkt dorthin zu wechseln.</p>
+            {/* Fingers need bigger targets than the pins on a phone-sized plan */}
+            <div className="kh-minimap-places">
+              {LANDMARKS.filter((lm) => lm.floor === minimapFloor).map((lm) => (
+                <button
+                  key={lm.id}
+                  onClick={() => {
+                    actionsRef.current.teleport?.(lm.pos, lm.lookAt);
+                    stateRef.current.minimap = false;
+                    setMinimapOpen(false);
+                  }}
+                >
+                  {lm.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}

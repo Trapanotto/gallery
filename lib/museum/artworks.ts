@@ -746,6 +746,33 @@ export async function buildArtworksAndSculptures(
     }
   };
 
+  // From the rotunda only the paintings framed by the wing portals (and, upstairs,
+  // by the skybridge ends) can be seen; everything else would be drawn for nothing.
+  const throughOpening = (camX: number, camZ: number, x: number, z: number, z0: number, z1: number) => {
+    const side = Math.sign(x);
+    for (const wallX of [15.5, 18.4]) {
+      const at = camZ + ((z - camZ) * (side * wallX - camX)) / (x - camX);
+      if (at < z0 - 1.4 || at > z1 + 1.4) return false;
+    }
+    return true;
+  };
+  let portalX = NaN;
+  let portalZ = NaN;
+  const updatePortalViews = (camX: number, camZ: number, central: boolean) => {
+    const keyX = central ? Math.round(camX * 4) / 4 : Infinity;
+    const keyZ = central ? Math.round(camZ * 4) / 4 : Infinity;
+    if (keyX === portalX && keyZ === portalZ) return;
+    portalX = keyX;
+    portalZ = keyZ;
+    for (const { slot, mesh } of paintings) {
+      const [x, y, z] = slot.position;
+      mesh.visible = !central
+        || ((camX - x) * slot.normal[0] + (camZ - z) * slot.normal[2] > 0
+          && (throughOpening(camX, camZ, x, z, -4.4, 4.4)
+            || (y > DIMENSIONS.MEZZ_Y && throughOpening(camX, camZ, x, z, -28.1, -22))));
+    }
+  };
+
   return {
     group,
     paintings,
@@ -769,8 +796,9 @@ export async function buildArtworksAndSculptures(
       const inSouthOut = camZ > 25.0;
       const inNorthOut = camZ < -37.2;
       const inEntry = camZ > 16.2 && Math.abs(camX) < 8.5;
-      helvetiaGroup.visible = !inWC && !inVault && !inSouthOut && !inNorthOut && !inEntry && camX < -9.5;
-      oneiricGroup.visible = !inWC && !inVault && !inSouthOut && !inNorthOut && !inEntry && camX > 9.5;
+      helvetiaGroup.visible = !inWC && !inVault && !inSouthOut && !inNorthOut && !inEntry && camX < 15.5;
+      oneiricGroup.visible = !inWC && !inVault && !inSouthOut && !inNorthOut && !inEntry && camX > -15.5;
+      updatePortalViews(camX, camZ, Math.abs(camX) < 15.5);
       centralGroup.visible = !inWC && !inVault && !inNorthOut;
     },
     updateAnimations: (time: number) => {

@@ -261,7 +261,7 @@ export function createLightingSystem(
   sunLight.shadow.camera.top = d;
   sunLight.shadow.camera.bottom = -d;
   sunLight.shadow.bias = -0.00028;
-  sunLight.shadow.normalBias = 0.022;
+  sunLight.shadow.normalBias = 0.045;
   scene.add(sunLight);
 
   const addPoint = (col: string, intensity: number, dist: number, x: number, y: number, z: number, decay = 2.0) => {
@@ -321,7 +321,7 @@ export function createLightingSystem(
   secondaryFillLights.push(addPoint('#cbbda8', 9, 14, -13.2, 4.4, 20.9, 1.5));
 
   // Dedicated Museum Pin-Spot on the Oneiric Corner Vitrine narrowed cleanly onto vessel (zero background painting glare!)
-  const vitrinePinSpot = new THREE.SpotLight('#fff0d2', 90, 12, Math.PI * 0.155, 0.62, 1.8);
+  const vitrinePinSpot = new THREE.SpotLight('#fff0d2', 20, 12, Math.PI * 0.155, 0.62, 1.8);
   vitrinePinSpot.position.set(46.5, 4.4, 9.2);
   vitrinePinSpot.target.position.set(46.5, 1.15, 9.2);
   scene.add(vitrinePinSpot, vitrinePinSpot.target);
@@ -342,7 +342,7 @@ export function createLightingSystem(
   const oculusArea = makeArea('#eef5ff', 1.8, 8.2, 8.2, 0, 16.5, 0, 0, 0, 0);
   const helvArea = makeArea('#fff6e8', 1.2, 10.0, 10.0, -36, 10.8, -6, -36, 11.5, -6); // Bounce upward softly onto ceiling (no white floor blob!)
   // Gentle upward warm-white ceiling bounce under Helvetia GF soffit (lean 1-light span -> fast compile!)
-  makeArea('#fff4e2', 1.15, 36.0, 42.0, -36, 0.05, -7, -36, 5.6, -7);
+  makeArea('#fff4e2', 0.72, 36.0, 42.0, -36, 0.05, -7, -36, 5.6, -7);
   const oneiricArea = makeArea('#ffd8a8', 3.2, 9.5, 9.5, 36, 6.2, -6, 36, 11.8, -6); // Strong warm ceiling bounce (kills dead #000000 Oneiric ceiling!)
   makeArea('#ffe0bc', 0.85, 11.0, 11.0, 36, 10.6, -6, 36, 0, -6); // Gentle downward fill sculpting Oneiric pit & trusses
   makeArea('#ffdfa8', 0.8, 36.0, 42.0, 36, 0.05, -7, 36, 11.8, -7); // Wide upward outer-ceiling bounce (replaces 6 redundant area lights!)
@@ -353,8 +353,8 @@ export function createLightingSystem(
   makeArea('#ffdfb0', 2.4, 1.7, 3.4, 11.8, 2.4, 17.42, 11.8, 2.4, 17.0);
   const vaultArea = makeArea('#ffd794', 2.6, 5.2, 5.2, -13.2, 5.1, 20.9, -13.2, 1.0, 20.9);
   // Soft wide grazing wall-washers in Secret Vault (eliminates bare white-blue glare orbs!)
-  makeArea('#d6dfec', 1.5, 5.6, 4.0, -13.2, 2.8, 22.8, -13.2, 2.8, 25.0);
-  makeArea('#d6dfec', 1.5, 5.6, 4.0, -13.2, 2.8, 19.0, -13.2, 2.8, 17.0);
+  makeArea('#d6dfec', 2.6, 5.6, 4.0, -13.2, 2.8, 22.8, -13.2, 2.8, 25.0);
+  makeArea('#d6dfec', 2.6, 5.6, 4.0, -13.2, 2.8, 19.0, -13.2, 2.8, 17.0);
 
   // Full AAA Linear-HDR Post-Processing Stack (zero WebGL2 feedback loops!)
   const w = Math.max(renderer.domElement.width, 1);
@@ -379,11 +379,11 @@ export function createLightingSystem(
     .replace('void main() {\n\t\t\tfloat depth = getDepth(vUv.xy);', 'void main() {\n\t\t\tvec2 depthSize = vec2(textureSize(tDepth, 0));\n\t\t\tvec2 pUv = (floor(vUv * depthSize) + 0.5) / depthSize;\n\t\t\tfloat depth = getDepth(pUv);')
     .replace('getViewPosition(vUv, depth)', 'getViewPosition(pUv, depth)')
     .replace('getViewNormal(vUv)', 'getViewNormal(pUv)')
-    .replaceAll('dot(viewDir, normalize(viewDelta));', 'dot(viewDir, normalize(viewDelta)) - 0.03;')
+    .replaceAll('dot(viewDir, normalize(viewDelta));', 'dot(viewDir, normalize(viewDelta)) - 0.08;')
     .replace('ao = pow(ao, scale);', 'ao = mix(pow(ao, scale), 1.0, smoothstep(25.0, 60.0, -viewPos.z));');
   gtaoPass.blendIntensity = 0.66;
   gtaoPass.updateGtaoMaterial({
-    radius: 0.50,
+    radius: 0.42,
     distanceExponent: 1.8,
     thickness: 0.9,
     scale: 1.15,
@@ -570,25 +570,26 @@ export function createLightingSystem(
       porticoArea.intensity = 1.4;
       wcMirrorArea.intensity = 2.6;
       vaultArea.intensity = 3.0;
-      vitrinePinSpot.intensity = 90;
+      vitrinePinSpot.intensity = 20;
       arch.godRayMat.uniforms.uColor.value.set('#fff0d2');
       arch.godRayMat.uniforms.uOpacity.value = 0.095;
       arch.skylightGlowMat.emissiveIntensity = 0.52;
+      entryLight.color.set('#fff1dd');
       entryLight.intensity = 32;
       wcLight.intensity = 34;
       rotHeroSpot.intensity = 235;
-      rotWarmRing.forEach((l) => { l.color.set('#ffebd0'); l.intensity = 28; });
+      rotWarmRing.forEach((l) => { l.color.set('#fff0dc'); l.intensity = 44; });
       apseLights.forEach((l) => { l.color.set('#e6eff7'); l.intensity = 34; });
       helvLights.forEach((l) => { l.color.set('#fff0d6'); l.intensity = 26; });
       oneiricLights.forEach((l) => { l.color.set('#e8ecf4'); l.intensity = 28; });
       oneiricVaultSpot.color.set('#fff1dc');
       oneiricVaultSpot.intensity = 125;
       arch.coveMaterials.forEach((m) => { m.emissiveIntensity = 0.85; });
-      baseMoodRotRing = 28; baseMoodRotHero = 235; baseMoodHelv = 26; baseMoodOneiric = 28; baseMoodOneiricSpot = 125; baseMoodCove = 0.85;
+      baseMoodRotRing = 44; baseMoodRotHero = 235; baseMoodHelv = 26; baseMoodOneiric = 28; baseMoodOneiricSpot = 125; baseMoodCove = 0.85;
       gradePass.uniforms.uWarmTint.value.set(1.01, 1.0, 0.98);
       gradePass.uniforms.uCoolShadow.value.set(0.97, 0.99, 1.02);
       gradePass.uniforms.uContrast.value = 1.20;
-      gradePass.uniforms.uSaturation.value = 1.16;
+      gradePass.uniforms.uSaturation.value = 1.10;
       bloom.strength = 0.105;
       bloom.radius = 0.42;
       bloom.threshold = 1.32;
@@ -609,10 +610,11 @@ export function createLightingSystem(
       porticoArea.intensity = 1.6;
       wcMirrorArea.intensity = 2.6;
       vaultArea.intensity = 3.4;
-      vitrinePinSpot.intensity = 105;
+      vitrinePinSpot.intensity = 20;
       arch.godRayMat.uniforms.uColor.value.set('#ffb466');
       arch.godRayMat.uniforms.uOpacity.value = 0.135;
       arch.skylightGlowMat.emissiveIntensity = 0.34;
+      entryLight.color.set('#ffdfa8');
       entryLight.intensity = 38;
       wcLight.intensity = 36;
       rotHeroSpot.color.set('#ffc884');
@@ -648,10 +650,11 @@ export function createLightingSystem(
       porticoArea.intensity = 1.9;
       wcMirrorArea.intensity = 2.8;
       vaultArea.intensity = 3.6;
-      vitrinePinSpot.intensity = 125;
+      vitrinePinSpot.intensity = 20;
       arch.godRayMat.uniforms.uColor.value.set('#84a8d9');
       arch.godRayMat.uniforms.uOpacity.value = 0.040;
       arch.skylightGlowMat.emissiveIntensity = 0.12;
+      entryLight.color.set('#ffdfa8');
       entryLight.intensity = 46;
       wcLight.intensity = 40;
       rotHeroSpot.color.set('#ffd498');

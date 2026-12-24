@@ -221,6 +221,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   const endFascia = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.34, 0.20), fasciaMat);
   endFascia.position.set(0, -1.04, -64.05);
   group.add(endFascia);
+  const bollardLights: THREE.PointLight[] = [];
   const wetCollarMat = new THREE.MeshStandardMaterial({ color: '#171410', roughness: 0.35, metalness: 0.04 });
   for (const [px, pz] of [[-2.48, -52.5], [2.48, -52.5], [-2.48, -57.5], [2.48, -57.5], [-2.48, -63.2], [2.48, -63.2]]) {
     const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 2.2, 12), pilingMat);
@@ -240,6 +241,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       const bLight = new THREE.PointLight('#ffca82', 6.0, 6.5, 2.0);
       bLight.position.set(px, -0.32, pz);
       group.add(bLight);
+      bollardLights.push(bLight);
     }
   }
   // Textured subtle alpine snow caps on bench, 6 bollards & docked rowboat thwarts (synced to boat!)
@@ -1718,7 +1720,9 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     snowTrimGroup.visible = isSnow;
     plazaBfInst.visible = allowPlazaButterflies && weatherMode === 'clear' && currentMoodKey !== 'evening';
     landscape.setWeather(weatherMode);
-    bollardGlowMat.emissiveIntensity = (currentMoodKey === 'morning' && weatherMode === 'clear') ? 0.35 : 1.5;
+    const lampsByDay = currentMoodKey === 'morning' && weatherMode === 'clear';
+    bollardGlowMat.emissiveIntensity = lampsByDay ? 0.12 : 1.5;
+    for (const l of bollardLights) l.intensity = lampsByDay ? 0.7 : 6;
     boatSnowGroup.visible = isSnow && !boatUndocked;
     if (isSnow) {
       const snow = getPierSnow();

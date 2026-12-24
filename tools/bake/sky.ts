@@ -19,11 +19,13 @@ float vn(vec3 p){ ivec3 i=ivec3(floor(p)); vec3 f=fract(p); f=f*f*f*(f*(f*6.-15.
   return mix(mix(mix(hash(i),hash(i+ivec3(1,0,0)),f.x),mix(hash(i+ivec3(0,1,0)),hash(i+ivec3(1,1,0)),f.x),f.y),mix(mix(hash(i+ivec3(0,0,1)),hash(i+ivec3(1,0,1)),f.x),mix(hash(i+ivec3(0,1,1)),hash(i+ivec3(1,1,1)),f.x),f.y),f.z); }
 float worley(vec3 p){ ivec3 i=ivec3(floor(p)); vec3 f=fract(p); float d=1.; for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=-1;z<=1;z++){ ivec3 o=ivec3(x,y,z); ivec3 c=i+o; vec3 r=vec3(o)+vec3(hash(c),hash(c+ivec3(91,7,3)),hash(c+ivec3(5,57,29)))-f; d=min(d,dot(r,r)); } return 1.-sqrt(d); }
 float fbm(vec3 p,int o){ float s=0.,a=.5; for(int i=0;i<o;i++){ s+=a*vn(p); p=p*2.03+vec3(17.1,3.7,9.2); a*=.5; } return s; }
-const float B0=1250., B1=2350.;
+const float B0=1500., B1=2500.;
 float density(vec3 p, bool fine){
   float h=(p.y-B0)/(B1-B0); if(h<0.||h>1.) return 0.;
-  float field=fbm(vec3(p.xz*.00036,3.3).xzy,5);
-  float cover=smoothstep(.485,.66,field);
+  // Lean and swirl with height, otherwise every cloud is an upright column
+  vec2 q=p.xz+(vec2(fbm(p*.0019+11.,3),fbm(p*.0019+47.,3))-.44)*900.*(.35+h)+vec2(420.,160.)*h;
+  float field=fbm(vec3(q*.00066,3.3).xzy,5);
+  float cover=smoothstep(.50,.70,field);
   float top=mix(.18,1.,smoothstep(.1,1.,cover));
   float shape=smoothstep(0.,.07,h)*(1.-smoothstep(top*.45,top,h));
   float d=cover*shape; if(d<=.01) return 0.;

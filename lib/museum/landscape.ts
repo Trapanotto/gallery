@@ -132,13 +132,13 @@ function terrainMaterial(outdoor: OutdoorUniforms): THREE.ShaderMaterial {
         // Rock: large broken faces, fine joints up close
         vec3 w = pow( abs( N ), vec3( 5.0 ) ); w /= w.x + w.y + w.z;
         vec3 tilt = vec3( vWp.x, vWp.y * 1.15 + vWp.x * 0.16 + vWp.z * 0.07, vWp.z );
-        vec3 rA = rockAt( tilt / 74.0, w ), rB = rockAt( tilt / 17.0, w );
+        vec3 rA = rockAt( tilt / 74.0, w ), rB = rockAt( tilt / 12.0, w );
         float tone = rA.b * 0.62 + rB.b * 0.38;
-        vec2 bump = ( rA.rg - 0.5 ) * 1.5 + ( rB.rg - 0.5 ) * 0.9;
+        vec2 bump = ( rA.rg - 0.5 ) * 1.6 + ( rB.rg - 0.5 ) * 1.25;
         vec3 T = normalize( cross( vec3( 0.0, 1.0, 0.0 ), N ) + vec3( 1e-4, 0.0, 0.0 ) ), B = cross( N, T );
         vec3 rockN = normalize( N + T * bump.x + B * bump.y );
-        vec3 rock = mix( vec3( 0.115, 0.112, 0.108 ), vec3( 0.40, 0.375, 0.335 ), smoothstep( 0.22, 0.80, tone ) );
-        rock = mix( rock, rock * vec3( 1.16, 0.98, 0.78 ), smoothstep( 0.45, 0.75, n1.g ) * 0.7 );
+        vec3 rock = mix( vec3( 0.088, 0.090, 0.094 ), vec3( 0.385, 0.378, 0.362 ), smoothstep( 0.27, 0.74, tone ) );
+        rock = mix( rock, rock * vec3( 1.12, 0.99, 0.84 ), smoothstep( 0.45, 0.75, n1.g ) * 0.55 );
 
         // Meadow up close is a carpet of blades, further away only its colour
         vec3 tint = meadowTint( vWp.xz );
@@ -224,11 +224,15 @@ const FAR_FRAGMENT = /* glsl */ `
     vec3 da = textureGrad( tFarData, a, gx, gy ).rgb, db = textureGrad( tFarData, b, gx, gy ).rgb;
     vec3 d = mix( da, db, vBlend );
     float lod = log2( max( length( gx ), length( gy ) ) * 1536.0 );
-    if ( d.b < mix( 0.46, 0.27, clamp( lod * 0.4, 0.0, 1.0 ) ) ) discard;
+    // No two crowns share an outline: boughs are missing here and there
+    float torn = ( texture2D( tNoise, vec2( vUv.x * 0.55, y * 1.5 ) + vTint.xy * 13.0 ).r - 0.5 ) * smoothstep( 0.10, 0.42, abs( vUv.x - 0.5 ) * 2.0 + 0.08 );
+    if ( d.b - max( torn, 0.0 ) * ( vUv.y > 3.5 ? 0.6 : 1.5 ) < mix( 0.46, 0.27, clamp( lod * 0.4, 0.0, 1.0 ) ) ) discard;
     vec3 albedo = mix( textureGrad( tFar, a, gx, gy ).rgb, textureGrad( tFar, b, gx, gy ).rgb, vBlend );
     vec3 nv = vec3( d.rg * 2.0 - 1.0, 0.0 ); nv.z = sqrt( max( 0.0, 1.0 - dot( nv.xy, nv.xy ) ) );
     vec3 n = normalize( vRight * nv.x + vec3( 0.0, nv.y, 0.0 ) + vTo * nv.z );
     albedo *= vTint.x * mix( vec3( 1.0 ), vec3( 1.22, 1.02, 0.72 ), vTint.y );
+    // Broadleaf crowns towards olive, so they sit in the forest instead of glowing in front of it
+    if ( vUv.y > 3.5 ) albedo = mix( vec3( dot( albedo, vec3( 0.3, 0.6, 0.1 ) ) ), albedo, 0.70 ) * vec3( 0.86, 0.76, 0.80 );
     if ( uSnow > 0.0 ) {
       vec2 at = vec2( vUv.x, vAo.x * 2.0 ) + vTint.xy * 9.0;
       float clump = texture2D( tNoise, at * 0.9 ).g, fine = texture2D( tNoise, at * 2.6 ).r;
@@ -246,7 +250,7 @@ const FAR_FRAGMENT = /* glsl */ `
         albedo = mix( albedo, vec3( 0.66, 0.71, 0.78 ), pad * hold );
       }
     }
-    float ao = mix( mix( 0.42, 0.24, uSnow ), 0.95, smoothstep( 0.0, 0.7, vAo.x ) );
+    float ao = mix( mix( 0.28, 0.24, uSnow ), 0.95, smoothstep( 0.0, 0.8, vAo.x ) );
     vec3 v = normalize( cameraPosition - vWp );
     vec3 col = leafLight( albedo, n, v, vVis * mix( 0.45, 1.0, smoothstep( 0.05, 0.6, vAo.x ) ), ao );
     gl_FragColor = vec4( aerial( col, vWp ), 1.0 );

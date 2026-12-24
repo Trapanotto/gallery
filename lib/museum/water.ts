@@ -441,7 +441,9 @@ export function createAlpineLakeSurface({ outdoor, heightTexture }: LakeOptions)
 
           // Cat's paws: patches of breeze between calm, glassy water
           float gust = texture2D( tNoise, xz * 0.0042 + uTime * vec2( 0.0016, 0.0009 ) ).r;
-          float wind = mix( 0.16, 1.0, smoothstep( 0.40, 0.66, gust ) );
+          float wind = mix( 0.16, 1.0, smoothstep( 0.28, 0.80, gust ) );
+          // Far off, whole gusts share a pixel: no hard-edged pale sheet under the shore
+          wind = mix( wind, 0.16 + wind * 0.26, smoothstep( 50.0, 170.0, dist ) );
           wind *= mix( 0.35, 1.0, smoothstep( 0.0, 2.5, depth ) );
 
           vec2 s = slope( xz / 23.0 + uTime * vec2( 0.011, 0.007 ) ) * 0.050;

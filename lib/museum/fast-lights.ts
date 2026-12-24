@@ -20,6 +20,9 @@ const AREA_BLOCK = /#if \( NUM_RECT_AREA_LIGHTS > 0 \) && defined\( RE_Direct_Re
  * where a light fades out over three metres.
  */
 export const ROOM_REACH = /* glsl */ `
+// A point source on polished metal is infinitely small and would burn out; a real
+// lamp spreads the same light over its reflector
+vec3 softSpec( const in vec3 s ) { return s / ( 1.0 + 0.7 * max( s.r, max( s.g, s.b ) ) ); }
 float roomReach( const in vec3 lightView, const in vec3 pointView ) {
 	vec3 lv = lightView - viewMatrix[ 3 ].xyz, pv = pointView - viewMatrix[ 3 ].xyz;
 	float lx = dot( viewMatrix[ 0 ].xyz, lv ), px = dot( viewMatrix[ 0 ].xyz, pv );
@@ -40,7 +43,13 @@ const pointLoop = /* glsl */ `
 		if ( fastW > 0.0 ) {
 			getPointLightInfo( pointLights[ i ], geometryPosition, directLight );
 			directLight.color *= fastW;
+			vec3 fastSpec = reflectedLight.directSpecular;
 			RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+			#ifdef STANDARD
+				// These lights stand for bounced light and have no visible fitting, so stone and
+				// wood must not mirror them as white spots; metal keeps its sparkle
+				reflectedLight.directSpecular = fastSpec + softSpec( reflectedLight.directSpecular - fastSpec ) * mix( 0.12, 0.8, metalnessFactor );
+			#endif
 		}
 	}`;
 
@@ -48,7 +57,11 @@ const spotLoop = /* glsl */ `
 	for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {
 		getSpotLightInfo( spotLights[ i ], geometryPosition, directLight );
 		if ( directLight.visible ) {
+			vec3 fastSpec = reflectedLight.directSpecular;
 			RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+			#ifdef STANDARD
+				reflectedLight.directSpecular = fastSpec + softSpec( reflectedLight.directSpecular - fastSpec );
+			#endif
 		}
 	}`;
 
@@ -85,10 +98,16 @@ const areaBlock = /* glsl */ `
 				rectCoords[ 2 ] = aPos - aW + aH;
 				rectCoords[ 3 ] = aPos + aW + aH;
 				vec3 aColor = rectAreaLights[ i ].color * aReach * pow2( saturate( 1.0 - pow4( aDist / aRange ) ) );
-				reflectedLight.directSpecular += aColor * ltcF * LTC_Evaluate( geometryNormal, geometryViewDir, geometryPosition, ltcM, rectCoords );
+				#ifdef STANDARD
+					// Hidden bounce panels: honed stone must not show their outline
+					float aGloss = mix( 0.18, 1.0, metalnessFactor );
+				#else
+					const float aGloss = 1.0;
+				#endif
+				reflectedLight.directSpecular += aGloss * aColor * ltcF * LTC_Evaluate( geometryNormal, geometryViewDir, geometryPosition, ltcM, rectCoords );
 				reflectedLight.directDiffuse += aColor * material.diffuseContribution * LTC_Evaluate( geometryNormal, geometryViewDir, geometryPosition, mat3( 1.0 ), rectCoords );
 				#ifdef USE_CLEARCOAT
-					clearcoatSpecularDirect += aColor * ccF * LTC_Evaluate( geometryClearcoatNormal, geometryViewDir, geometryPosition, ccM, rectCoords );
+					clearcoatSpecularDirect += 0.12 * aColor * ccF * LTC_Evaluate( geometryClearcoatNormal, geometryViewDir, geometryPosition, ccM, rectCoords );
 				#endif
 			}
 		}

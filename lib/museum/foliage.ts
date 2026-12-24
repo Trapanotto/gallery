@@ -147,6 +147,7 @@ function buildTaperedTube(
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
 
   for (let i = 0; i <= tubularSegs; i++) {
@@ -168,6 +169,9 @@ function buildTaperedTube(
       positions.push(p.x + r * nx, p.y + r * ny, p.z + r * nz);
       normals.push(nx, ny, nz);
       uvs.push(j / radialSegs, t * uvRepeatY);
+      // Young wood is dark; only stout limbs carry the pale bark
+      const old = THREE.MathUtils.smoothstep(r, 0.012, 0.045);
+      colors.push(0.2 + 0.8 * old, 0.14 + 0.86 * old, 0.11 + 0.89 * old);
     }
   }
 
@@ -186,6 +190,7 @@ function buildTaperedTube(
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
   return geo;
 }
@@ -261,7 +266,7 @@ function buildSculpturalTree(opts: TreeOptions) {
       .add(new THREE.Vector3((rand() - 0.5) * 0.5, 0.25 + rand() * 0.25, (rand() - 0.5) * 0.5));
 
     const pRadius = trunkR * (0.44 + rand() * 0.12);
-    woodParts.push(buildTaperedTube([forkOrigin.clone(), pMid, pEnd], pRadius, pRadius * 0.38, 9, 8, 2.0));
+    woodParts.push(buildTaperedTube([forkOrigin.clone(), pMid, pEnd], pRadius, pRadius * 0.12, 12, 9, 2.0));
 
     // Secondary limbs radiating from mid & end of each primary bough
     const secCount = species === 'olive' ? 4 : 4;
@@ -274,7 +279,7 @@ function buildSculpturalTree(opts: TreeOptions) {
       const sLen = len * (0.42 + rand() * 0.24);
       const sMid = secOrigin.clone().addScaledVector(sDir, sLen * 0.5).add(new THREE.Vector3(0, 0.18, 0));
       const sEnd = secOrigin.clone().addScaledVector(sDir, sLen).add(new THREE.Vector3((rand() - 0.5) * 0.25, 0.1, (rand() - 0.5) * 0.25));
-      woodParts.push(buildTaperedTube([secOrigin, sMid, sEnd], pRadius * 0.44, pRadius * 0.14, 6, 6, 1.2));
+      woodParts.push(buildTaperedTube([secOrigin, sMid, sEnd], pRadius * 0.4, 0.007, 7, 6, 1.2));
 
       // Tertiary twigs bearing dense airy leaf sprigs
       for (let k = 0; k < 3; k++) {
@@ -522,7 +527,15 @@ export function createCourtyardFoliage(
   group.add(dapMesh);
 
   // Scattered fallen golden-olive & birch leaves + mossy pebbles nestled on courtyard gravel (260 instances!)
-  const leafLitterGeo = new THREE.PlaneGeometry(0.11, 0.068);
+  // Pointed oval, slightly cupped, instead of a square chip
+  const leafOutline = new THREE.Shape();
+  leafOutline.moveTo(-0.045, 0);
+  leafOutline.bezierCurveTo(-0.022, 0.030, 0.018, 0.026, 0.045, 0);
+  leafOutline.bezierCurveTo(0.018, -0.026, -0.022, -0.030, -0.045, 0);
+  const leafLitterGeo = new THREE.ShapeGeometry(leafOutline, 5);
+  const cup = leafLitterGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < cup.count; i++) cup.setZ(i, Math.abs(cup.getY(i)) * 0.35);
+  leafLitterGeo.computeVertexNormals();
   leafLitterGeo.rotateX(-Math.PI / 2);
   const leafLitterMat = new THREE.MeshLambertMaterial({ color: '#b49e68', side: THREE.DoubleSide });
   const leafLitterCount = 260;
@@ -787,9 +800,9 @@ export function createCourtyardFoliage(
   const vineStemMat = new THREE.MeshLambertMaterial({ color: '#3d2e22' });
   const vineTimeUniform = { value: 0 };
   const vineLeafMat = new THREE.MeshLambertMaterial({
-    color: '#86a96a',
-    emissive: '#1e3015',
-    emissiveIntensity: 0.30,
+    color: '#93a07c',
+    emissive: '#26301c',
+    emissiveIntensity: 0.34,
     map: ivyTex,
     alphaTest: 0.44,
     side: THREE.DoubleSide,
@@ -808,6 +821,10 @@ export function createCourtyardFoliage(
            transformed.x += sw;
          #endif`,
       );
+    // Leaves face the light from either side; flat cards would turn black from behind
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      vec3 leafUp = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
+      normal = normalize( mix( normal * ( dot( normal, leafUp ) < 0.0 ? -1.0 : 1.0 ), leafUp, 0.5 ) );`);
   };
   const vineStemGeos: THREE.BufferGeometry[] = [];
   const vineRand = mulberry32(819);

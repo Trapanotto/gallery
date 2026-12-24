@@ -68,7 +68,7 @@ function createFlutedColumnGeometry(topR: number, botR: number, height: number, 
       const groove = Math.sin(a * flutes) * 0.5 + 0.5;
       const r = baseR - Math.pow(groove, 1.6) * 0.032 * fluteFade;
       positions.push(Math.cos(a) * r, y, Math.sin(a) * r);
-      uvs.push(u * 2, t * 3);
+      uvs.push(u * 2, t * 6.4); // same scale both ways, or the grain reads as timber
     }
   }
   const stride = segR + 1;
@@ -445,7 +445,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   // Engraved stone frieze mounted cleanly below Rotunda cornice with crisp brass border frame
   const friezeTex = makeFriezeTexture('KUNSTHALLE  TRAPANOTTO');
   disposables.push(friezeTex);
-  const friezeMat = trackMat(new THREE.MeshStandardMaterial({ map: friezeTex, roughness: 0.65, metalness: 0.04 }));
+  const friezeMat = trackMat(new THREE.MeshStandardMaterial({ map: friezeTex, color: '#cfc8bb', roughness: 0.65, metalness: 0.04 }));
   const friezeMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(8.6, 0.96)), friezeMat);
   friezeMesh.position.set(0, 5.02, 17.09);
   friezeMesh.rotation.y = 0; // faces +Z toward entering visitor
@@ -456,7 +456,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   addBox(0.05, 1.03, 0.06, 4.36, 5.02, 17.09, mats.brass);
   // Header lintel above archway sealing drum seam cleanly with smooth honed limestone soffit underside
   const porticoSoffitMat = trackMat(mats.travertineSmooth.clone());
-  porticoSoffitMat.color.set('#b0a089');
+  porticoSoffitMat.color.set('#d3cabb');
+  porticoSoffitMat.map = null; // stretched grain read as timber
   porticoSoffitMat.normalScale.set(0.08, 0.08);
   porticoSoffitMat.roughness = 0.86;
   addBox(17.8, 1.25, 1.10, 0, 5.05, 16.52, porticoSoffitMat, false, true);
@@ -586,13 +587,17 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     inst.instanceMatrix.needsUpdate = true;
     group.add(inst);
   };
-  makeColInst(colBaseGeo, mats.travertineSmooth, 0.17, true, true);
-  makeColInst(colLowerTorusGeo, mats.travertineSmooth, 0.40);
+  const columnStone = trackMat(mats.travertineSmooth.clone());
+  columnStone.color.set('#c4b8a4');
+  columnStone.map = null; // honed limestone drums; the flutes carry the relief
+  columnStone.normalScale.set(0.14, 0.14);
+  makeColInst(colBaseGeo, columnStone, 0.17, true, true);
+  makeColInst(colLowerTorusGeo, columnStone, 0.40);
   makeColInst(colScotiaGeo, mats.travertineDark, 0.51);
   makeColInst(colPlinthGeo, mats.brass, 0.62);
-  makeColInst(colShaftGeo, mats.travertineSmooth, 0.66 + (DIMENSIONS.ROTUNDA_SPRING_Y - 1.35) / 2, true, true);
+  makeColInst(colShaftGeo, columnStone, 0.66 + (DIMENSIONS.ROTUNDA_SPRING_Y - 1.35) / 2, true, true);
   makeColInst(colRingGeo, mats.brass, DIMENSIONS.ROTUNDA_SPRING_Y - 0.64);
-  makeColInst(colEchinusGeo, mats.travertineSmooth, DIMENSIONS.ROTUNDA_SPRING_Y - 0.44);
+  makeColInst(colEchinusGeo, columnStone, DIMENSIONS.ROTUNDA_SPRING_Y - 0.44);
   makeColInst(colCapGeo, mats.travertineDark, DIMENSIONS.ROTUNDA_SPRING_Y - 0.22, true, false);
 
   // Continuous circular entablature architrave ring seated solidly across all column abacus capitals!
@@ -615,7 +620,9 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     const t = s / 32;
     const rad = THREE.MathUtils.lerp(DIMENSIONS.ROTUNDA_OUTER_R + 0.14, DIMENSIONS.ROTUNDA_OCULUS_R, t * 0.9 + t * t * 0.1);
     const y = (DIMENSIONS.ROTUNDA_SPRING_Y - 0.18) + Math.sin(t * Math.PI * 0.5) * (DIMENSIONS.ROTUNDA_DOME_HEIGHT + 0.18);
-    domeShellPts.push(new THREE.Vector2(rad, y));
+    // The shell lies behind the coffers and only meets them in the plain band round the oculus
+    const behind = 0.62 * (1 - THREE.MathUtils.smoothstep(t, 0.84, 1));
+    domeShellPts.push(new THREE.Vector2(rad + behind * Math.cos(t * 1.25), y + behind * Math.sin(t * 1.25)));
   }
   group.add(new THREE.Mesh(trackGeo(new THREE.LatheGeometry(domeShellPts, 96)), domeMat));
 
@@ -731,20 +738,15 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     if (Math.abs(sx) > 12 && Math.abs(sz) < 5.5) continue;
     sconcePositions.push({ x: sx, y: 3.1, z: sz, rotY: -ang - Math.PI / 2 });
   }
-  // Fill Rotunda piers + Oneiric wing piers up to 16 crisp museum sconces
+  // Rotunda piers + the two free bays of the Oneiric wing
   const extraSconces: Array<[number, number, number, number]> = [
     [-12.2, 3.1, 11.2, Math.PI * 0.25],
     [12.2, 3.1, 11.2, -Math.PI * 0.25],
     [-12.2, 3.1, -11.2, Math.PI * 0.75],
     [12.2, 3.1, -11.2, -Math.PI * 0.75],
-    [22.5, 2.7, -27.55, 0],
+    // Only the free middle bays: everywhere else a painting hangs
     [36.0, 2.7, -27.55, 0],
-    [49.5, 2.7, -27.55, 0],
-    [22.5, 2.7, 13.55, Math.PI],
     [36.0, 2.7, 13.55, Math.PI],
-    [49.5, 2.7, 13.55, Math.PI],
-    [53.55, 2.7, -14.0, -Math.PI / 2],
-    [53.55, 2.7, 2.0, -Math.PI / 2],
   ];
   for (const [ex, ey, ez, er] of extraSconces) {
     if (sconcePositions.length >= 16) break;
@@ -892,7 +894,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   curbBrass.position.y = 0.283;
   group.add(curbBrass);
   // Recessed slotted dark-bronze perimeter overflow drain grate ring (inspired by Afterlight pool coping detail!)
-  const drainRingGeo = trackGeo(new THREE.RingGeometry(DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.14, DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.38, 96));
+  const drainRingGeo = trackGeo(new THREE.RingGeometry(DIMENSIONS.ROTUNDA_POOL_CURB_R - 0.04, DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.38, 96));
   drainRingGeo.rotateX(-Math.PI / 2);
   const drainRingMat = trackMat(new THREE.MeshStandardMaterial({ color: '#6e675b', metalness: 0, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
   const drainRing = new THREE.Mesh(drainRingGeo, drainRingMat);
@@ -2500,10 +2502,11 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       if (pools[2]) pools[2].mesh.visible = inInterior && !inSanctuary && camX > 8;
       rotFloorRefl.mesh.visible = floorReflEnabled && inInterior && !inSanctuary && !onUpper && Math.abs(camX) < 24;
       oneiricFloorRefl.mesh.visible = floorReflEnabled && inInterior && !inSanctuary && !onUpper && camX > 10;
-      foliage.group.visible = inInterior && !inSanctuary && camX < -6.0;
+      // The courtyard shows through the west portal from most of the rotunda
+      foliage.group.visible = inInterior && !inSanctuary && camX < 15.5 && camZ < 15.0;
       furnishings.group.visible = inInterior && !inSanctuary && !inNorthOut;
-      helvetiaPropsGroup.visible = inInterior && !inSanctuary && camX < -6.0;
-      oneiricPropsGroup.visible = inInterior && !inSanctuary && camX > 6.0;
+      helvetiaPropsGroup.visible = inInterior && !inSanctuary && camX < 15.5;
+      oneiricPropsGroup.visible = inInterior && !inSanctuary && camX > -15.5;
       // Cull hidden interior WC/Vault rooms unless approaching Entry Portico doors or inside!
       sanctuary.group.visible = inInterior && (inSanctuary || (camZ > 15.0 && Math.abs(camX) < 18));
     },

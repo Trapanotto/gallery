@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { VITRINES, LECTERNS } from './architecture-spec.ts';
-import { loadPHModel } from './ph-models.ts';
+import { createArtifact } from './artifacts.ts';
 import type { MaterialLibrary } from './materials.ts';
 import type { InteractiveTarget } from './sanctuary.ts';
 
@@ -327,37 +327,8 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
     footCs.userData.skipGTAO = true;
     artPivot.add(footCs);
 
-    const placeholder = new THREE.Group();
-    artPivot.add(placeholder);
-    const phId = v.artifact === 'vessel'
-      ? 'brass_vase_01'
-      : v.artifact === 'astrolabe'
-        ? 'antique_ceramic_vase_01'
-        : v.artifact === 'crystal'
-          ? 'ceramic_vase_01'
-          : 'bronze_whale_statue';
-    const isCeramic = phId === 'antique_ceramic_vase_01' || phId === 'ceramic_vase_01';
-    loadPHModel(phId, {
-      targetHeight: phId === 'bronze_whale_statue' ? 0.56 : 0.68,
-      castShadow: true,
-      ...(isCeramic ? {
-        materialOverride: (m: THREE.MeshStandardMaterial) => new THREE.MeshPhysicalMaterial({
-          map: m.map,
-          normalMap: m.normalMap,
-          roughnessMap: m.roughnessMap,
-          color: m.color,
-          roughness: 0.16,
-          metalness: 0.04,
-          clearcoat: 0.95,
-          clearcoatRoughness: 0.07,
-          envMapIntensity: 1.2,
-        }),
-      } : {}),
-    })
-      .then((mdl) => {
-        placeholder.add(mdl);
-      })
-      .catch(() => {});
+    const artifact = track(createArtifact(v.artifact, { brass: mats.brass, bronzeDark: mats.bronzeDark, stone: mats.boulderStone }));
+    artPivot.add(artifact.object);
 
     g.add(artPivot);
     animatedArtifacts.push(artPivot);

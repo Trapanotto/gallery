@@ -108,6 +108,7 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   };
   const wcWallWide = cloneValser(2.0, 1.3);
   const wcWallSide = cloneValser(1.8, 1.3);
+  const wcNicheMat = cloneValser(0.41, 0.88); // one slab, same grain size as the walls
   const wcVanityMat = mats.valserMonolith;
   const wcSlateMat = mats.valserMonolith;
   const wcFloorMat = track(mats.basaltFloor.clone());
@@ -162,7 +163,7 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   const H = 5.6;
   // Floor & Ceiling (clean matte Swiss slate — zero UV smearing or light leaks!)
   addBox(9.0, 0.3, 8.0, 13.0, -0.15, 20.9, wcFloorMat, false, true);
-  addBox(9.4, 0.36, 8.4, 13.0, H + 0.16, 20.9, wcWallWide, false, true);
+  addBox(9.4, 0.36, 8.4, 13.0, H + 0.16, 20.9, wcWallWide, true, true); // closed roof: no sun inside
 
   // Outer enclosure walls — true horizontal Valser Quartzite strata + recessed brass dado reveals!
   addBox(9.0, H, 0.45, 13.0, H / 2, 17.0, wcWallWide, true, true); // North
@@ -176,7 +177,7 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
     addBox(0.035, 0.032, 7.6, 17.26, ry, 20.9, mats.brass);
   }
   // Full-height architectural recessed Valser Quartzite niche with slim vertical brass reveals & warm cove glow
-  const nicheBack = new THREE.Mesh(track(new THREE.BoxGeometry(1.85, 3.8, 0.08)), mats.valserMonolith);
+  const nicheBack = new THREE.Mesh(track(new THREE.BoxGeometry(1.85, 3.8, 0.08)), wcNicheMat);
   nicheBack.position.set(11.8, 2.4, 17.24);
   group.add(nicheBack);
   for (const nx of [10.88, 12.72]) {
@@ -656,7 +657,7 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   // 2. WEST: SECRET VIP VAULT "SCHATZKAMMER" (x in [-17.5, -8.5], z in [17.0, 24.8])
   // =========================================================================
   addBox(9.2, 0.3, 8.2, -13.1, -0.15, 20.9, vaultFloorMat, false, true);
-  addBox(9.6, 0.32, 8.4, -13.1, H + 0.16, 20.9, vaultWallMat, false, true);
+  addBox(9.6, 0.32, 8.4, -13.1, H + 0.16, 20.9, vaultWallMat, true, true);
   addBox(9.6, H, 0.45, -13.1, H / 2, 17.0, vaultWallMat, true, true);
   addBox(9.6, H, 0.45, -13.1, H / 2, 24.85, vaultWallMat, true, true);
   addBox(9.4, H + 0.1, 0.16, -13.0, H / 2, 25.18, mats.travertine, true, true); // Exterior South facade cladding

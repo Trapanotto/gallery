@@ -408,15 +408,20 @@ const AtmosphereContactShader = {
       }
 
       float linDepth = linearizeDepth(rawDepth);
+      vec3 vPos = reconstructViewPos(vUv, rawDepth);
+      vec3 faceN = normalize(cross(dFdx(vPos), dFdy(vPos)));
+      // Ceilings, soffits and walls turned from the sun would only find themselves
+      float facing = smoothstep(0.10, 0.34, dot(faceN, normalize(uSunDirView)));
 
       // 1. Screen-Space Ray-Marched Contact Shadows (crisp grounding under benches, plinths, frames & props!)
-      if (uContactStrength > 0.001 && linDepth < 26.0) {
-        vec3 vPos = reconstructViewPos(vUv, rawDepth);
+      if (uContactStrength > 0.001 && linDepth < 26.0 && facing > 0.0) {
         vec3 rayDir = normalize(uSunDirView);
         float stepLen = 0.065;
         float occ = 0.0;
         // Micro-offset along view ray breaks self-shadow acne on grazing stone floors
-        vec3 samplePos = vPos + rayDir * 0.035;
+        // (a different start per pixel keeps six steps from drawing six combs)
+        float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        vec3 samplePos = vPos + rayDir * (0.035 + (dither - 0.5) * stepLen);
         for (int i = 0; i < 6; i++) {
           samplePos += rayDir * stepLen;
           vec4 proj = uProj * vec4(samplePos, 1.0);
@@ -429,9 +434,9 @@ const AtmosphereContactShader = {
             occ = max(occ, 1.0 - float(i) / 6.0);
           }
         }
-        float distFade = 1.0 - smoothstep(18.0, 26.0, linDepth);
+        float distFade = (1.0 - smoothstep(18.0, 26.0, linDepth)) * smoothstep(0.9, 2.4, linDepth);
         float edgeFade = smoothstep(0.0, 0.06, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)));
-        col *= 1.0 - occ * uContactStrength * distFade * edgeFade;
+        col *= 1.0 - occ * uContactStrength * distFade * edgeFade * facing;
       }
 
       gl_FragColor = vec4(col, base.a);

@@ -116,10 +116,10 @@ vec3 skyColor( vec3 d, float disc ) {
   // Billows inside the broad undersides, finer towards the horizon
   vec2 bu = d.xz / ( e + 0.16 );
   float billow = textureLod( tNoise, bu * 0.21 + 0.13, 0.0 ).r * 0.6 + textureLod( tNoise, bu * 0.74, 0.0 ).g * 0.4;
-  cover.g *= mix( 0.62, 1.36, smoothstep( 0.30, 0.68, billow ) );
+  cover.g *= mix( 0.84, 1.16, smoothstep( 0.30, 0.68, billow ) );
   cover.r *= mix( 1.0, smoothstep( 0.22, 0.52, billow + cover.r * 0.36 ), 0.75 );
   lit = lit / ( 1.0 + lit * 0.22 );
-  vec3 cloud = uSun * lit * 0.68 + ( uSky * 1.5 + uHorizon * 0.22 ) * cover.g;
+  vec3 cloud = uSun * lit * 0.68 + ( uSky * 1.7 + uHorizon * 0.30 ) * cover.g;
   cloud = mix( mix( uHorizon, uHorizonSun, toward ), cloud, clamp( cover.b * 1.15, 0.0, 1.0 ) );
   return mix( col, cloud, cover.r * smoothstep( 0.0, 0.05, d.y ) );
 }
