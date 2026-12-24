@@ -11,6 +11,7 @@ import type { InteractiveTarget } from './sanctuary.ts';
 import type { SoundEffectKind } from './audio.ts';
 import { textures } from './texture-stream.ts';
 import { prepareModel, queueModel } from './ph-models.ts';
+import { mergeStatic } from './merge-static.ts';
 
 export interface ArtItem {
   id: string;
@@ -624,6 +625,7 @@ export async function buildArtworksAndSculptures(
       const { url } = spec;
       queueModel(() => loader.loadAsync(assetUrl(url)))
         .then(async (gltf) => {
+          mergeStatic(gltf.scene).forEach((g) => disposables.push(g)); // the clock and the wheel come in a hundred parts each
           await prepareModel(gltf.scene);
           normalizeAndMount(gltf.scene);
           onGlbLoaded?.();

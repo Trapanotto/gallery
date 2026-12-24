@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeStatic } from './merge-static.ts';
 import { VITRINES, LECTERNS } from './architecture-spec.ts';
 import { createArtifact } from './artifacts.ts';
 import type { MaterialLibrary } from './materials.ts';
@@ -414,6 +415,9 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
 
     group.add(g);
   }
+
+  for (const turning of animatedArtifacts) mergeStatic(turning).forEach(track);
+  mergeStatic(group, { keep: animatedArtifacts }).forEach(track);
 
   return {
     group,

@@ -12,6 +12,7 @@ import type { MaterialLibrary } from './materials.ts';
 import { createReflectivePool, createPolishedFloorReflector, type AnimatedWaterSurface } from './water.ts';
 import { createCourtyardFoliage, type FoliageSystem } from './foliage.ts';
 import { createMuseumFurnishings } from './furnishings.ts';
+import { mergeStatic } from './merge-static.ts';
 import { createSanctuaryAndVault, type SanctuarySystem, type InteractiveTarget } from './sanctuary.ts';
 import { loadPHModel } from './ph-models.ts';
 import type { SoundEffectKind } from './audio.ts';
@@ -2591,6 +2592,17 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   if (stanchionRopeMesh) microDecorMeshes.push(stanchionRopeMesh);
 
   let floorReflEnabled = true;
+
+  // Handrail ends, sconces, frames and the like: one draw per material instead of one per piece.
+  // Rooms that are switched off as a whole, and everything that moves or is clicked, stay apart.
+  const doors = [southDoorL, southDoorR, northDoorL, northDoorR, courtyardDoorPivot];
+  const rooms = [helvetiaPropsGroup, oneiricPropsGroup];
+  const single = [
+    ...bannerMeshes, ...microDecorMeshes, bellPlunger, ndPaneL, ndPaneR, deskLampPool, godRay, dustPoints,
+    ...pools.map((p) => p.mesh), ...floorReflectors.map((f) => f.mesh), ...interactables.map((i) => i.mesh),
+  ];
+  for (const root of [...doors, ...rooms]) mergeStatic(root, { keep: single }).forEach(trackGeo);
+  mergeStatic(group, { keep: [...single, ...doors, ...rooms, furnishings.group, foliage.group, sanctuary.group] }).forEach(trackGeo);
 
   return {
     group,
