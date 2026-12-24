@@ -1,0 +1,790 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { FURNITURE, PARTITION_WALLS, type FurnitureSpec } from './architecture-spec.ts';
+import type { MaterialLibrary } from './materials.ts';
+
+/**
+ * Everything that tells of people using the house: seating with cushions out of true, rugs,
+ * reading tables, coats, bags, cups, a hang in progress. Each room is drawn in about ten calls,
+ * because colour is carried by the vertices and all pieces share a few materials.
+ */
+type Surface = 'cloth' | 'matte' | 'gloss' | 'wood' | 'brass' | 'dark' | 'shade' | 'shadow' | 'glow' | 'wear' | 'wear-dark' | 'grime' | 'wallgrime' | 'grille' | `rug${number}` | 'print';
+type Wing = FurnitureSpec['wing'];
+
+const TONES = {
+  sand: { seat: '#b7a68c', pillow: ['#8a4f35', '#d9cdb8'], frame: '#5b4431' },
+  moss: { seat: '#6d7059', pillow: ['#c9b58c', '#4a4f3f'], frame: '#5b4431' },
+  rust: { seat: '#93583c', pillow: ['#d8c7a8', '#3f4a52'], frame: '#4a3626' },
+  petrol: { seat: '#34444a', pillow: ['#b98848', '#7c8a8c'], frame: '#1d1b1a' },
+  plum: { seat: '#4f3f46', pillow: ['#b98a6a', '#2d3440'], frame: '#1d1b1a' },
+} as const;
+
+function seeded(seed: number) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function canvasTexture(w: number, h: number, paint: (ctx: CanvasRenderingContext2D) => void, srgb = true) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  paint(c.getContext('2d')!);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Normal map of a plain weave: warp and weft take turns on top. */
+function weaveNormal() {
+  const n = 128, threads = 16;
+  return canvasTexture(n, n, (ctx) => {
+    const img = ctx.createImageData(n, n);
+    const p = n / threads;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const over = (Math.floor(x / p) + Math.floor(y / p)) % 2 === 0;
+      const u = ((x % p) + 0.5) / p - 0.5, v = ((y % p) + 0.5) / p - 0.5;
+      const nx = (over ? u * 0.5 : u * 1.5), ny = (over ? v * 1.5 : v * 0.5);
+      const i = (y * n + x) * 4;
+      img.data[i] = 128 + nx * 120;
+      img.data[i + 1] = 128 - ny * 120;
+      img.data[i + 2] = 215;
+      img.data[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  }, false);
+}
+
+const RUGS: Array<{ ground: string; lines: string[] }> = [
+  { ground: '#b9ab94', lines: ['#8b7a63', '#d8ccb6', '#7a4d38'] },
+  { ground: '#7f4a36', lines: ['#c9a987', '#4f3027', '#2f3a40'] },
+  { ground: '#27343d', lines: ['#a87f4a', '#475761', '#141a20'] },
+  { ground: '#4a3440', lines: ['#b28a6a', '#2a2029', '#74606a'] },
+];
+
+/** A hand-knotted rug: borders, a quiet field of lozenges, uneven dye lots and a worn middle. */
+function rugTexture(index: number) {
+  const { ground, lines } = RUGS[index];
+  const w = 768, h = 512;
+  const rand = seeded(70 + index);
+  return canvasTexture(w, h, (ctx) => {
+    ctx.fillStyle = ground;
+    ctx.fillRect(0, 0, w, h);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = lines[1];
+    for (let y = 74; y < h - 60; y += 46) for (let x = 78; x < w - 60; x += 68) {
+      const o = ((y - 74) / 46) % 2 ? 34 : 0;
+      if (x + o > w - 72) continue;
+      ctx.beginPath();
+      ctx.moveTo(x + o, y - 15); ctx.lineTo(x + o + 20, y); ctx.lineTo(x + o, y + 15); ctx.lineTo(x + o - 20, y); ctx.closePath();
+      ctx.stroke();
+    }
+    ([[14, 9, 0], [32, 4, 1], [46, 7, 2]] as const).forEach(([inset, width, k]) => {
+      ctx.lineWidth = width;
+      ctx.strokeStyle = lines[k];
+      ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    });
+    for (let y = 0; y < h; y += 2) {
+      ctx.fillStyle = rand() < 0.5 ? `rgba(0,0,0,${rand() * 0.13})` : `rgba(255,246,228,${rand() * 0.09})`;
+      ctx.fillRect(0, y, w, 2);
+    }
+    for (let i = 0; i < 9000; i++) {
+      ctx.fillStyle = rand() < 0.5 ? 'rgba(0,0,0,0.16)' : 'rgba(255,244,226,0.13)';
+      ctx.fillRect(rand() * w, rand() * h, 1 + rand() * 4, 1.5);
+    }
+    const worn = ctx.createRadialGradient(w * 0.46, h * 0.55, 20, w * 0.46, h * 0.55, h * 0.7);
+    worn.addColorStop(0, 'rgba(236,226,206,0.14)');
+    worn.addColorStop(1, 'rgba(236,226,206,0)');
+    ctx.fillStyle = worn;
+    ctx.fillRect(0, 0, w, h);
+  });
+}
+
+/** One sheet for everything printed or drawn: open book, newspaper, sketch, crate stencil, exit sign, form. */
+const PRINT = {
+  book: [0, 0, 512, 340], news: [512, 0, 400, 512], sketch: [0, 340, 400, 500],
+  crate: [400, 512, 512, 300], exit: [0, 860, 400, 160], sketch2: [512, 812, 200, 212], label: [720, 820, 280, 180],
+} as const;
+function printTexture() {
+  const rand = seeded(5);
+  return canvasTexture(1024, 1024, (ctx) => {
+    ctx.fillStyle = '#efe9dc';
+    ctx.fillRect(0, 0, 1024, 1024);
+    const lines = (x: number, y: number, w: number, n: number, step: number, ink = 'rgba(40,36,30,0.62)') => {
+      ctx.fillStyle = ink;
+      for (let i = 0; i < n; i++) ctx.fillRect(x, y + i * step, w * (i % 7 === 6 ? 0.55 : 0.93 + rand() * 0.07), step * 0.34);
+    };
+    const mountains = (x: number, y: number, w: number, h: number, sky: string, rock: string) => {
+      ctx.fillStyle = sky;
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = rock;
+      ctx.beginPath();
+      ctx.moveTo(x, y + h);
+      for (let i = 0; i <= 8; i++) ctx.lineTo(x + (w * i) / 8, y + h * (0.25 + rand() * 0.5));
+      ctx.lineTo(x + w, y + h);
+      ctx.fill();
+    };
+    lines(28, 40, 200, 24, 11);
+    mountains(284, 36, 200, 150, '#8fa9b3', '#4b5a5c');
+    lines(284, 206, 200, 9, 11);
+    const fold = ctx.createLinearGradient(226, 0, 286, 0);
+    fold.addColorStop(0, 'rgba(60,48,30,0)'); fold.addColorStop(0.5, 'rgba(60,48,30,0.45)'); fold.addColorStop(1, 'rgba(60,48,30,0)');
+    ctx.fillStyle = fold; ctx.fillRect(226, 0, 60, 340);
+    ctx.fillStyle = '#e2dccd'; ctx.fillRect(512, 0, 400, 512);
+    ctx.fillStyle = '#1f1d1a'; ctx.font = '700 38px Georgia, serif'; ctx.textAlign = 'center';
+    ctx.fillText('Seeblatt', 712, 48); ctx.fillRect(532, 60, 360, 3);
+    for (let c = 0; c < 3; c++) lines(532 + c * 122, 76, 112, c === 1 ? 14 : 38, 11);
+    mountains(654, 236, 112, 100, '#b9b5aa', '#5f5c55'); lines(654, 346, 112, 13, 11);
+    // Charcoal studies on the easels
+    const sketch = (x: number, y: number, w: number, h: number) => {
+      ctx.fillStyle = '#ece4d3'; ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = 'rgba(38,34,30,0.55)';
+      const cx = x + w * 0.5, cy = y + h * 0.46;
+      for (let i = 0; i < 46; i++) {
+        ctx.lineWidth = 0.7 + rand() * 1.8;
+        ctx.beginPath();
+        ctx.ellipse(cx + (rand() - 0.5) * 9, cy + (rand() - 0.5) * 9, w * (0.16 + (i % 4) * 0.035), h * (0.2 + (i % 5) * 0.02), rand() * 0.4, rand() * 6, rand() * 6 + 1.6);
+        ctx.stroke();
+      }
+      for (let i = 0; i < 60; i++) {
+        const hx = cx + w * 0.04 + rand() * w * 0.2, hy = cy - h * 0.18 + rand() * h * 0.4;
+        ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx + 15, hy + 20); ctx.stroke();
+      }
+    };
+    sketch(0, 340, 400, 500);
+    sketch(512, 812, 200, 212);
+    ctx.fillStyle = '#b8925e'; ctx.fillRect(400, 512, 512, 300);
+    for (let i = 0; i < 260; i++) { ctx.fillStyle = `rgba(${rand() < 0.5 ? '70,44,20' : '230,196,140'},0.14)`; ctx.fillRect(400, 512 + rand() * 300, 512, 1 + rand() * 2); }
+    ctx.fillStyle = 'rgba(34,26,18,0.82)'; ctx.font = '700 34px Arial, sans-serif';
+    ctx.fillText('KUNSTHALLE TRAPANOTTO', 656, 590); ctx.font = '700 28px Arial, sans-serif'; ctx.fillText('ZERBRECHLICH · FRAGILE', 656, 640);
+    for (const ax of [560, 752]) { ctx.beginPath(); ctx.moveTo(ax, 676); ctx.lineTo(ax + 26, 712); ctx.lineTo(ax + 9, 712); ctx.lineTo(ax + 9, 768); ctx.lineTo(ax - 9, 768); ctx.lineTo(ax - 9, 712); ctx.lineTo(ax - 26, 712); ctx.fill(); }
+    ctx.fillStyle = '#0c7a45'; ctx.fillRect(0, 860, 400, 160);
+    ctx.fillStyle = '#f1fff6'; ctx.fillRect(250, 884, 74, 112); ctx.fillStyle = '#0c7a45'; ctx.fillRect(258, 892, 58, 104);
+    ctx.strokeStyle = ctx.fillStyle = '#f1fff6'; ctx.lineWidth = 13; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.arc(212, 896, 11, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(204, 916); ctx.lineTo(192, 952); ctx.lineTo(218, 966); ctx.lineTo(214, 994); ctx.moveTo(192, 952); ctx.lineTo(172, 974); ctx.lineTo(150, 972); ctx.moveTo(204, 922); ctx.lineTo(236, 934); ctx.moveTo(200, 920); ctx.lineTo(172, 930); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(112, 940); ctx.lineTo(48, 940); ctx.moveTo(74, 912); ctx.lineTo(46, 940); ctx.lineTo(74, 968); ctx.stroke();
+    lines(740, 850, 230, 9, 14);
+  });
+}
+
+function radialTexture(stops: Array<[number, string]>) {
+  return canvasTexture(128, 128, (ctx) => {
+    const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 63);
+    stops.forEach(([o, c]) => g.addColorStop(o, c));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+  });
+}
+
+export interface LivedIn {
+  shared: THREE.Group;
+  helvetia: THREE.Group;
+  oneiric: THREE.Group;
+  dispose: () => void;
+}
+
+export function createLivedIn(mats: MaterialLibrary): LivedIn {
+  const buckets = new Map<string, THREE.BufferGeometry[]>();
+  const stack: THREE.Matrix4[] = [new THREE.Matrix4()];
+  let room: Wing = 'shared';
+  const rand = seeded(1207);
+  const euler = new THREE.Euler();
+  const quat = new THREE.Quaternion();
+  const one = new THREE.Vector3(1, 1, 1);
+
+  /** Runs `make` in a frame moved by x, y, z and turned by the given angles. */
+  const at = (x: number, y: number, z: number, make: () => void, ry = 0, rx = 0, rz = 0) => {
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), quat.setFromEuler(euler.set(rx, ry, rz, 'YXZ')), one);
+    stack.push(stack[stack.length - 1].clone().multiply(m));
+    make();
+    stack.pop();
+  };
+  const put = (geo: THREE.BufferGeometry, surface: Surface, color = '#ffffff', keepUv = false) => {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    if (g !== geo) geo.dispose();
+    const pos = g.attributes.position, nor = g.attributes.normal;
+    const uv = g.attributes.uv as THREE.BufferAttribute;
+    const c = new THREE.Color(color);
+    const col = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      if (!keepUv) {
+        const ax = Math.abs(nor.getX(i)), ay = Math.abs(nor.getY(i)), az = Math.abs(nor.getZ(i));
+        // Texture in metres, seen along the main axis of the face
+        if (ay >= ax && ay >= az) uv.setXY(i, pos.getX(i), pos.getZ(i));
+        else if (ax >= az) uv.setXY(i, pos.getZ(i), pos.getY(i));
+        else uv.setXY(i, pos.getX(i), pos.getY(i));
+      }
+      c.toArray(col, i * 3);
+    }
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.applyMatrix4(stack[stack.length - 1]);
+    const key = `${room}|${surface}`;
+    const list = buckets.get(key);
+    if (list) list.push(g);
+    else buckets.set(key, [g]);
+  };
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, s: Surface, color?: string, round = 0) =>
+    put((round ? new RoundedBoxGeometry(w, h, d, 3, Math.min(round, w / 2.01, h / 2.01, d / 2.01)) : new THREE.BoxGeometry(w, h, d)).translate(x, y, z), s, color);
+  const rod = (r: number, h: number, x: number, y: number, z: number, s: Surface, color?: string, r2 = r, sides = 16) =>
+    put(new THREE.CylinderGeometry(r2, r, h, sides).translate(x, y, z), s, color);
+  /** A round bar between two points. */
+  const bar = (a: [number, number, number], b: [number, number, number], r: number, s: Surface, color?: string) =>
+    put(new THREE.TubeGeometry(new THREE.LineCurve3(new THREE.Vector3(...a), new THREE.Vector3(...b)), 1, r, 8), s, color);
+  const flat = (w: number, d: number, x: number, y: number, z: number, s: Surface) =>
+    put(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x, y, z), s, '#ffffff', true);
+  const print = (region: keyof typeof PRINT, geo: THREE.BufferGeometry) => {
+    const [x, y, w, h] = PRINT[region];
+    const uv = geo.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (x + 2 + uv.getX(i) * (w - 4)) / 1024, 1 - (y + 2 + (1 - uv.getY(i)) * (h - 4)) / 1024);
+    put(geo, 'print', '#ffffff', true);
+  };
+  const shadow = (w: number, d: number, y = 0.02) => flat(w, d, 0, y, 0, 'shadow');
+
+  // ── Small things ────────────────────────────────────────────────────────────
+  const COVERS = ['#26343f', '#7a3c2f', '#c9bda4', '#4d5a45', '#9c7a3e', '#33303a'];
+  const books = (n: number) => {
+    let y = 0;
+    for (let i = 0; i < n; i++) {
+      const w = 0.3 - i * 0.022 - rand() * 0.02, h = 0.022 + rand() * 0.022;
+      const cover = COVERS[Math.floor(rand() * COVERS.length)];
+      at((rand() - 0.5) * 0.03, y, (rand() - 0.5) * 0.03, () => {
+        box(w - 0.012, h, w * 0.76 - 0.012, 0, h / 2, 0, 'matte', '#e9e1d0');
+        box(w, 0.004, w * 0.76, 0, 0.002, 0, 'matte', cover);
+        box(w, 0.004, w * 0.76, 0, h, 0, 'matte', cover);
+        box(0.005, h, w * 0.76, -w / 2, h / 2, 0, 'matte', cover);
+      }, (rand() - 0.5) * 0.6);
+      y += h + 0.003;
+    }
+  };
+  const openBook = () => {
+    box(0.44, 0.005, 0.29, 0, 0.003, 0, 'matte', '#7a3c2f');
+    const g = new THREE.PlaneGeometry(0.42, 0.275, 16, 1).rotateX(-Math.PI / 2);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, 0.008 + 0.024 * Math.sqrt(Math.sin(Math.min(1, Math.abs(p.getX(i)) / 0.21) * Math.PI)));
+    g.computeVertexNormals();
+    print('book', g);
+  };
+  const cup = () => {
+    put(new THREE.LatheGeometry([[0, 0], [0.045, 0.002], [0.076, 0.013], [0.072, 0.013], [0.03, 0.006]].map(([x, y]) => new THREE.Vector2(x, y)), 24), 'gloss', '#ece6da');
+    put(new THREE.LatheGeometry([[0, 0.012], [0.022, 0.012], [0.036, 0.04], [0.04, 0.07], [0.037, 0.07], [0.033, 0.042], [0, 0.03]].map(([x, y]) => new THREE.Vector2(x, y)), 24), 'gloss', '#ece6da');
+    put(new THREE.CircleGeometry(0.036, 20).rotateX(-Math.PI / 2).translate(0, 0.06, 0), 'gloss', '#3a2113');
+    put(new THREE.TorusGeometry(0.016, 0.0045, 6, 14).translate(0.05, 0.043, 0), 'gloss', '#ece6da');
+  };
+  const glasses = () => {
+    for (const s of [-1, 1]) {
+      put(new THREE.TorusGeometry(0.022, 0.0022, 6, 20).translate(s * 0.03, 0.024, 0), 'dark');
+      bar([s * 0.052, 0.03, 0], [s * 0.046, 0.004, -0.12], 0.0018, 'dark');
+    }
+    bar([-0.009, 0.028, 0], [0.009, 0.028, 0], 0.0018, 'dark');
+  };
+  const newspaper = () => {
+    box(0.29, 0.012, 0.37, 0, 0.006, 0, 'matte', '#d9d2c2');
+    print('news', new THREE.PlaneGeometry(0.29, 0.37).rotateX(-Math.PI / 2).translate(0, 0.0135, 0));
+  };
+  const bowl = (color: string) => put(new THREE.LatheGeometry([[0, 0], [0.06, 0], [0.07, 0.01], [0.15, 0.06], [0.175, 0.095], [0.165, 0.095], [0.13, 0.055], [0, 0.03]].map(([x, y]) => new THREE.Vector2(x, y)), 36), 'gloss', color);
+  const vase = (color: string) => {
+    put(new THREE.LatheGeometry([[0, 0], [0.05, 0], [0.085, 0.07], [0.08, 0.14], [0.034, 0.22], [0.03, 0.27], [0.04, 0.285], [0.032, 0.285], [0.02, 0.22]].map(([x, y]) => new THREE.Vector2(x, y)), 32), 'gloss', color);
+    // Dry branches with seed heads
+    for (let i = 0; i < 7; i++) {
+      const a = rand() * 6.28, lean = 0.08 + rand() * 0.2, h = 0.5 + rand() * 0.28;
+      const mid = new THREE.Vector3(Math.cos(a) * lean * 0.35, 0.28 + h * 0.4, Math.sin(a) * lean * 0.35);
+      const tip = new THREE.Vector3(Math.cos(a) * lean, 0.2 + h, Math.sin(a) * lean);
+      put(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0.2, 0), mid, tip), 5, 0.0028, 5), 'matte', '#6a5638');
+      for (let k = 0; k < 4; k++) {
+        const q = mid.clone().lerp(tip, 0.4 + k * 0.2);
+        put(new THREE.IcosahedronGeometry(0.013 + rand() * 0.009, 1).translate(q.x + (rand() - 0.5) * 0.04, q.y, q.z + (rand() - 0.5) * 0.04), 'matte', '#c4a57a');
+      }
+    }
+  };
+  const pillow = (w: number, color: string) => {
+    const g = new RoundedBoxGeometry(w, w, 0.17, 6, 0.08);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const u = p.getX(i) / (w / 2), v = p.getY(i) / (w / 2);
+      const belly = Math.max(0.12, (1 - u * u * 0.8) * (1 - v * v * 0.8)); // thin at the seams, corners drawn out
+      p.setXYZ(i, p.getX(i) * (1 - 0.1 * (1 - v * v)), p.getY(i) * (1 - 0.1 * (1 - u * u)), p.getZ(i) * belly);
+    }
+    g.computeVertexNormals();
+    put(g, 'cloth', color);
+  };
+  const toteBag = (color: string) => {
+    const g = new RoundedBoxGeometry(0.38, 0.36, 0.13, 5, 0.04);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const t = (p.getY(i) + 0.18) / 0.36;
+      p.setZ(i, p.getZ(i) * (1.15 - 0.75 * t) + Math.sin(p.getX(i) * 17) * 0.012 * t);
+      p.setY(i, p.getY(i) + 0.18 - 0.03 * t * Math.cos(p.getX(i) * 8));
+    }
+    g.computeVertexNormals();
+    put(g, 'cloth', color);
+    for (const s of [-1, 1]) put(new THREE.TorusGeometry(0.085, 0.007, 6, 18, Math.PI).scale(1, 1.5, 1).rotateX(s * 0.5).translate(0, 0.33, s * 0.02), 'cloth', color);
+  };
+  const umbrella = (color: string) => {
+    put(new THREE.ConeGeometry(0.045, 0.62, 10).rotateX(Math.PI).translate(0, 0.37, 0), 'cloth', color);
+    rod(0.006, 0.84, 0, 0.46, 0, 'dark');
+    put(new THREE.TorusGeometry(0.042, 0.011, 8, 16, Math.PI).translate(0.042, 0.87, 0), 'wood');
+  };
+  /** A coat on a hanger: folds that deepen towards the hem, sleeves, a collar. Hangs from the origin. */
+  const coat = (color: string, length: number, lining: string) => {
+    const g = new THREE.CylinderGeometry(0.2, 0.27, length, 48, 10, true);
+    const p = g.attributes.position;
+    const phase = rand() * 6;
+    for (let i = 0; i < p.count; i++) {
+      const down = 0.5 - p.getY(i) / length;
+      const a = Math.atan2(p.getZ(i), p.getX(i));
+      const fold = 1 + (0.03 + 0.12 * down) * Math.sin(a * 7 + phase + down * 0.8) * (0.6 + 0.4 * Math.sin(a * 2 + phase));
+      const shoulder = Math.min(1, 0.3 + Math.sqrt(Math.max(0, down)) * 2.2);
+      p.setXYZ(i, p.getX(i) * fold * shoulder, p.getY(i) - length / 2 - 0.12, p.getZ(i) * fold * 0.42 * shoulder);
+    }
+    g.computeVertexNormals();
+    put(g, 'cloth', color);
+    for (const s of [-1, 1]) {
+      const sleeve = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(s * 0.13, -0.12, 0), new THREE.Vector3(s * 0.225, -0.2, 0.01), new THREE.Vector3(s * 0.255, -0.42, 0.03), new THREE.Vector3(s * 0.25, -0.72, 0.05)]), 10, 0.052, 10);
+      put(sleeve, 'cloth', color);
+    }
+    put(new THREE.TorusGeometry(0.052, 0.02, 8, 20).scale(1, 0.62, 1).rotateX(1.35).translate(0, -0.125, 0), 'cloth', lining);
+    put(new THREE.TorusGeometry(0.02, 0.003, 6, 12, Math.PI * 1.3).translate(0, -0.03, 0), 'brass');
+  };
+  const throwBlanket = (color: string) => {
+    // Laid over the arm of a sofa: up one side, across, down the other
+    const g = new THREE.PlaneGeometry(0.5, 1.15, 12, 24);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const u = p.getX(i), v = p.getY(i) + 0.575;
+      const wave = Math.sin(u * 19 + v * 2) * 0.008;
+      let x: number, y: number;
+      if (v < 0.42) { x = -0.105 - wave; y = 0.2 + v; }
+      else if (v < 0.63) { x = -0.105 + (v - 0.42); y = 0.625 + wave * 0.5; }
+      else { x = 0.105 + wave; y = 0.62 - (v - 0.63) * 0.36; }
+      p.setXYZ(i, x, y, u * (1 + (v < 0.42 ? (0.42 - v) * 0.12 : 0)));
+    }
+    g.computeVertexNormals();
+    const back = g.clone();
+    const idx = back.index!;
+    for (let i = 0; i < idx.count; i += 3) { const t = idx.getX(i); idx.setX(i, idx.getX(i + 1)); idx.setX(i + 1, t); }
+    back.computeVertexNormals();
+    put(g, 'cloth', color);
+    put(back, 'cloth', color);
+  };
+
+  // ── Furniture; the front faces +z ───────────────────────────────────────────
+  const sofa = (f: FurnitureSpec, width: number) => {
+    const tone = TONES[f.tone ?? 'sand'];
+    const seats = Math.max(1, Math.round(width / 0.85));
+    const inner = width - 0.36, w = inner / seats;
+    shadow(width + 0.7, 1.55);
+    shadow(width + 0.15, 1.05, 0.022);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) rod(0.018, 0.15, sx * (width / 2 - 0.1), 0.075, sz * 0.34, 'wood', tone.frame, 0.028);
+    box(width - 0.04, 0.15, 0.84, 0, 0.215, 0, 'cloth', tone.seat, 0.04);
+    box(width - 0.06, 0.5, 0.17, 0, 0.5, -0.36, 'cloth', tone.seat, 0.07);
+    for (const s of [-1, 1]) box(0.19, 0.44, 0.88, s * (width / 2 - 0.095), 0.4, 0, 'cloth', tone.seat, 0.075);
+    for (let i = 0; i < seats; i++) {
+      const x = -inner / 2 + w * (i + 0.5);
+      box(w - 0.012, 0.17, 0.68, x, 0.37 - (i % 2) * 0.012, 0.09, 'cloth', tone.seat, 0.06);
+      at(x, 0.62, -0.2, () => box(w - 0.02, 0.4, 0.17, 0, 0, 0, 'cloth', tone.seat, 0.075), (rand() - 0.5) * 0.05, -0.2);
+    }
+  };
+  const lampGlow = (r: number, y = 0.024) => flat(r * 2, r * 2, 0, y, 0, 'glow');
+  const floorLamp = () => {
+    shadow(0.6, 0.6);
+    rod(0.15, 0.025, 0, 0.013, 0, 'brass', undefined, 0.145, 32);
+    rod(0.011, 1.5, 0, 0.76, 0, 'brass');
+    put(new THREE.CylinderGeometry(0.15, 0.23, 0.3, 40, 1, true).translate(0, 1.56, 0), 'shade');
+    put(new THREE.TorusGeometry(0.23, 0.004, 6, 40).rotateX(Math.PI / 2).translate(0, 1.41, 0), 'brass');
+    put(new THREE.TorusGeometry(0.15, 0.004, 6, 40).rotateX(Math.PI / 2).translate(0, 1.71, 0), 'brass');
+    lampGlow(1.5);
+    // Its cable lies on the floor and ends in a brass floor socket
+    put(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 0.02, -0.14], [0.12, 0.006, -0.36], [0.34, 0.006, -0.4], [0.4, 0.006, -0.62], [0.3, 0.02, -0.8]].map((v) => new THREE.Vector3(...(v as [number, number, number])))), 26, 0.0045, 6), 'dark');
+    box(0.13, 0.008, 0.13, 0.3, 0.004, -0.85, 'brass', undefined, 0.003);
+    box(0.04, 0.03, 0.05, 0.3, 0.02, -0.83, 'dark', undefined, 0.006);
+  };
+  const lowTable = (f: FurnitureSpec) => {
+    shadow(1.7, 1.7);
+    shadow(0.9, 0.9, 0.022);
+    const oneiric = f.wing === 'oneiric';
+    rod(0.2, 0.33, 0, 0.165, 0, oneiric ? 'dark' : 'wood', undefined, 0.16, 32);
+    rod(0.52, 0.04, 0, 0.35, 0, oneiric ? 'gloss' : 'wood', '#20242b', 0.52, 56);
+    if (oneiric) put(new THREE.TorusGeometry(0.52, 0.008, 8, 56).rotateX(Math.PI / 2).translate(0, 0.35, 0), 'brass');
+    at(0, 0.371, 0, () => {
+      const v = f.variant ?? 0;
+      at(-0.22, 0, -0.12, () => books(3 + (v % 2)), 0.4);
+      if (v % 3 === 0) { at(0.16, 0, 0.16, openBook, -0.35); at(0.27, 0, -0.18, cup, 1); }
+      if (v % 3 === 1) { at(0.2, 0, -0.1, () => vase('#5d6f66')); at(-0.05, 0, 0.3, glasses, 0.6); }
+      if (v % 3 === 2) { at(0.2, 0, 0.02, () => bowl('#8d6a43')); at(-0.12, 0, 0.27, newspaper, 1.1); }
+    });
+  };
+  const chair = (jacket?: string) => {
+    shadow(0.95, 0.95);
+    box(0.44, 0.035, 0.42, 0, 0.45, 0, 'wood', undefined, 0.012);
+    for (const s of [-1, 1]) {
+      bar([s * 0.19, 0, 0.19], [s * 0.18, 0.44, 0.17], 0.016, 'wood');
+      bar([s * 0.2, 0, -0.23], [s * 0.18, 0.45, -0.18], 0.016, 'wood');
+      bar([s * 0.18, 0.45, -0.18], [s * 0.19, 0.84, -0.26], 0.015, 'wood');
+    }
+    at(0, 0.76, -0.245, () => box(0.42, 0.15, 0.02, 0, 0, 0, 'wood', undefined, 0.009), 0, -0.2);
+    if (jacket) at(0, 0.99, -0.25, () => coat(jacket, 0.62, '#2a2623'), 0.08, -0.06);
+  };
+  const readingTable = (f: FurnitureSpec) => {
+    const L = 4.0, D = 1.15;
+    shadow(L + 1.2, D + 1.5);
+    box(L, 0.05, D, 0, 0.735, 0, 'wood', undefined, 0.012);
+    box(L - 0.4, 0.09, 0.05, 0, 0.665, D / 2 - 0.14, 'wood');
+    box(L - 0.4, 0.09, 0.05, 0, 0.665, -D / 2 + 0.14, 'wood');
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(0.075, 0.71, 0.075, sx * (L / 2 - 0.18), 0.355, sz * (D / 2 - 0.14), 'wood');
+    for (const x of [-1.05, 1.05]) at(x, 0.76, 0, () => {
+      rod(0.085, 0.02, 0, 0.01, 0, 'brass', undefined, 0.08, 24);
+      rod(0.008, 0.34, 0, 0.18, 0, 'brass');
+      box(0.3, 0.012, 0.016, 0, 0.35, 0, 'brass');
+      put(new THREE.CylinderGeometry(0.075, 0.075, 0.36, 24, 1, true, 0, Math.PI).rotateZ(Math.PI / 2).translate(0, 0.35, 0), 'shade');
+      lampGlow(0.55, 0.004);
+    });
+    const spread: Array<[number, number, number, () => void]> = [
+      [-1.55, 0.26, 0.12, openBook], [-0.45, -0.24, 2.9, openBook], [0.5, 0.24, -0.2, openBook], [1.6, -0.2, 3.3, newspaper],
+      [-1.62, -0.28, 0.3, () => books(5)], [0.1, 0.02, 0.9, () => books(4)], [1.62, 0.26, 0.5, () => books(2)],
+      [-1.15, 0.33, 0.4, glasses], [0.9, 0.36, 1.3, cup], [-0.05, -0.38, 0.4, cup],
+    ];
+    for (const [x, z, r, make] of spread) at(x, 0.76, z, make, r);
+    // Chairs as they were left
+    const seats: Array<[number, number, number, string?]> = [[-1.4, 0.82, 0.12], [0.02, 1.02, -0.32], [1.4, 0.78, 0.05, f.wing === 'oneiric' ? '#3c3440' : '#5d6250'], [-1.35, -0.8, -0.1], [0.0, -0.76, 0.06], [1.42, -1.0, 0.42]];
+    for (const [x, z, r, jacket] of seats) at(x, 0, z, () => chair(jacket), (z > 0 ? Math.PI : 0) + r);
+    at(-1.86, 0, 0.8, () => toteBag('#cbbf9f'), 1.9);
+  };
+  const easel = (region: 'sketch' | 'sketch2') => {
+    shadow(1.1, 1.1);
+    for (const s of [-1, 1]) bar([s * 0.3, 0, 0.22], [s * 0.05, 1.72, -0.08], 0.014, 'wood');
+    bar([0, 0, -0.5], [0, 1.6, -0.09], 0.014, 'wood');
+    at(0, 0, 0.1, () => {
+      box(0.62, 0.025, 0.06, 0, 0.8, 0.03, 'wood');
+      at(0, 1.16, -0.03, () => { box(0.56, 0.72, 0.012, 0, 0, 0, 'matte', '#8b6f4c'); print(region, new THREE.PlaneGeometry(0.5, 0.64).translate(0, 0, 0.008)); }, 0, -0.17);
+    });
+  };
+  const stool = (color: string) => {
+    shadow(0.65, 0.65);
+    for (let i = 0; i < 3; i++) { const a = i * 2.094 + 0.4; bar([Math.cos(a) * 0.19, 0, Math.sin(a) * 0.19], [Math.cos(a) * 0.1, 0.44, Math.sin(a) * 0.1], 0.013, 'wood'); }
+    rod(0.17, 0.035, 0, 0.455, 0, 'cloth', color, 0.17, 32);
+  };
+  // Trees and pot plants are placed by the builder
+  const MAKE: Record<Exclude<FurnitureSpec['kind'], 'tree' | 'plant'>, (f: FurnitureSpec) => void> = {
+    sofa: (f) => {
+      sofa(f, 2.3);
+      const tone = TONES[f.tone ?? 'sand'];
+      at(-0.72, 0.62, -0.02, () => pillow(0.46, tone.pillow[0]), 0.35, -0.32, 0.12);
+      at(0.75, 0.6, 0.0, () => pillow(0.42, tone.pillow[1]), -0.4, -0.38, -0.2);
+      if ((f.variant ?? 0) % 2 === 0) at(1.055, 0, 0.05, () => throwBlanket(tone.pillow[1]));
+      else { at(0.15, 0.462, 0.14, openBook, 0.5); at(-1.5, 0, 0.1, () => toteBag('#3a4148'), 1.2); }
+    },
+    club: (f) => {
+      sofa(f, 0.92);
+      if ((f.variant ?? 0) % 2) at(0.02, 0.6, -0.02, () => pillow(0.38, TONES[f.tone ?? 'sand'].pillow[0]), 0.1, -0.36, 0.1);
+    },
+    rug: (f) => {
+      const w = f.w, d = f.d;
+      put(new THREE.BoxGeometry(w, 0.02, d).translate(0, 0.01, 0), `rug${f.variant ?? 0}`, '#ffffff', true);
+    },
+    'low-table': lowTable,
+    'side-table': (f) => {
+      shadow(0.75, 0.75);
+      rod(0.13, 0.02, 0, 0.01, 0, 'brass', undefined, 0.13, 28);
+      rod(0.012, 0.52, 0, 0.27, 0, 'brass');
+      rod(0.21, 0.024, 0, 0.54, 0, 'wood', undefined, 0.21, 40);
+      at(0, 0.553, 0, () => { at(0.05, 0, 0.05, cup, f.x); at(-0.08, 0, -0.04, () => books(2), 0.3); });
+    },
+    'floor-lamp': floorLamp,
+    'reading-table': readingTable,
+    guard: (f) => {
+      chair(f.wing === 'oneiric' ? '#23262d' : '#2c3440');
+      at(0.02, 0.468, 0.02, newspaper, 0.25);
+      at(0.4, 0, 0.05, () => umbrella('#1f2a36'), 0.4, 0.08, 0.13);
+    },
+    'coat-rail': () => {
+      shadow(2.0, 0.9);
+      for (const s of [-1, 1]) {
+        bar([s * 0.78, 0.02, -0.24], [s * 0.78, 0.02, 0.24], 0.014, 'brass');
+        rod(0.013, 1.7, s * 0.78, 0.86, 0, 'brass');
+      }
+      bar([-0.86, 1.7, 0], [0.86, 1.7, 0], 0.014, 'brass');
+      bar([-0.78, 0.16, 0], [0.78, 0.16, 0], 0.01, 'brass');
+      ([[-0.6, '#6e5a45', 1.02, '#3b2f26'], [-0.36, '#27303a', 0.86, '#151a20'], [-0.08, '#7f3f32', 0.94, '#c9b08c'], [0.36, '#8b8573', 1.06, '#5b5648'], [0.58, '#2f3b34', 0.8, '#1c2420']] as Array<[number, string, number, string]>)
+        .forEach(([x, color, length, lining]) => at(x, 1.68, 0, () => coat(color, length, lining), Math.PI / 2 + (rand() - 0.5) * 0.4));
+      at(0.1, 0.0, 0.1, () => toteBag('#a5482f'), 0.3);
+    },
+    'umbrella-stand': () => {
+      shadow(0.7, 0.7);
+      put(new THREE.CylinderGeometry(0.15, 0.13, 0.5, 32, 1, true).translate(0, 0.25, 0), 'brass');
+      rod(0.128, 0.02, 0, 0.012, 0, 'dark', undefined, 0.128, 28);
+      ([['#1d2530', 0.1, 0.12], ['#7a2f2a', -0.14, 0.05], ['#3d4a3c', 0.04, -0.15], ['#c0aa7a', -0.04, -0.1]] as Array<[string, number, number]>)
+        .forEach(([c, rx, rz], i) => at(rz * -0.5, 0.02, rx * 0.5, () => umbrella(c), i * 1.7, rx, rz));
+    },
+    doormat: (f) => {
+      box(f.w, 0.014, f.d, 0, 0.007, 0, 'cloth', '#2b2a28');
+      for (const s of [-1, 1]) { box(f.w + 0.04, 0.018, 0.02, 0, 0.009, s * f.d / 2, 'brass'); box(0.02, 0.018, f.d, s * f.w / 2, 0.009, 0, 'brass'); }
+    },
+    easel: (f) => easel((f.variant ?? 0) % 2 ? 'sketch2' : 'sketch'),
+    stool: (f) => { stool(['#8a4f35', '#4d5a45', '#b7a68c'][(f.variant ?? 0) % 3]); if ((f.variant ?? 0) === 1) at(0.36, 0, 0.1, () => toteBag('#6d7059'), 0.7); },
+    crate: () => {
+      const w = 1.75, h = 1.7, d = 0.34;
+      shadow(w + 0.9, d + 1.0);
+      for (const s of [-1, 1]) box(0.1, 0.09, d + 0.12, s * 0.55, 0.045, 0, 'matte', '#8c6a40');
+      box(w, h, d, 0, 0.09 + h / 2, 0, 'matte', '#b08a57');
+      print('crate', new THREE.PlaneGeometry(w - 0.24, 0.88).translate(0, 1.0, d / 2 + 0.004));
+      for (const z of [-1, 1]) {
+        for (const s of [-1, 1]) {
+          box(0.11, h, 0.028, s * (w / 2 - 0.055), 0.09 + h / 2, z * (d / 2 + 0.014), 'matte', '#9a7646');
+          box(w - 0.22, 0.11, 0.028, 0, 0.09 + (s > 0 ? h - 0.055 : 0.055), z * (d / 2 + 0.014), 'matte', '#9a7646');
+        }
+      }
+      // A picture in its blanket, leaning against the crate
+      at(-0.25, 0.02, d / 2 + 0.3, () => {
+        box(1.15, 1.1, 0.07, 0, 0.55, 0, 'cloth', '#7c8791', 0.025);
+        for (const x of [-0.32, 0.3]) box(0.05, 1.106, 0.076, x, 0.55, 0, 'matte', '#c7a76a');
+      }, 0.05, -0.2);
+    },
+    ladder: () => {
+      shadow(0.9, 1.4);
+      for (const s of [-1, 1]) {
+        bar([s * 0.25, 0, 0.42], [s * 0.18, 1.85, 0.03], 0.02, 'matte', '#c9c6bd');
+        bar([s * 0.25, 0, -0.42], [s * 0.18, 1.85, -0.03], 0.016, 'matte', '#c9c6bd');
+      }
+      for (let i = 1; i <= 6; i++) { const t = i / 6.9; box(0.5 - t * 0.14, 0.022, 0.085, 0, 1.85 * t, 0.42 - 0.39 * t, 'matte', '#a9a69d'); }
+      box(0.42, 0.03, 0.2, 0, 1.86, 0, 'matte', '#a3392c');
+    },
+    trolley: () => {
+      shadow(1.3, 1.0);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        put(new THREE.CylinderGeometry(0.045, 0.045, 0.03, 18).rotateZ(Math.PI / 2).translate(sx * 0.36, 0.045, sz * 0.2), 'dark');
+        rod(0.012, 0.8, sx * 0.36, 0.48, sz * 0.2, 'matte', '#5a6168');
+      }
+      for (const y of [0.16, 0.8]) box(0.78, 0.03, 0.46, 0, y, 0, 'matte', '#5a6168', 0.01);
+      box(0.4, 0.17, 0.2, -0.14, 0.9, 0.05, 'gloss', '#a3392c', 0.02);
+      bar([-0.26, 1.0, 0.05], [-0.02, 1.0, 0.05], 0.012, 'dark');
+      put(new THREE.TorusGeometry(0.055, 0.018, 8, 24).rotateX(Math.PI / 2).translate(0.2, 0.835, 0.1), 'matte', '#c7a76a');
+      box(0.56, 0.035, 0.05, 0.02, 0.835, -0.16, 'gloss', '#c9a93a', 0.008);
+      box(0.34, 0.1, 0.3, 0.14, 0.23, 0, 'cloth', '#d8d0c0', 0.04);
+      at(0.3, 0.82, -0.02, () => print('label', new THREE.PlaneGeometry(0.2, 0.28).rotateX(-Math.PI / 2)), 0.3);
+    },
+    'pier-things': (f) => {
+      // Left on a bench, whose seat is 0.5 m up
+      at(0, 0.56, 0, () => {
+        const v = f.variant ?? 0;
+        if (v === 0) { at(-0.1, 0, 0, () => box(0.42, 0.07, 0.3, 0, 0.035, 0, 'cloth', '#7f3f32', 0.03), 0.2); at(0.35, 0, 0.08, openBook, -0.4); }
+        if (v === 1) { toteBag('#cbbf9f'); at(0.42, 0, 0.05, newspaper, 0.3); }
+        if (v === 2) { at(0, 0, 0, () => books(2), 0.3); at(0.3, 0, 0.1, glasses, 0.4); }
+      });
+    },
+    extinguisher: () => {
+      box(0.02, 0.34, 0.09, -0.075, 0.62, 0, 'matte', '#d8d4ca');
+      rod(0.07, 0.42, 0, 0.58, 0, 'gloss', '#a81f1a', 0.07, 28);
+      put(new THREE.SphereGeometry(0.07, 24, 10, 0, 6.2832, 0, Math.PI / 2).translate(0, 0.79, 0), 'gloss', '#a81f1a');
+      rod(0.02, 0.07, 0, 0.88, 0, 'dark');
+      box(0.03, 0.02, 0.12, 0, 0.93, 0.02, 'dark');
+      put(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0.88, 0.02), new THREE.Vector3(0.02, 0.8, 0.11), new THREE.Vector3(0.03, 0.5, 0.09)]), 10, 0.01, 7), 'dark');
+      box(0.072, 0.1, 0.09, 0.03, 0.6, 0, 'matte', '#e8e2d2');
+      box(0.008, 0.2, 0.2, -0.084, 1.3, 0, 'gloss', '#a81f1a');
+      box(0.006, 0.09, 0.035, -0.078, 1.28, 0, 'matte', '#f2eee4');
+      // Hygrograph beside it, as in every climate-controlled room
+      box(0.03, 0.11, 0.15, -0.07, 1.5, 0.42, 'matte', '#ece7dc', 0.01);
+      box(0.004, 0.045, 0.09, -0.053, 1.505, 0.42, 'gloss', '#3a4a42');
+    },
+    'exit-sign': () => {
+      box(0.05, 0.22, 0.5, 0, 0, 0, 'matte', '#e4e0d6', 0.01);
+      for (const s of [-1, 1]) {
+        at(s * 0.027, 0, 0, () => print('exit', new THREE.PlaneGeometry(0.46, 0.184)), s * Math.PI / 2);
+        rod(0.005, 0.6, 0, 0.4, s * 0.17, 'dark');
+      }
+    },
+  };
+
+  for (const f of FURNITURE) {
+    if (f.kind === 'tree' || f.kind === 'plant') continue;
+    const make = MAKE[f.kind];
+    room = f.wing;
+    at(f.x, f.y, f.z, () => make(f), f.rot);
+  }
+
+  // ── Fine detail: what every real wall and floor carries ─────────────────────
+  const socket = () => {
+    box(0.15, 0.085, 0.012, 0, 0, 0.006, 'matte', '#efeae0', 0.004);
+    for (const sx of [-0.036, 0.036]) {
+      put(new THREE.CylinderGeometry(0.025, 0.025, 0.004, 6).rotateX(Math.PI / 2).translate(sx, 0, 0.0125), 'matte', '#d9d3c6');
+      for (const [hx, hy] of [[-0.01, 0], [0.01, 0], [0, 0.007]]) put(new THREE.CircleGeometry(0.0028, 8).translate(sx + hx, hy, 0.0152), 'dark');
+    }
+  };
+  const camera = () => {
+    box(0.09, 0.05, 0.1, 0, 0.03, 0.05, 'matte', '#e4e0d8', 0.012);
+    put(new THREE.SphereGeometry(0.05, 20, 10, 0, 6.2832, Math.PI / 2, Math.PI / 2).translate(0, 0.006, 0.055), 'gloss', '#15171a');
+  };
+  /** The foot of a wall, seen into the room (+z): dust in the corner, knocks above the skirting, air slot, sockets, a cord before the pictures. */
+  const wallFoot = (length: number, cord: boolean) => {
+    const strip = (w: number, h: number) => {
+      const g = new THREE.PlaneGeometry(w, h);
+      const uv = g.attributes.uv as THREE.BufferAttribute;
+      for (let i = 0; i < uv.count; i++) uv.setX(i, (uv.getX(i) * w) / 4);
+      return g;
+    };
+    put(strip(length, 0.75).rotateX(-Math.PI / 2).translate(0, 0.0135, 0.375), 'grime', '#ffffff', true);
+    put(strip(length, 0.6).translate(0, 0.44, 0.004), 'wallgrime', '#ffffff', true);
+    if (!cord) return;
+    box(length - 2.4, 0.004, 0.085, 0, 0.013, 0.3, 'grille');
+    for (const z of [0.252, 0.348]) box(length - 2.4, 0.006, 0.01, 0, 0.013, z, 'dark');
+    for (const x of [-0.36, -0.07, 0.29]) at(length * x, 0.3, 0, socket);
+    for (const x of [-0.46, 0.46]) at(length * x, 4.32, 0, camera);
+    const bays = Math.round((length - 5) / 2.4), step = (length - 5) / bays;
+    for (let i = 0; i <= bays; i++) {
+      const x = -length / 2 + 2.5 + i * step;
+      rod(0.055, 0.012, x, 0.02, 0.78, 'dark', undefined, 0.055, 20);
+      rod(0.0055, 0.42, x, 0.23, 0.78, 'dark');
+      put(new THREE.SphereGeometry(0.01, 10, 8).translate(x, 0.44, 0.78), 'brass');
+      if (i < bays) put(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(x, 0.43, 0.78), new THREE.Vector3(x + step / 2, 0.408, 0.78), new THREE.Vector3(x + step, 0.43, 0.78)), 8, 0.0028, 5), 'dark');
+    }
+  };
+  const wear = (w: number, d: number, x: number, z: number) => put(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x, 0.0125, z), room === 'oneiric' ? 'wear-dark' : 'wear');
+  const detector = () => {
+    rod(0.055, 0.03, 0, -0.015, 0, 'matte', '#ece8df', 0.05, 24);
+    rod(0.03, 0.022, 0, -0.04, 0, 'matte', '#d8d4ca', 0.034, 20);
+  };
+  for (const s of [-1, 1]) {
+    room = s < 0 ? 'helvetia' : 'oneiric';
+    for (const y of [0, 5.6]) {
+      at(s * 36, y, 0, () => {
+        wear(35.5, 15, 0, -20.5);
+        wear(35.5, 13, 0, 7.5);
+        wear(12, 14, 12, -6);
+        wear(12, 14, -12, -6);
+        for (const x of [-15, -5, 5, 15]) for (const z of [-24.5, 11]) at(x, y ? 5.99 : 5.18 - 0.02, z, detector);
+      });
+      at(s * 36, y, 13.76, () => wallFoot(35.5, true), Math.PI);
+      at(s * 36, y, -27.76, () => wallFoot(35.5, true));
+      at(s * 53.76, y, -7, () => wallFoot(41.5, true), (-s * Math.PI) / 2);
+      at(s * 18.24, y, 9.4, () => wallFoot(8.7, false), (s * Math.PI) / 2);
+      at(s * 18.24, y, -13.55, () => wallFoot(16.9, false), (s * Math.PI) / 2);
+    }
+  }
+  for (const pw of PARTITION_WALLS) {
+    room = pw.wing;
+    const alongX = pw.w > pw.d;
+    for (const side of [-1, 1]) {
+      at(pw.x + (alongX ? 0 : (side * pw.w) / 2), pw.yBase, pw.z + (alongX ? (side * pw.d) / 2 : 0), () => wallFoot(Math.max(pw.w, pw.d), false), alongX ? (side > 0 ? 0 : Math.PI) : (side * Math.PI) / 2);
+    }
+  }
+  room = 'shared';
+  put(new THREE.RingGeometry(5.7, 15.9, 96, 1).rotateX(-Math.PI / 2).translate(0, 0.0125, 0), 'wear');
+  wear(19.4, 20.6, 0, -26.4);
+  wear(6.4, 7.6, 0, 20.9);
+  // The reception desk in use
+  at(5.35, 1.092, 18.2, () => {
+    at(1.02, 0, 0.18, cup, 0.6);
+    at(-0.48, 0, 0.2, () => { print('label', new THREE.PlaneGeometry(0.21, 0.297).rotateX(-Math.PI / 2).translate(0, 0.003, 0)); bar([0.13, 0.006, -0.05], [0.16, 0.006, 0.08], 0.004, 'dark'); }, 0.15);
+    for (let i = 0; i < 6; i++) at(-1.13 + i * 0.012, 0.002 + i * 0.003, 0.24, () => box(0.1, 0.002, 0.21, 0, 0, 0, 'matte', i % 2 ? '#7a3c2f' : '#e3dac6'), -0.25 + i * 0.09);
+    rod(0.035, 0.095, 0.48, 0.048, 0.3, 'gloss', '#2e4a55', 0.038, 24);
+    for (let i = 0; i < 4; i++) bar([0.48, 0.02, 0.3], [0.48 + (i - 1.5) * 0.02, 0.17, 0.3 + (i % 2 ? 0.02 : -0.02)], 0.0035, 'matte', ['#c9a93a', '#1d2530', '#a3392c', '#6d7059'][i]);
+    at(0.95, 0, -0.14, glasses, 2.6);
+  });
+
+  // ── Materials ───────────────────────────────────────────────────────────────
+  const disposables: Array<{ dispose: () => void }> = [];
+  const track = <T extends { dispose: () => void }>(o: T): T => { disposables.push(o); return o; };
+  const weave = track(weaveNormal());
+  weave.repeat.set(9, 9);
+  const pile = track(weave.clone());
+  pile.repeat.set(26, 18);
+  const noise = seeded(41);
+  // Six metres of floor as it looks after a season: heel marks, drag lines, dull patches
+  const wearTex = track(canvasTexture(1024, 1024, (ctx) => {
+    const wrap = (x: number, y: number, r: number, draw: () => void) => {
+      for (const ox of [-1024, 0, 1024]) for (const oy of [-1024, 0, 1024]) {
+        if (x + ox + r < 0 || x + ox - r > 1024 || y + oy + r < 0 || y + oy - r > 1024) continue;
+        ctx.save(); ctx.translate(x + ox, y + oy); draw(); ctx.restore();
+      }
+    };
+    for (let i = 0; i < 46; i++) {
+      const r = 40 + noise() * 130, a = 0.03 + noise() * 0.05, tint = noise() < 0.6 ? '30,24,18' : '225,214,196';
+      wrap(noise() * 1024, noise() * 1024, r, () => {
+        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+        g.addColorStop(0, `rgba(${tint},${a})`); g.addColorStop(1, `rgba(${tint},0)`);
+        ctx.fillStyle = g; ctx.fillRect(-r, -r, r * 2, r * 2);
+      });
+    }
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 430; i++) {
+      const len = 5 + noise() * noise() * 90, turn = noise() * 6.28, bend = (noise() - 0.5) * 22, dark = noise() < 0.55;
+      const alpha = 0.05 + noise() * 0.13, width = 0.6 + noise() * (len < 24 ? 2.4 : 0.8);
+      wrap(noise() * 1024, noise() * 1024, 110, () => {
+        ctx.rotate(turn);
+        ctx.strokeStyle = dark ? `rgba(24,18,14,${alpha})` : `rgba(240,232,216,${alpha * 0.8})`;
+        ctx.lineWidth = width;
+        ctx.beginPath(); ctx.moveTo(-len / 2, 0); ctx.quadraticCurveTo(0, bend, len / 2, 0); ctx.stroke();
+      });
+    }
+    for (let i = 0; i < 700; i++) { ctx.fillStyle = noise() < 0.5 ? 'rgba(20,16,12,0.26)' : 'rgba(244,238,226,0.2)'; ctx.fillRect(noise() * 1022, noise() * 1022, 1 + noise() * 1.6, 1 + noise() * 1.6); }
+  }));
+  wearTex.repeat.set(1 / 6, 1 / 6);
+  /** Four metres along a wall; the wall is at the top edge for the floor, at the bottom for the wall. */
+  const edgeTex = (wall: boolean) => track(canvasTexture(1024, 128, (ctx) => {
+    for (let x = 0; x < 1024; x += 4) {
+      const reach = 0.72 + 0.12 * Math.sin((x / 1024) * 6.2832 * 3) + 0.08 * Math.sin((x / 1024) * 6.2832 * 7 + 1);
+      const g = ctx.createLinearGradient(0, wall ? 128 : 0, 0, wall ? 128 - 128 * reach : 128 * reach);
+      const a = wall ? 0.2 : 0.42;
+      g.addColorStop(0, `rgba(26,20,15,${a})`); g.addColorStop(0.18, `rgba(26,20,15,${a * 0.45})`); g.addColorStop(1, 'rgba(26,20,15,0)');
+      ctx.fillStyle = g; ctx.fillRect(x, 0, 4, 128);
+    }
+    if (wall) for (let i = 0; i < 34; i++) {
+      const x = 20 + noise() * 960, y = 128 - noise() * noise() * 100, len = 4 + noise() * 34;
+      ctx.strokeStyle = `rgba(44,36,30,${0.07 + noise() * 0.17})`; ctx.lineWidth = 0.7 + noise() * 1.6;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + len, y + (noise() - 0.5) * 9); ctx.stroke();
+    }
+  }));
+  const decal = (map: THREE.Texture, opacity: number) => track(new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, opacity }));
+  const grilleTex = track(canvasTexture(64, 64, (ctx) => {
+    ctx.fillStyle = '#0b0b0c'; ctx.fillRect(0, 0, 64, 64);
+    ctx.fillStyle = '#5c564b'; for (let x = 0; x < 64; x += 16) ctx.fillRect(x, 0, 6, 64);
+  }));
+  grilleTex.repeat.set(16, 16);
+  const cloth = track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, normalMap: weave, normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 0.55 }));
+  const sheet = track(printTexture());
+  const materials: Record<string, THREE.Material> = {
+    cloth,
+    matte: track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, envMapIntensity: 0.6 })),
+    gloss: track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, envMapIntensity: 0.9 })),
+    wood: mats.oakBench,
+    wear: decal(wearTex, 1),
+    'wear-dark': decal(wearTex, 0.2), // unlit marks would glow on black stone
+    grime: decal(edgeTex(false), 1),
+    wallgrime: decal(edgeTex(true), 1),
+    grille: track(new THREE.MeshStandardMaterial({ map: grilleTex, roughness: 0.5, metalness: 0.4 })),
+    brass: mats.brass,
+    dark: mats.bronzeDark,
+    shade: track(new THREE.MeshStandardMaterial({ color: '#e8d6b4', emissive: '#ffc887', emissiveIntensity: 0.85, roughness: 0.9, side: THREE.DoubleSide })),
+    print: track(new THREE.MeshStandardMaterial({ map: sheet, roughness: 0.9, envMapIntensity: 0.5 })),
+    shadow: track(new THREE.MeshBasicMaterial({ map: mats.contactShadowTex, transparent: true, depthWrite: false, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })),
+    glow: track(new THREE.MeshBasicMaterial({ map: track(radialTexture([[0, 'rgba(255,205,140,0.5)'], [0.45, 'rgba(255,190,120,0.17)'], [1, 'rgba(255,180,100,0)']])), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })),
+  };
+  RUGS.forEach((_, i) => {
+    materials[`rug${i}`] = track(new THREE.MeshStandardMaterial({ map: track(rugTexture(i)), normalMap: pile, normalScale: new THREE.Vector2(0.7, 0.7), roughness: 1, envMapIntensity: 0.35 }));
+  });
+
+  const groups: Record<Wing, THREE.Group> = { shared: new THREE.Group(), helvetia: new THREE.Group(), oneiric: new THREE.Group() };
+  for (const [key, geos] of buckets) {
+    const [wing, surface] = key.split('|') as [Wing, Surface];
+    const merged = mergeGeometries(geos, false)!;
+    geos.forEach((g) => g.dispose());
+    track(merged);
+    const mesh = new THREE.Mesh(merged, materials[surface]);
+    const decal = ['shadow', 'glow', 'wear', 'wear-dark', 'grime', 'wallgrime'].includes(surface);
+    mesh.castShadow = !decal && !surface.startsWith('rug') && surface !== 'shade' && surface !== 'grille';
+    mesh.receiveShadow = !decal;
+    mesh.renderOrder = surface === 'glow' ? 3 : surface === 'shadow' ? 2 : decal ? 1 : 0;
+    mesh.userData.skipReflector = mesh.userData.skipLakeReflector = true;
+    if (decal) mesh.userData.skipGTAO = true;
+    groups[wing].add(mesh);
+  }
+  return { ...groups, dispose: () => disposables.forEach((d) => d.dispose()) };
+}

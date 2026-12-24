@@ -299,6 +299,7 @@ export async function buildArtworksAndSculptures(
   const tmpQuat = new THREE.Quaternion();
   const tmpScale = new THREE.Vector3(1, 1, 1);
   const holderMat = new THREE.Matrix4();
+  const sizedMat = new THREE.Matrix4(); // the holder with the picture's own size
   const localMat = new THREE.Matrix4();
   const worldMat = new THREE.Matrix4();
   const yAxis = new THREE.Vector3(0, 1, 0);
@@ -312,14 +313,19 @@ export async function buildArtworksAndSculptures(
     tmpPos.set(...slot.position);
     tmpQuat.setFromAxisAngle(yAxis, Math.atan2(slot.normal[0], slot.normal[2]));
     holderMat.compose(tmpPos, tmpQuat, tmpScale);
+    sizedMat.compose(tmpPos, tmpQuat, new THREE.Vector3(slot.scale, slot.scale, 1));
 
     // 1. Backing panel (front face sits at z = 0.0) + twin ultra-fine vertical picture-hanging cables!
     localMat.makeTranslation(0, 0, -0.0275);
-    worldMat.multiplyMatrices(holderMat, localMat);
+    worldMat.multiplyMatrices(sizedMat, localMat);
     (isDark ? backingDarkGeos : backingLightGeos).push(bakeGeo(backingGeo, worldMat));
-    for (const cx of [-fw * 0.34, fw * 0.34]) {
+    for (const cx of [-fw * 0.34 * slot.scale, fw * 0.34 * slot.scale]) {
       const onPartition = /-p(south|north|outer)-/.test(slot.wallId);
-      localMat.makeTranslation(cx, onPartition ? (partitionTop + cableFoot) / 2 : fh / 2 + 0.78, -0.028);
+      // The cable keeps its upper end and reaches down to the frame, whatever its size
+      const full = onPartition ? partitionTop - cableFoot : 1.45;
+      const top = onPartition ? partitionTop : fh / 2 + 0.78 + full / 2;
+      const foot = top - full + (fh / 2) * (slot.scale - 1);
+      localMat.makeScale(1, (top - foot) / full, 1).setPosition(cx, (top + foot) / 2, -0.028);
       worldMat.multiplyMatrices(holderMat, localMat);
       (isDark ? backingDarkGeos : backingLightGeos).push(bakeGeo(onPartition ? shortCableGeo : cableGeo, worldMat));
       if (onPartition) {
@@ -331,18 +337,18 @@ export async function buildArtworksAndSculptures(
 
     // 2. Soft rabbet shadow decal on wall (zero Z-fighting via offset + polygonOffset)
     localMat.makeTranslation(0, 0, -0.044);
-    worldMat.multiplyMatrices(holderMat, localMat);
+    worldMat.multiplyMatrices(sizedMat, localMat);
     (isDark ? shadowDarkGeos : shadowLightGeos).push(bakeGeo(frameShadowGeo, worldMat));
 
     // 3. Parabolic IES wall-wash scallop
     localMat.makeTranslation(0, 0.44, -0.038);
-    worldMat.multiplyMatrices(holderMat, localMat);
+    worldMat.multiplyMatrices(sizedMat, localMat);
     (isDark ? iesDarkGeos : iesLightGeos).push(bakeGeo(iesGeo, worldMat));
 
     // 4. Mitred frame
     const fBucket = slot.frameStyle === 'oak' ? frameOakGeos : frameBronzeGeos;
     localMat.makeTranslation(0, 0, 0.008);
-    worldMat.multiplyMatrices(holderMat, localMat);
+    worldMat.multiplyMatrices(sizedMat, localMat);
     fBucket.push(bakeGeo(frameGeo, worldMat));
 
     // 5. Atlas-packed placard cleanly centered below each frame
@@ -350,7 +356,7 @@ export async function buildArtworksAndSculptures(
     const uvs = isDark
       ? drawPlacardCell(atlasDarkCtx, darkPlacardIdx++, art.title, code, true)
       : drawPlacardCell(atlasLightCtx, lightPlacardIdx++, art.title, code, false);
-    localMat.makeTranslation(0, -fh / 2 - 0.25, -0.028);
+    localMat.makeTranslation(0, (-fh / 2) * slot.scale - 0.25, -0.028);
     worldMat.multiplyMatrices(holderMat, localMat);
     const pGeo = bakeGeo(placardProtoGeo, worldMat);
     const uvAttr = pGeo.attributes.uv as THREE.BufferAttribute;
@@ -382,7 +388,7 @@ export async function buildArtworksAndSculptures(
 
     const canvasMesh = new THREE.Mesh(canvasGeo, canvasMat);
     localMat.makeTranslation(0, 0, 0.012);
-    worldMat.multiplyMatrices(holderMat, localMat);
+    worldMat.multiplyMatrices(sizedMat, localMat);
     canvasMesh.applyMatrix4(worldMat);
     canvasMesh.userData.art = art;
     canvasMesh.userData.slot = slot;

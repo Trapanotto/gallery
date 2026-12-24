@@ -577,6 +577,9 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
       if (Math.abs(Math.abs(x) - 25) < 1.75 && z > 26.8 && z < 49.2) continue;
       if (Math.abs(Math.abs(x) - 27.5) < 0.35 && z > 30.5 && z < 46.5) continue;
       if (rand() > 1.1 - zoneDistance(x, z) / 42) continue;
+      if (Math.abs(x) < 1.95 && z > 49) continue; // the walk on the axis
+      // Thin out towards the edge of the planted area instead of ending in a line
+      if (rand() > Math.min(44 - Math.abs(x), z > 0 ? 66 - z : z + 53) / 7) continue;
       pos.push(x, y - 0.03, z, 0.8 + rand() * 0.55);
       vary.push(rand() * 6.28, tall * (0.45 + rand() * rand() * 1.0), rand(), rand() < 0.16 ? 0.5 + rand() * 0.5 : rand() * 0.25);
     }

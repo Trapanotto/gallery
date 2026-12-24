@@ -235,6 +235,100 @@ export const BENCHES: BenchSpec[] = [
   { x: 9.5, y: -0.6, z: 36.0, w: 3.2, d: 0.85, style: 'travertine' },
 ];
 
+export interface FurnitureSpec {
+  kind: 'sofa' | 'club' | 'rug' | 'low-table' | 'side-table' | 'floor-lamp' | 'reading-table' | 'guard' | 'coat-rail' | 'umbrella-stand'
+    | 'doormat' | 'easel' | 'stool' | 'crate' | 'ladder' | 'trolley' | 'pier-things' | 'extinguisher' | 'exit-sign' | 'tree' | 'plant';
+  x: number;
+  y: number;
+  z: number;
+  /** Turn about the vertical; the front faces +z at 0. */
+  rot: number;
+  /** Footprint in its own frame. */
+  w: number;
+  d: number;
+  wing: 'shared' | 'helvetia' | 'oneiric';
+  tone?: 'sand' | 'moss' | 'rust' | 'petrol' | 'plum';
+  variant?: number;
+  /** Can be walked over or under. */
+  open?: boolean;
+}
+
+/** What makes the rooms look used: seating groups, tables, plants, belongings, a hang in progress. */
+export const FURNITURE: FurnitureSpec[] = (() => {
+  const list: FurnitureSpec[] = [];
+  const size: Record<FurnitureSpec['kind'], [number, number]> = {
+    sofa: [2.35, 0.95], club: [0.95, 0.95], rug: [4.4, 3.2], 'low-table': [1.0, 1.0], 'side-table': [0.42, 0.42], 'floor-lamp': [0.3, 0.3],
+    'reading-table': [4.1, 2.5], guard: [0.6, 0.55], 'coat-rail': [1.75, 0.55], 'umbrella-stand': [0.32, 0.32], doormat: [3.6, 1.7],
+    easel: [0.7, 0.8], stool: [0.36, 0.36], crate: [1.8, 1.0], ladder: [0.6, 0.95], trolley: [0.85, 0.5], 'pier-things': [0.5, 0.3],
+    extinguisher: [0.2, 0.2], 'exit-sign': [0.1, 0.5], tree: [1.0, 1.0], plant: [0.55, 0.55],
+  };
+  const open = new Set<FurnitureSpec['kind']>(['rug', 'doormat', 'pier-things', 'extinguisher', 'exit-sign']);
+  const add = (kind: FurnitureSpec['kind'], x: number, y: number, z: number, rot: number, wing: FurnitureSpec['wing'], more: Partial<FurnitureSpec> = {}) =>
+    list.push({ kind, x, y, z, rot, wing, w: size[kind][0], d: size[kind][1], open: open.has(kind), ...more });
+  const turn = Math.PI / 2;
+
+  // Entrance: mat, coats, wet umbrellas
+  add('doormat', 0, 0.012, 23.6, 0, 'shared');
+  add('coat-rail', -5.3, 0, 24.1, 0, 'shared');
+  add('umbrella-stand', -3.9, 0, 24.2, 0, 'shared');
+  for (const s of [-1, 1]) {
+    for (const z of [18.2, 23.8]) add('plant', s * 7.2, 0, z, s * 5 + z * 0.3, 'shared');
+    // Rotunda: trees between the columns, a reading corner either side of the entrance
+    add('tree', s * 13.3, 0, 7.0, s, 'shared');
+    add('side-table', s * 8.7, 0, 12.5, 0, 'shared');
+    add('floor-lamp', s * 6.7, 0, 14.2, 0, 'shared');
+    // Apse: sofas looking out over the lake
+    add('rug', s * 5.6, 0, -17.6, Math.PI, 'shared', { variant: 0 });
+    add('sofa', s * 5.6, 0.02, -16.5, Math.PI, 'shared', { tone: s < 0 ? 'moss' : 'rust', variant: s < 0 ? 0 : 1 });
+    add('low-table', s * 5.6, 0.02, -18.1, 0, 'shared', { variant: s < 0 ? 0 : 1 });
+    add('club', s * 7.5, 0.02, -18.3, s < 0 ? 2.2 : -2.2, 'shared', { tone: 'sand', variant: s < 0 ? 1 : 0 });
+    add('floor-lamp', s * 7.3, 0, -16.2, 0, 'shared');
+    add('tree', s * 8.9, 0, -33.8, s * 2, 'shared');
+    add('plant', s * 9.2, 0, -12.7, s, 'shared');
+  }
+  add('pier-things', -8.4, 0, 5.6, 0, 'shared', { variant: 0 });
+  add('pier-things', 8.7, 0, 5.6, 0.2, 'shared', { variant: 1 });
+  add('pier-things', 3.0, 0, -31.8, Math.PI, 'shared', { variant: 2 });
+
+  for (const s of [-1, 1]) {
+    const wing = s < 0 ? 'helvetia' : 'oneiric';
+    const h = s < 0;
+    for (const y of [0, 5.6]) {
+      const up = y > 0;
+      const tone = h ? (up ? 'rust' : 'sand') : up ? 'petrol' : 'plum';
+      // A seating group in front of the south wall
+      add('rug', s * 27.4, y, 6.8, 0, wing, { variant: h ? (up ? 0 : 1) : up ? 3 : 2 });
+      add('sofa', s * 27.4, y + 0.02, 5.7, 0, wing, { tone, variant: h ? 1 : 0 });
+      add('low-table', s * 27.4, y + 0.02, 7.2, 0.4, wing, { variant: (h ? 0 : 1) + (up ? 2 : 0) });
+      add('club', s * 29.5, y + 0.02, 7.3, -s * 1.25, wing, { tone: h ? 'moss' : 'petrol', variant: up ? 0 : 1 });
+      add('floor-lamp', s * 29.2, y, 5.4, 0, wing);
+      add('guard', s * 18.95, y, -5.35, s * turn, wing);
+      add('extinguisher', s * 18.34, y, 5.3, h ? Math.PI : 0, wing);
+      for (const [px, pz] of [[52.9, 13.0], [52.9, -26.9], [19.1, -26.9]]) add('plant', s * px, y, pz, px + pz, wing);
+    }
+    add('exit-sign', s * 19.6, 4.62, 0, 0, wing);
+    // The chairs by the atrium stand on a rug of their own
+    add('rug', s * 27.2, 0, -6.0, turn, wing, { variant: h ? 0 : 3, w: 6.2, d: 3.2 });
+  }
+  add('reading-table', -47.4, 0, -8.7, 0, 'helvetia');
+  add('reading-table', 47.4, 5.6, -8.7, 0, 'oneiric');
+  // Two sofas facing each other in the dark wing
+  add('rug', 47.4, 0, -8.9, 0, 'oneiric', { variant: 2, w: 4.6, d: 3.6 });
+  add('sofa', 47.4, 0.02, -7.3, Math.PI, 'oneiric', { tone: 'petrol', variant: 1 });
+  add('sofa', 47.4, 0.02, -10.5, 0, 'oneiric', { tone: 'plum', variant: 0 });
+  add('low-table', 47.4, 0.02, -8.9, 0.8, 'oneiric', { variant: 2 });
+  add('floor-lamp', 49.3, 0, -10.4, 0, 'oneiric');
+  // Upstairs in the Helvetia wing: a drawing class has just left, and a hang is under way
+  for (const [i, x, z, r] of [[0, -45.6, -8.2, -1.9], [1, -47.0, -10.2, -2.7], [2, -49.0, -9.6, 2.7]]) {
+    add('easel', x, 5.6, z, r, 'helvetia', { variant: i });
+    add('stool', x + Math.sin(r) * 0.95, 5.6, z + Math.cos(r) * 0.95, r, 'helvetia', { variant: i });
+  }
+  add('crate', -29.0, 5.6, -15.2, 0.35, 'helvetia');
+  add('ladder', -27.0, 5.6, -15.0, -0.5, 'helvetia');
+  add('trolley', -27.9, 5.6, -16.9, 0.9, 'helvetia');
+  return list;
+})();
+
 export interface SculptureSpec {
   id: string;
   title: string;
@@ -404,6 +498,7 @@ export interface PaintingSlot {
   normal: [number, number, number];
   wallId: string;
   frameStyle: 'bronze' | 'ebony' | 'oak';
+  scale: number; // size of the picture relative to the standard frame
   inspectionPoint: [number, number, number]; // eye-level standing floor target
   standPos: [number, number, number]; // walkable floor point in front of painting
 }
@@ -468,13 +563,37 @@ function buildWingFloorSlots(
   ];
 
   // Expand counts check: 2+5+2 + 2+5 + 5+2+2+7 + 5+2+2+5 + 4 = 50 exact!
-  const rawPositions: Array<{ pos: [number, number]; normal: [number, number]; wallId: string }> = [];
+  // Each wall is hung in groups around one leading work, never as an even row
+  const HANGS: Record<number, number[][][]> = {
+    2: [[[1.12], [0.86]], [[0.84], [1.14]]],
+    4: [[[1.28], [0.8, 0.8], [1]], [[0.92], [0.78, 0.78], [1.26]]],
+    5: [[[0.76, 0.76], [1.28], [0.98, 0.8]], [[1], [0.76, 0.76, 0.76], [1.26]], [[0.8, 0.98], [1.28], [0.76, 0.76]]],
+    7: [[[1.04], [0.8, 0.8], [1.28], [0.92, 0.92], [1.04]]],
+  };
+  const NEAR = 0.46; // between the frames of a group
+  const variant = { 2: 0, 4: 0, 5: 0, 7: 0 } as Record<number, number>;
+  const rawPositions: Array<{ pos: [number, number]; normal: [number, number]; wallId: string; scale: number }> = [];
   for (const seg of segments) {
-    for (let i = 0; i < seg.count; i++) {
-      const t = seg.count === 1 ? 0.5 : (i + 0.5) / seg.count;
+    const options = HANGS[seg.count];
+    const groups = options[(variant[seg.count]++ + floor + (s > 0 ? 1 : 0)) % options.length];
+    const width = (k: number) => DIMENSIONS.ART_FRAME_W * k + 0.16;
+    const length = Math.hypot(seg.end[0] - seg.start[0], seg.end[1] - seg.start[1]);
+    const used = groups.flat().reduce((sum, k) => sum + width(k), 0) + NEAR * (seg.count - groups.length);
+    const apart = (length - used) / groups.length; // between groups, half of it at either end
+    let along = -apart / 2;
+    const hung: Array<{ t: number; scale: number }> = [];
+    for (const together of groups) {
+      along += apart;
+      together.forEach((scale, i) => {
+        if (i) along += NEAR;
+        hung.push({ t: (along + width(scale) / 2) / length, scale });
+        along += width(scale);
+      });
+    }
+    for (const { t, scale } of hung) {
       const x = seg.start[0] + (seg.end[0] - seg.start[0]) * t;
       const z = seg.start[1] + (seg.end[1] - seg.start[1]) * t;
-      rawPositions.push({ pos: [x, z], normal: seg.normal, wallId: seg.wallId });
+      rawPositions.push({ pos: [x, z], normal: seg.normal, wallId: seg.wallId, scale });
     }
   }
 
@@ -486,7 +605,7 @@ function buildWingFloorSlots(
     const item = rawPositions[i];
     const px = item.pos[0] + item.normal[0] * offsetFromWall;
     const pz = item.pos[1] + item.normal[1] * offsetFromWall;
-    const standDist = 2.6;
+    const standDist = 2.6 * Math.max(1, item.scale);
     slots.push({
       id: `${category}-${indexInCategory}`,
       category,
@@ -497,6 +616,7 @@ function buildWingFloorSlots(
       normal: [item.normal[0], 0, item.normal[1]],
       wallId: item.wallId,
       frameStyle,
+      scale: item.scale,
       inspectionPoint: [Number(px.toFixed(3)), Number(yHang.toFixed(3)), Number(pz.toFixed(3))],
       standPos: [
         Number((px + item.normal[0] * standDist).toFixed(3)),

@@ -3,6 +3,7 @@ import {
   PARTITION_WALLS,
   SCULPTURES,
   BENCHES,
+  FURNITURE,
   VITRINES,
   LECTERNS,
   CATEGORIES,
@@ -85,6 +86,14 @@ function blockedByObstacles(x: number, z: number, floorY: number, radius: number
         return true;
       }
     }
+  }
+
+  // Furniture, turned as it stands
+  for (const f of FURNITURE) {
+    if (f.open || Math.abs(floorY - f.y) > 1.2) continue;
+    const dx = x - f.x, dz = z - f.z;
+    const c = Math.cos(f.rot), s = Math.sin(f.rot);
+    if (Math.abs(dx * c - dz * s) < f.w / 2 + r * 0.6 && Math.abs(dx * s + dz * c) < f.d / 2 + r * 0.6) return true;
   }
 
   // Display vitrines
@@ -222,6 +231,16 @@ export function getFloorHeight(
           groundY = -0.60;
           onGround = true;
         }
+      }
+
+      // Through the gate in the south wall and down to the walk in the park
+      if (!onGround && Math.abs(x) <= 2.9 - pad * 0.6 && z >= 44.8 && z <= 49.8) {
+        groundY = -0.60 - 0.45 * Math.max(0, Math.min(1, (z - 48.7) / 0.9));
+        onGround = true;
+      }
+      if (!onGround && insideRect(x, z, -1.8, 1.8, 49.4, 58, pad * 0.3)) {
+        groundY = -1.05;
+        onGround = true;
       }
 
       // 1e. North Lake Terrace, Steps & Wooden Alpine Pier

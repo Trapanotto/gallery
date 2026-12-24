@@ -163,7 +163,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   // Low dark-coping architectural parapet split cleanly around x in [-2.4, +2.4] leading to Alpine Pier!
   const parapetSideGeo = new THREE.BoxGeometry(15.6, 0.56, 0.62);
   const copingSideGeo = new THREE.BoxGeometry(15.72, 0.09, 0.72);
-  const topRailSideGeo = new THREE.BoxGeometry(15.6, 0.045, 0.055);
+  const topRailSideGeo = new THREE.BoxGeometry(15.24, 0.045, 0.055);
   for (const side of [-1, 1]) {
     const cx = side * 10.2;
     const pSide = new THREE.Mesh(parapetSideGeo, terraceMat);
@@ -173,15 +173,31 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     cSide.position.set(cx, 0.56, -48.7);
     group.add(cSide);
     const rSide = new THREE.Mesh(topRailSideGeo, bronzeRailMat);
-    rSide.position.set(cx, 1.04, -48.7);
+    rSide.position.set(side * 10.09, 1.04, -48.7);
     group.add(rSide);
   }
   const postGeo = new THREE.BoxGeometry(0.045, 0.48, 0.045);
-  for (let px = -16.5; px <= 16.51; px += 3.0) {
-    if (Math.abs(px) < 2.2) continue;
+  for (const px of [-14.65, -11.61, -8.57, -5.53, -2.49, 2.49, 5.53, 8.57, 11.61, 14.65]) {
     const post = new THREE.Mesh(postGeo, bronzeRailMat);
     post.position.set(px, 0.80, -48.7);
     group.add(post);
+  }
+
+  // The parapet returns along both ends of the terrace
+  for (const side of [-1, 1]) {
+    const x = side * 17.69;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.56, 11.2), terraceMat);
+    wall.position.set(x, 0.24, -42.79);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.09, 11.15), copingMat);
+    cap.position.set(x, 0.56, -42.765);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.045, 11.5), bronzeRailMat);
+    rail.position.set(x, 1.04, -42.95);
+    group.add(wall, cap, rail);
+    for (let pz = -48.7; pz <= -37.1; pz += 2.88) {
+      const post = new THREE.Mesh(postGeo, bronzeRailMat);
+      post.position.set(x, 0.80, pz);
+      group.add(post);
+    }
   }
 
   // Stone descending steps onto 1024×1024 Weathered Smoked-Larch Wooden Alpine Pier (Holzsteg, z in [-64.0, -50.8], y = -0.85)
@@ -661,9 +677,11 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     pc.position.set(side * 21.8, -0.42, 38.4);
     group.add(pc);
   }
-  const plazaCurbSouth = new THREE.Mesh(new THREE.BoxGeometry(44.0, 0.36, 0.45), copingMat);
-  plazaCurbSouth.position.set(0, -0.42, 46.2);
-  group.add(plazaCurbSouth);
+  for (const side of [-1, 1]) {
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(18.8, 0.36, 0.45), copingMat);
+    curb.position.set(side * 12.6, -0.42, 46.2);
+    group.add(curb);
+  }
   // Crisp dark coping flanking cheeks separating South Plaza steps & lawn borders cleanly
   const stepCheekGeo = new THREE.BoxGeometry(0.42, 0.72, 3.6);
   for (const side of [-1, 1]) {
@@ -858,11 +876,29 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     ret.receiveShadow = true;
     group.add(ret);
   }
-  const southWall = new THREE.Mesh(new THREE.BoxGeometry(44.2, 1.35, 0.55), facadeMat);
-  southWall.position.set(0, -0.18, 48.2);
-  const southCap = new THREE.Mesh(new THREE.BoxGeometry(44.1, 0.12, 0.70), perimMat);
-  southCap.position.set(0, 0.54, 48.2);
-  group.add(southWall, southCap);
+  // The south wall opens on the axis of the entrance: two piers and three steps down to the park
+  for (const side of [-1, 1]) {
+    const southWall = new THREE.Mesh(new THREE.BoxGeometry(18.6, 1.35, 0.55), facadeMat);
+    southWall.position.set(side * 12.8, -0.18, 48.2);
+    const southCap = new THREE.Mesh(new THREE.BoxGeometry(18.5, 0.12, 0.70), perimMat);
+    southCap.position.set(side * 12.8, 0.54, 48.2);
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.1, 0.95), facadeMat);
+    pier.position.set(side * 3.5, -0.1, 48.2);
+    const pierCap = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.14, 1.12), perimMat);
+    pierCap.position.set(side * 3.5, 1.02, 48.2);
+    for (const m of [southWall, southCap, pier, pierCap]) m.castShadow = m.receiveShadow = true;
+    group.add(southWall, southCap, pier, pierCap);
+  }
+  const landing = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.6, 2.4), terraceMat);
+  landing.position.set(0, -0.9, 47.55);
+  landing.receiveShadow = true;
+  group.add(landing);
+  for (let i = 1; i <= 2; i++) {
+    const step = new THREE.Mesh(new THREE.BoxGeometry(6.02, 0.6, 0.42), terraceMat);
+    step.position.set(0, -0.9 - i * 0.155, 48.96 + (i - 1) * 0.42);
+    step.castShadow = step.receiveShadow = true;
+    group.add(step);
+  }
 
   // Rolling southern & flanking Alpine foothills surrounding South Forecourt Plaza (kills empty grey-green void!)
   moveRange(southMarkA, southOutdoorGroup);
@@ -1543,6 +1579,37 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     pBorderCap.userData.skipReflector = true;
     group.add(pWalk, pBorderWall, pBorderCap);
   }
+  // Follows the ground, straight at first and then swinging off into the trees
+  const walkGeo = new THREE.BufferGeometry();
+  const walkPos: number[] = [], walkUv: number[] = [], walkIndex: number[] = [];
+  const across = [-1.9, -1.6, -0.8, 0, 0.8, 1.6, 1.9];
+  const rows = 60;
+  for (let i = 0; i <= rows; i++) {
+    const z = 49.3 + (i / rows) * 42;
+    const bend = Math.max(0, z - 62);
+    const x0 = -0.011 * bend * bend;
+    for (const a of across) {
+      const x = x0 + a * (1 + 0.012 * Math.sin(z * 1.7 + a));
+      const edge = Math.abs(a) > 1.7;
+      const y = z < 52 ? -1.05 : Math.max(field.at(x, z) + 0.05, THREE.MathUtils.lerp(-1.05, -3, Math.min(1, (z - 52) / 8)));
+      walkPos.push(x, edge ? y - 0.14 : y, z);
+      walkUv.push(x / 4.5, z / 31); // the gravel texture repeats 3.2 by 22 times, so 1.4 m per tile
+    }
+    if (i < rows) for (let k = 0; k < across.length - 1; k++) {
+      const n = i * across.length + k, m = n + across.length;
+      walkIndex.push(n, m, n + 1, n + 1, m, m + 1);
+    }
+  }
+  walkGeo.setAttribute('position', new THREE.Float32BufferAttribute(walkPos, 3));
+  walkGeo.setAttribute('uv', new THREE.Float32BufferAttribute(walkUv, 2));
+  walkGeo.setIndex(walkIndex);
+  walkGeo.computeVertexNormals();
+  const walkMat = gravelMat.clone();
+  walkMat.color.set('#9a9c93');
+  const axisWalk = new THREE.Mesh(walkGeo, walkMat);
+  axisWalk.receiveShadow = true;
+  axisWalk.userData.skipReflector = true;
+  group.add(axisWalk);
   const extSwitchHit = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.0, 0.35), new THREE.MeshBasicMaterial({ visible: false }));
   extSwitchHit.position.set(-4.7, 0.4, 32.0);
   extSwitchHit.userData.skipGTAO = true;

@@ -239,7 +239,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   const oakBench = track(
     new THREE.MeshStandardMaterial({
       ...pbr('oak', 1.2, 1),
-      color: '#a88664',
+      color: '#86705a',
       normalScale: new THREE.Vector2(0.22, 0.22),
       roughness: 0.54,
       metalness: 0.01,

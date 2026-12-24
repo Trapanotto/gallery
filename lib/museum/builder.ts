@@ -4,17 +4,19 @@ import {
   DIMENSIONS,
   PARTITION_WALLS,
   BENCHES,
+  FURNITURE,
   CATEGORIES,
   type QualityPreset,
 } from './architecture-spec.ts';
 import { TIER_PROFILES } from './device-profile.ts';
 import type { MaterialLibrary } from './materials.ts';
 import { createReflectivePool, createPolishedFloorReflector, type AnimatedWaterSurface } from './water.ts';
-import { createCourtyardFoliage, type FoliageSystem } from './foliage.ts';
+import { buildSculpturalTree, createBotanicalSprigTexture, createCourtyardFoliage, type FoliageSystem } from './foliage.ts';
 import { createMuseumFurnishings } from './furnishings.ts';
 import { mergeStatic } from './merge-static.ts';
 import { createSanctuaryAndVault, type SanctuarySystem, type InteractiveTarget } from './sanctuary.ts';
 import { loadPHModel } from './ph-models.ts';
+import { createLivedIn } from './lived-in.ts';
 import type { SoundEffectKind } from './audio.ts';
 
 export interface OutdoorDoorState {
@@ -602,12 +604,12 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     colPositions.push({ x: cx, z: cz, angle });
     addContactShadow(cx, 0, cz, 2.35, 2.35);
   }
-  const makeColInst = (geo: THREE.BufferGeometry, mat: THREE.Material, y: number, cast = false, receive = false) => {
-    const inst = new THREE.InstancedMesh(geo, mat, colPositions.length);
+  const makeColInst = (geo: THREE.BufferGeometry, mat: THREE.Material, y: number, cast = false, receive = false, at = colPositions) => {
+    const inst = new THREE.InstancedMesh(geo, mat, at.length);
     inst.castShadow = cast;
     inst.receiveShadow = receive;
     const dCol = new THREE.Object3D();
-    colPositions.forEach((p, idx) => {
+    at.forEach((p, idx) => {
       dCol.position.set(p.x, y, p.z);
       dCol.rotation.set(0, -p.angle, 0);
       dCol.updateMatrix();
@@ -629,15 +631,30 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   makeColInst(colEchinusGeo, columnStone, DIMENSIONS.ROTUNDA_SPRING_Y - 0.44);
   makeColInst(colCapGeo, mats.travertineDark, DIMENSIONS.ROTUNDA_SPRING_Y - 0.22, true, false);
 
+  // Collars where the shafts pass through the balcony
+  const throughBalcony = colPositions.filter((p) => p.z > DIMENSIONS.ROTUNDA_MEZZ_Z_CUT);
+  const collarGeo = trackGeo(new THREE.CylinderGeometry(0.66, 0.54, 0.16, 36));
+  const collarRingGeo = trackGeo(new THREE.TorusGeometry(0.535, 0.03, 8, 36).rotateX(Math.PI / 2));
+  makeColInst(collarGeo, columnStone, DIMENSIONS.MEZZ_Y - 0.54 - 0.08, false, true, throughBalcony);
+  makeColInst(collarRingGeo, mats.brass, DIMENSIONS.MEZZ_Y - 0.54 - 0.19, false, false, throughBalcony);
+  makeColInst(collarRingGeo, mats.brass, DIMENSIONS.MEZZ_Y + 0.03, false, false, throughBalcony);
+
   // Continuous circular entablature architrave ring seated solidly across all column abacus capitals!
   const architravePts = [
     new THREE.Vector2(DIMENSIONS.ROTUNDA_COLUMN_R - 0.62, DIMENSIONS.ROTUNDA_SPRING_Y - 0.12),
     new THREE.Vector2(DIMENSIONS.ROTUNDA_COLUMN_R + 0.62, DIMENSIONS.ROTUNDA_SPRING_Y - 0.12),
-    new THREE.Vector2(DIMENSIONS.ROTUNDA_COLUMN_R + 0.68, DIMENSIONS.ROTUNDA_SPRING_Y + 0.36),
-    new THREE.Vector2(DIMENSIONS.ROTUNDA_COLUMN_R - 0.68, DIMENSIONS.ROTUNDA_SPRING_Y + 0.36),
+    new THREE.Vector2(DIMENSIONS.ROTUNDA_COLUMN_R + 0.62, DIMENSIONS.ROTUNDA_SPRING_Y + 0.36),
+    new THREE.Vector2(DIMENSIONS.ROTUNDA_COLUMN_R - 0.74, DIMENSIONS.ROTUNDA_SPRING_Y + 0.36),
+    new THREE.Vector2(DIMENSIONS.ROTUNDA_COLUMN_R - 0.74, DIMENSIONS.ROTUNDA_SPRING_Y + 0.25),
+    new THREE.Vector2(DIMENSIONS.ROTUNDA_COLUMN_R - 0.67, DIMENSIONS.ROTUNDA_SPRING_Y + 0.21),
+    new THREE.Vector2(DIMENSIONS.ROTUNDA_COLUMN_R - 0.67, DIMENSIONS.ROTUNDA_SPRING_Y + 0.05),
+    new THREE.Vector2(DIMENSIONS.ROTUNDA_COLUMN_R - 0.62, DIMENSIONS.ROTUNDA_SPRING_Y + 0.05),
     new THREE.Vector2(DIMENSIONS.ROTUNDA_COLUMN_R - 0.62, DIMENSIONS.ROTUNDA_SPRING_Y - 0.12),
   ];
-  const architrave = new THREE.Mesh(trackGeo(new THREE.LatheGeometry(architravePts, 96)), mats.travertineDark);
+  // Each face is turned on its own, so that the edges stay crisp instead of being shaded round like a pipe
+  const architraveFaces = architravePts.slice(1).map((p, i) => new THREE.LatheGeometry([architravePts[i], p], 96));
+  const architrave = new THREE.Mesh(trackGeo(mergeGeometries(architraveFaces)!), columnStone);
+  architraveFaces.forEach((g) => g.dispose());
   architrave.castShadow = architrave.receiveShadow = true;
   group.add(architrave);
 
@@ -1408,16 +1425,25 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
 
     // Sleek sloped dark-stone & brushed-brass stringer cap trimmed cleanly inside first riser (zero floor lip!)
     const strDx = DIMENSIONS.STAIR_Z_START - DIMENSIONS.STAIR_Z_END;
-    const strLen = Math.hypot(strDx, DIMENSIONS.MEZZ_Y);
-    const strAngle = Math.atan2(DIMENSIONS.MEZZ_Y, strDx);
-    const strCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 0.14, strLen - 0.22)), mats.travertineDark);
-    strCap.position.set(s * (DIMENSIONS.STAIR_X_INNER + 0.04), DIMENSIONS.MEZZ_Y / 2 + 0.02, (DIMENSIONS.STAIR_Z_START + DIMENSIONS.STAIR_Z_END) / 2 - 0.11);
-    strCap.rotation.x = strAngle;
-    group.add(strCap);
-    const strBrass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.045, 0.03, strLen - 0.22)), mats.brass);
-    strBrass.position.set(s * (DIMENSIONS.STAIR_X_INNER + 0.04), DIMENSIONS.MEZZ_Y / 2 + 0.10, (DIMENSIONS.STAIR_Z_START + DIMENSIONS.STAIR_Z_END) / 2 - 0.11);
-    strBrass.rotation.x = strAngle;
-    group.add(strBrass);
+    // Closed string: a solid cheek that stands a hand above the nosings and carries the balusters
+    const z0 = DIMENSIONS.STAIR_Z_START, z1 = DIMENSIONS.STAIR_Z_END, mez = DIMENSIONS.MEZZ_Y;
+    const stringTop = (z: number) => Math.min(mez, dy + (mez / strDx) * (z0 - z)) + 0.07;
+    const cheek = new THREE.Shape();
+    cheek.moveTo(z0 + 0.03, 0);
+    cheek.lineTo(z0 + 0.03, stringTop(z0));
+    cheek.lineTo(z1 + dz, stringTop(z1));
+    cheek.lineTo(z1, stringTop(z1));
+    cheek.lineTo(z1, mez - 0.1);
+    cheek.lineTo(z0 - 0.2, 0);
+    cheek.closePath();
+    const cheekGeo = trackGeo(new THREE.ExtrudeGeometry(cheek, { depth: 0.17, bevelEnabled: false }));
+    cheekGeo.rotateY(-Math.PI / 2);
+    const cheekUv = cheekGeo.attributes.uv as THREE.BufferAttribute;
+    for (let u = 0; u < cheekUv.count; u++) cheekUv.setXY(u, cheekUv.getX(u) * 0.1, cheekUv.getY(u) * 0.1);
+    const cheekMesh = new THREE.Mesh(cheekGeo, mats.travertine);
+    cheekMesh.position.x = s > 0 ? DIMENSIONS.STAIR_X_INNER + 0.15 : -DIMENSIONS.STAIR_X_INNER + 0.02;
+    cheekMesh.castShadow = cheekMesh.receiveShadow = true;
+    group.add(cheekMesh);
 
     const stairNosingMat = trackMat(new THREE.MeshStandardMaterial({
       color: '#cbb07e', metalness: 0.42, roughness: 0.44, envMapIntensity: 0.65,
@@ -1446,10 +1472,11 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       const t = k / 6;
       const sx = pStart.x;
       const sz = THREE.MathUtils.lerp(pStart.z, pEnd.z, t);
-      const syBase = THREE.MathUtils.lerp(0.20, DIMENSIONS.MEZZ_Y, t);
-      addBox(0.055, 1.04, 0.055, sx, syBase + 0.50, sz, mats.bronzeDark);
+      const syBase = stringTop(sz) - 0.02;
+      const syRail = THREE.MathUtils.lerp(pStart.y, pEnd.y, t);
+      addBox(0.055, syRail - syBase, 0.055, sx, (syBase + syRail) / 2, sz, mats.bronzeDark);
       const ros = new THREE.Mesh(postRosetteGeo, mats.brass);
-      ros.position.set(sx, syBase + 0.01, sz);
+      ros.position.set(sx, syBase + 0.03, sz);
       group.add(ros);
     }
     // Matching wall-mounted brushed brass handrail along outer stair wall + clean top return into wall
@@ -1499,9 +1526,17 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   addBox(DIMENSIONS.SKYBRIDGE_X_HALF * 2, 0.42, 4.2, 0, DIMENSIONS.MEZZ_Y - 0.21, -24.1, mats.travertineDark, true, true);
   addWorldUVFloorBox(DIMENSIONS.SKYBRIDGE_X_HALF * 2 - 0.5, 0.026, 3.8, 0, DIMENSIONS.MEZZ_Y + 0.015, -24.1, mats.oakParquet, 1 / 28);
   // Glass guardrails along North & South edges of Skybridge (skip stair openings on South edge!)
-  addBox(20.6, 0.06, 0.09, 0, DIMENSIONS.MEZZ_Y + 1.08, -22.05, mats.brass);
+  const bridgeRail = (length: number, z: number) => {
+    const rail = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.036, length, 14).rotateZ(Math.PI / 2)), mats.brass);
+    rail.position.set(0, DIMENSIONS.MEZZ_Y + 1.08, z);
+    group.add(rail);
+    addBox(length, 0.12, 0.075, 0, DIMENSIONS.MEZZ_Y + 0.05, z, mats.bronzeDark, true, true); // glazing shoe
+    const bays = Math.round(length / 1.7);
+    for (let i = 0; i <= bays; i++) addBox(0.045, 1.06, 0.045, ((i / bays) - 0.5) * (length - 0.06), DIMENSIONS.MEZZ_Y + 0.53, z, mats.bronzeDark, true, false);
+  };
+  bridgeRail(20.6, -22.05);
+  bridgeRail(DIMENSIONS.SKYBRIDGE_X_HALF * 2 - 0.6, -26.15);
   addBox(20.6, 1.0, 0.03, 0, DIMENSIONS.MEZZ_Y + 0.54, -22.05, mats.glassLowIron);
-  addBox(DIMENSIONS.SKYBRIDGE_X_HALF * 2 - 0.6, 0.06, 0.09, 0, DIMENSIONS.MEZZ_Y + 1.08, -26.15, mats.brass);
   addBox(DIMENSIONS.SKYBRIDGE_X_HALF * 2 - 0.6, 1.0, 0.03, 0, DIMENSIONS.MEZZ_Y + 0.54, -26.15, mats.glassLowIron);
 
   // =========================================================================
@@ -1702,7 +1737,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
 
     // Structural 0.46m fascia beam + crisp brass lip trim around 12x14m mezzanine atrium edge (butt-jointed -> zero corner overlap!)
     const fH = 0.46;
-    const fY = DIMENSIONS.MEZZ_Y - fH / 2;
+    const fY = DIMENSIONS.MEZZ_Y - fH / 2 + 0.022; // a low kerb; level with the floor the two would flicker
     const fMat = isDark ? mats.valserMonolith : mats.travertineDark;
     addBox(aW + 0.36, fH, 0.24, aCX, fY, aZ0 - 0.06, fMat);
     addBox(aW + 0.36, fH, 0.24, aCX, fY, aZ1 + 0.06, fMat);
@@ -2467,12 +2502,12 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
 
   loadPHModel('potted_plant_04', { targetHeight: 1.35, castShadow: true, doubleSideFoliage: true })
     .then((proto) => {
-      for (const [px, pz] of [[-7.2, 18.2], [7.2, 18.2], [-7.2, 23.8], [7.2, 23.8], [-11.5, -16.8], [11.5, -16.8]]) {
+      for (const f of FURNITURE.filter((p) => p.kind === 'plant')) {
         const pl = proto.clone(true);
-        pl.position.set(px, 0, pz);
-        pl.rotation.y = px * 0.7 + pz * 0.3;
+        pl.position.set(f.x, f.y, f.z);
+        pl.rotation.y = f.rot;
         pl.traverse((o) => { o.userData.skipGTAO = true; });
-        group.add(pl);
+        (f.wing === 'helvetia' ? helvetiaPropsGroup : f.wing === 'oneiric' ? oneiricPropsGroup : group).add(pl);
       }
     })
     .catch(() => {});
@@ -2486,10 +2521,10 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       for (const [cx, cz, ry] of [[-7.6, 13.0, Math.PI * 0.78], [7.6, 13.0, -Math.PI * 0.78]]) {
         const ch = proto.clone(true); ch.position.set(cx, 0, cz); ch.rotation.y = ry; group.add(ch); groundChair(cx, cz);
       }
-      for (const [cx, cz, ry] of [[-27.2, -9.8, 0.35], [-27.2, -2.2, Math.PI - 0.35]]) {
+      for (const [cx, cz, ry] of [[-27.3, -8.0, 0.35], [-27.0, -4.1, Math.PI - 0.35]]) {
         const ch = proto.clone(true); ch.position.set(cx, 0, cz); ch.rotation.y = ry; helvetiaPropsGroup.add(ch); groundChair(cx, cz);
       }
-      for (const [cx, cz, ry] of [[27.2, -9.8, -0.35], [27.2, -2.2, Math.PI + 0.35]]) {
+      for (const [cx, cz, ry] of [[27.3, -8.0, -0.35], [27.0, -4.1, Math.PI + 0.35]]) {
         const ch = proto.clone(true); ch.position.set(cx, 0, cz); ch.rotation.y = ry; oneiricPropsGroup.add(ch); groundChair(cx, cz);
       }
     })
@@ -2585,6 +2620,34 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     if (o !== foliage.group) o.userData.skipLakeReflector = true;
   });
   group.add(foliage.group);
+
+  // Rugs, sofas, tables and belongings, each with the room it stands in
+  const livedIn = createLivedIn(mats);
+  helvetiaPropsGroup.add(livedIn.helvetia);
+  oneiricPropsGroup.add(livedIn.oneiric);
+  group.add(livedIn.shared);
+
+  // Olive trees in tubs: one tree, turned differently each time
+  const tubTree = buildSculpturalTree({ species: 'olive', height: 5.2, seed: 317, barkMaterial: mats.barkOlive, sprigTexture: createBotanicalSprigTexture('olive') });
+  const tubProfile = [[0, 0], [0.36, 0], [0.4, 0.03], [0.5, 0.56], [0.52, 0.6], [0.47, 0.6], [0.45, 0.53], [0, 0.53]].map(([r, h]) => new THREE.Vector2(r, h));
+  const tubGeo = trackGeo(new THREE.LatheGeometry(tubProfile, 48));
+  const tubMat = trackMat(new THREE.MeshStandardMaterial({ color: '#54504a', roughness: 0.86, side: THREE.DoubleSide }));
+  const soilGeo = trackGeo(new THREE.CircleGeometry(0.46, 32).rotateX(-Math.PI / 2));
+  const soilMat = trackMat(new THREE.MeshStandardMaterial({ color: '#2c231a', roughness: 1 }));
+  for (const f of FURNITURE.filter((p) => p.kind === 'tree')) {
+    const tub = new THREE.Mesh(tubGeo, tubMat);
+    tub.position.set(f.x, f.y, f.z);
+    tub.castShadow = tub.receiveShadow = true;
+    const soil = new THREE.Mesh(soilGeo, soilMat);
+    soil.position.set(f.x, f.y + 0.545, f.z);
+    const tree = tubTree.group.clone(true);
+    tree.scale.setScalar(0.62);
+    tree.position.set(f.x, f.y + 0.54, f.z);
+    tree.rotation.y = f.rot * 1.9;
+    for (const root of [tub, soil, tree]) root.traverse((o) => { o.userData.skipReflector = o.userData.skipLakeReflector = true; });
+    group.add(tub, soil, tree);
+    addContactShadow(f.x, f.y, f.z, 2.0, 2.0, 0.9);
+  }
 
   const microDecorMeshes: THREE.Object3D[] = [
     wellCollarInst, wellLensInst, grilleInst, inlayValserInst, inlayBrassInst,
@@ -2689,6 +2752,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         bannerMeshes[bi].rotation.x = Math.sin(time * 0.55 + bi * 1.3) * 0.018;
       }
       foliage.update(time);
+      tubTree.uTimeUniform.value = 0; // no wind indoors
       furnishings.update(time);
       sanctuary.update(dt, time, playerPos);
       dustPoints.rotation.y = time * 0.008;
@@ -2700,6 +2764,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       sanctuary.dispose();
       furnishings.dispose();
       foliage.dispose();
+      tubTree.dispose();
+      livedIn.dispose();
       disposables.forEach((d) => d.dispose());
     },
   };

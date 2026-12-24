@@ -23,7 +23,7 @@ function mulberry32(seed: number) {
  * Generates a crisp, botanical 512×512 RGBA leaf-sprig texture with woody twig stem,
  * individual veined lanceolate leaves, natural tonal diversity, and clean alpha silhouette.
  */
-function createBotanicalSprigTexture(species: 'olive' | 'birch'): THREE.CanvasTexture {
+export function createBotanicalSprigTexture(species: 'olive' | 'birch'): THREE.CanvasTexture {
   const size = 768;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
@@ -208,7 +208,7 @@ export interface TreeOptions {
  * → secondary limbs → tertiary twigs → airy instanced botanical leaf-sprig cards with
  * interior crown ambient occlusion and gentle wind-sway vertex shader).
  */
-function buildSculpturalTree(opts: TreeOptions) {
+export function buildSculpturalTree(opts: TreeOptions) {
   const { species, height, seed, barkMaterial, sprigTexture } = opts;
   const rand = mulberry32(seed);
   const woodParts: THREE.BufferGeometry[] = [];
