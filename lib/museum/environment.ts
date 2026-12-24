@@ -143,7 +143,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   });
   group.add(landscape.group);
   const weather = (root: THREE.Object3D) => weatherExterior(root, landscape.uniforms.uSnow as THREE.IUniform<number>, landscape.uniforms.tNoise.value as THREE.Texture);
-  const lake = createAlpineLakeSurface({ outdoor: landscape.uniforms, heightTexture: landscape.heightTexture });
+  const lake = createAlpineLakeSurface({ outdoor: landscape.uniforms, heightTexture: landscape.heightTexture, scenery: landscape.group });
   group.add(lake.mesh);
   const pavilion = createPavilion(landscape.uniforms, compact);
   pavilion.setMood('morning');
@@ -604,6 +604,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   // How hard each oar is worked: forwards, backwards or, when turning, one against the other
   const stroke = { left: 0, right: 0, wantLeft: 0, wantRight: 0, beat: 0 };
   group.add(boatGroup);
+  boatGroup.userData.mirrorMover = true;
 
   // Subtle stern wake ripple ring trailing behind moving rowboat
   const boatWakeGeo = new THREE.RingGeometry(0.35, 0.85, 28);
@@ -1780,6 +1781,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   mergedGeos.push(...mergeStatic(group, { keep: [...moving, northPierGroup, southOutdoorGroup, extDomeGroup], ownsGeometry: false }));
   // Lights stay out of the groups that get hidden: a changing light count rebuilds every shader
   group.add(...plazaLights);
+  for (const o of group.children) if (o !== landscape.group && o !== lake.mesh) o.userData.lakeside = true;
 
   let weatherMode: WeatherMode = 'clear';
   let currentMoodKey: LightingMood = 'morning';

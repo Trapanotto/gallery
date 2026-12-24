@@ -764,6 +764,7 @@ export default function Museum() {
           },
         });
         scene.add(arch.group);
+        arch.group.userData.lakeside = true; // mirrored by the lake
         env.furnish(arch.outdoorFurniture);
         report(38, 'Gemälde werden gehängt');
         await yieldUI();

@@ -27,6 +27,32 @@ interface Entry {
   stale: boolean;
   age: number;
   bounds: THREE.Box3;
+  /** Draws nothing but this layer, on clear ground: the still surroundings come from a picture. */
+  layer?: number;
+}
+
+/**
+ * What a mirror still draws live. Rooms and landscape do not change, so they come from a picture
+ * taken once (room-picture.ts); only what moves, and for floors the furniture standing on them, is drawn.
+ */
+export const MOVERS = 5, FURNITURE = 6, LAKESIDE = 7;
+let sorted = 0;
+function standByTheLake(o: THREE.Object3D): void {
+  if (o.userData.skipLakeReflector) return;
+  o.layers.enable(LAKESIDE);
+  o.children.forEach(standByTheLake);
+}
+function sortLayers(scene: THREE.Scene): void {
+  if (performance.now() < sorted) return;
+  sorted = performance.now() + 700; // models and furniture arrive while the visitor is already walking
+  const put = (o: THREE.Object3D, layer: number) => o.traverse((c) => { c.layers.enable(layer); });
+  scene.traverse((o) => {
+    // Lamps belong to every layer: their number is part of every shader
+    if ((o as THREE.Light).isLight) { o.layers.enable(MOVERS); o.layers.enable(FURNITURE); o.layers.enable(LAKESIDE); }
+    if (o.userData.mirrorMover) { put(o, MOVERS); put(o, FURNITURE); }
+    else if (o.userData.inFloorMirror) o.layers.enable(FURNITURE);
+    if (o.userData.lakeside) standByTheLake(o);
+  });
 }
 
 const entries = new Set<Entry>();
@@ -34,10 +60,10 @@ let perFrame = 2;
 /** How many mirrors may be redrawn in one frame (a stale one is always drawn). */
 export const setMirrorBudget = (n: number): void => { perFrame = n; };
 
-export function registerMirror(mesh: Reflector, opts: { skip?: Entry['skip']; interval?: number; calm?: boolean; keep?: Entry['keep'] } = {}): Mirror {
+export function registerMirror(mesh: Reflector, opts: { skip?: Entry['skip']; interval?: number; calm?: boolean; keep?: Entry['keep']; layer?: number } = {}): Mirror {
   const entry: Entry = {
     mesh, skip: opts.skip ?? 'skipReflector', keep: opts.keep, calm: opts.calm ?? true, draw: mesh.onBeforeRender,
-    interval: opts.interval ?? 1, enabled: true, stale: true, age: 0, bounds: new THREE.Box3(),
+    interval: opts.interval ?? 1, enabled: true, stale: true, age: 0, bounds: new THREE.Box3(), layer: opts.layer,
   };
   mesh.onBeforeRender = () => {};
   entries.add(entry);
@@ -66,22 +92,23 @@ function hide(o: THREE.Object3D, hidden: THREE.Object3D[]): void {
   if (holdsLight(o)) for (const c of o.children) hide(c, hidden);
   else { o.visible = false; hidden.push(o); }
 }
-function hideFlagged(o: THREE.Object3D, entry: Pick<Entry, 'skip' | 'keep'>, hidden: THREE.Object3D[]): void {
+function hideFlagged(o: THREE.Object3D, entry: Pick<Entry, 'skip' | 'keep'> & { drop?: Entry['keep'] }, hidden: THREE.Object3D[]): void {
   if (!o.visible) return;
-  if (o.userData[entry.skip] && !entry.keep?.(o)) hide(o, hidden);
+  if (entry.drop?.(o) || (o.userData[entry.skip] && !entry.keep?.(o))) hide(o, hidden);
   else for (const c of o.children) hideFlagged(c, entry, hidden);
 }
 
 /** Hides what mirrors leave out; the returned function brings it back. */
-export function hideFor(scene: THREE.Scene, skip: Entry['skip'], keep?: Entry['keep']): () => void {
+export function hideFor(scene: THREE.Scene, skip: Entry['skip'], keep?: Entry['keep'], drop?: Entry['keep']): () => void {
   const hidden: THREE.Object3D[] = [];
-  hideFlagged(scene, { skip, keep }, hidden);
+  hideFlagged(scene, { skip, keep, drop }, hidden);
   return () => { for (const o of hidden) o.visible = true; };
 }
 
 const frustum = new THREE.Frustum();
 const viewProj = new THREE.Matrix4();
 const seenFrom = new THREE.Matrix4();
+const ground = new THREE.Color();
 const shown = (o: THREE.Object3D | null): boolean => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 
 export function renderMirrors(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
@@ -111,6 +138,21 @@ export function renderMirrors(renderer: THREE.WebGLRenderer, scene: THREE.Scene,
     budget--;
     e.stale = false;
     e.age = 0;
+    if (e.layer !== undefined) {
+      sortLayers(scene);
+      e.mesh.getReflectionCamera(camera).layers.set(e.layer);
+      const { background } = scene, alpha = renderer.getClearAlpha();
+      renderer.getClearColor(ground);
+      scene.background = null;
+      renderer.setClearColor(0x000000, 0);
+      try {
+        e.draw.call(e.mesh, renderer, scene, camera, e.mesh.geometry, e.mesh.material as THREE.Material, null as never);
+      } finally {
+        scene.background = background;
+        renderer.setClearColor(ground, alpha);
+      }
+      continue;
+    }
     const back = hideFor(scene, e.skip, e.keep);
     try {
       e.draw.call(e.mesh, renderer, scene, camera, e.mesh.geometry, e.mesh.material as THREE.Material, null as never);

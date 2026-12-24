@@ -1,14 +1,13 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { hideFor, registerMirror } from './mirrors.ts';
+import { FURNITURE, registerMirror } from './mirrors.ts';
+import { createRoomPicture, ROOM_PICTURE_GLSL, type RoomPicture } from './room-picture.ts';
 import type { AnimatedWaterSurface } from './water.ts';
 
 /**
- * Light mirrored by a stone floor, added on top of the floor itself. Two sources:
- * - a planar mirror with depth, so the blur grows with the height of what is mirrored,
- *   the way polished stone does it: chair legs sharp, ceiling soft;
- * - a cube map of the room, taken once, whose rays are bent to the room's walls.
- *   It costs next to nothing per frame and serves the weaker devices.
+ * Light mirrored by a stone floor, added on top of the floor itself: the room from its picture
+ * (room-picture.ts), and on stronger devices the furniture standing on the floor drawn live, so
+ * the blur grows with the height of what is mirrored: chair legs sharp, ceiling soft.
  */
 export interface PolishedFloorOptions {
   geometry: THREE.BufferGeometry; // flat, in the xy plane, turned to face up by its mesh
@@ -19,103 +18,24 @@ export interface PolishedFloorOptions {
   strength: number;
   /** Slab size in metres; each slab lies a hair out of level, as real ones do. */
   slab?: [number, number];
-  /** False: always the picture taken once, never a live mirror. */
+  /** Pixels along one side of the picture's six faces. */
+  face?: number;
+  /** False: furniture is never drawn live. */
   live?: boolean;
   room: { min: [number, number, number]; max: [number, number, number]; eye: [number, number, number] };
 }
 
 export interface PolishedFloor extends AnimatedWaterSurface {
-  setSource: (planar: boolean, size: number, interval: number) => void;
-  /** The picture of the room, for other things in it that mirror; from then on it is always taken. */
-  sharePicture: () => RoomProbe;
-}
-
-export interface RoomProbe {
-  texture: THREE.CubeTexture;
-  ready: { value: number };
-  room: THREE.Box3;
-  eye: THREE.Vector3;
-}
-
-interface Probe {
-  mesh: THREE.Object3D;
-  room: THREE.Box3;
-  eye: THREE.Vector3;
-  target: THREE.WebGLCubeRenderTarget;
-  cube: THREE.CubeCamera | null;
-  wanted: boolean;
-  face: number;
-  /** Moments (in seconds after a change) at which the room is taken again: paintings stream in. */
-  due: number[];
-  clock: number;
-  ready: { value: number };
-  outdoors?: boolean;
-}
-const probes = new Set<Probe>();
-const RETAKE = [0, 3, 9, 25];
-
-/** Draws at most one face of one room per frame. */
-export function renderRoomProbes(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, dt: number): void {
-  if (renderer.shadowMap.needsUpdate) return;
-  for (const p of probes) {
-    if (!p.wanted || !p.mesh.visible) continue;
-    p.clock += dt;
-    if (p.face === 0) {
-      if (!p.due.length || p.clock < p.due[0]) continue;
-      // Until someone is in the room, parts of it may be switched off
-      if (!p.room.containsPoint(camera.position) && p.ready.value) continue;
-    }
-    if (!p.cube) {
-      p.cube = new THREE.CubeCamera(0.2, 90, p.target);
-      p.cube.position.copy(p.eye);
-      p.cube.coordinateSystem = renderer.coordinateSystem;
-      p.cube.updateCoordinateSystem();
-      p.cube.updateMatrixWorld(true);
-    }
-    const last = p.face === 5;
-    const shown = hideFor(scene, p.outdoors ? 'skipLakeReflector' : 'skipReflector');
-    const target = renderer.getRenderTarget();
-    p.target.texture.generateMipmaps = last;
-    try {
-      renderer.setRenderTarget(p.target, p.face);
-      renderer.render(scene, p.cube.children[p.face] as THREE.PerspectiveCamera);
-    } finally {
-      shown();
-      renderer.setRenderTarget(target);
-    }
-    p.face = (p.face + 1) % 6;
-    if (last) {
-      p.due.shift();
-      p.ready.value = 1;
-    }
-    return;
-  }
-}
-
-/** New mood or weather: every room looks different now. */
-export function refreshRoomProbes(): void {
-  for (const p of probes) { p.due = [...RETAKE]; p.clock = 0; }
-}
-
-const FACE = 256;
-
-/** A picture of the surroundings of `eye`, taken again whenever mood or weather change, while `mesh` is visible. */
-export function createRoomProbe(room: THREE.Box3, eye: THREE.Vector3, outdoors = false): RoomProbe & { attach: (mesh: THREE.Object3D) => void; dispose: () => void } {
-  const target = new THREE.WebGLCubeRenderTarget(FACE, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearMipmapLinearFilter });
-  const ready = { value: 0 };
-  let probe: Probe | null = null;
-  return {
-    texture: target.texture, ready, room, eye,
-    attach: (mesh) => { probes.add(probe = { mesh, room, eye, target, cube: null, wanted: true, face: 0, due: [...RETAKE], clock: 0, ready, outdoors }); },
-    dispose: () => { if (probe) probes.delete(probe); target.dispose(); },
-  };
+  setSource: (live: boolean, size: number, interval: number) => void;
+  /** The picture of the room, for other things in it that mirror. */
+  picture: RoomPicture;
 }
 
 export function createPolishedFloor(o: PolishedFloorOptions): PolishedFloor {
   const depth = new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType);
-  const target = new THREE.WebGLCubeRenderTarget(FACE, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearMipmapLinearFilter });
-  const ready = { value: 0 };
+  const face = o.face ?? 256;
   const room = new THREE.Box3(new THREE.Vector3(...o.room.min), new THREE.Vector3(...o.room.max));
+  const picture = createRoomPicture({ room, eye: new THREE.Vector3(...o.room.eye), face });
   const reflector = new Reflector(o.geometry, {
     clipBias: 0.002,
     textureWidth: 1024,
@@ -125,10 +45,9 @@ export function createPolishedFloor(o: PolishedFloorOptions): PolishedFloor {
       name: 'PolishedFloor',
       uniforms: {
         color: { value: new THREE.Color() }, tDiffuse: { value: null }, textureMatrix: { value: new THREE.Matrix4() },
-        uPlanar: { value: 1 },
+        uLive: { value: 1 },
         uUnproject: { value: new THREE.Matrix4() }, uLens: { value: 1 }, uAspect: { value: 1 }, uFrame: { value: 0 },
         uRough: { value: o.roughness }, uStrength: { value: o.strength }, uSlab: { value: new THREE.Vector2(...(o.slab ?? [0, 0])) },
-        uMin: { value: room.min }, uMax: { value: room.max }, uEye: { value: new THREE.Vector3(...o.room.eye) },
       },
       vertexShader: /* glsl */ `
         uniform mat4 textureMatrix;
@@ -142,11 +61,10 @@ export function createPolishedFloor(o: PolishedFloorOptions): PolishedFloor {
         }`,
       fragmentShader: /* glsl */ `
         uniform sampler2D tDiffuse, tDepth;
-        uniform samplerCube tRoom;
+        ${ROOM_PICTURE_GLSL}
         uniform mat4 uUnproject;
-        uniform float uPlanar, uReady, uLens, uAspect, uFrame, uRough, uStrength;
+        uniform float uLive, uLens, uAspect, uFrame, uRough, uStrength;
         uniform vec2 uSlab;
-        uniform vec3 uMin, uMax, uEye;
         varying vec4 vUvReflect;
         varying vec3 vWp;
 
@@ -180,31 +98,30 @@ export function createPolishedFloor(o: PolishedFloorOptions): PolishedFloor {
             face = mix( joint.x * joint.y, 1.0, smoothstep( 6.0, 26.0, dist ) * 0.5 );
           }
 
-          vec3 refl;
-          if ( uPlanar > 0.5 ) {
-            vec2 uv = vUvReflect.xy / vUvReflect.w;
-            float t = travel( uv );
-            vec2 px = vec2( uLens / uAspect, uLens );
-            vec2 lean = t / ( t + dist ) * px;
-            uv += vec2( tilt.x, tilt.y ) * lean * 2.0;
+          vec3 R = normalize( vec3( -V.x + tilt.x * 2.0, V.y, -V.z + tilt.y * 2.0 ) );
+          float turn = hash( gl_FragCoord.xy + uFrame * 17.31 ), t;
+          t = roomEnd( vWp, R );
+          vec3 dir = vWp + R * t - uEye;
+          vec3 refl = min( textureLod( tRoom, dir, log2( max( 2.0 * rough * t / length( dir ) / ${(Math.PI / 2 / face).toFixed(6)}, 1.0 ) ) + 0.4 ).rgb, vec3( 3.0 ) ) * uReady;
+
+          if ( uLive > 0.5 ) {
+            vec2 uv = vUvReflect.xy / vUvReflect.w, px = vec2( uLens / uAspect, uLens );
+            float near = travel( uv );
+            vec2 lean = near / ( near + dist ) * px;
+            uv += tilt * lean * 2.0;
             // The blur must not end where the depth jumps: look around first
-            t = ( t + travel( uv + rough * lean * vec2( 0.8, 0.5 ) ) + travel( uv - rough * lean * vec2( 0.8, -0.5 ) ) + travel( uv - rough * lean * vec2( 0.0, 1.2 ) ) ) * 0.25;
-            // Seen at a low angle the scatter is drawn out towards the eye
-            vec2 radius = rough * t / ( t + dist ) * px * vec2( 1.0, min( 1.0 / nv, 3.5 ) );
-            float turn = hash( gl_FragCoord.xy + uFrame * 17.31 ) * 6.2832;
-            refl = vec3( 0.0 );
-            for ( int i = 0; i < 9; i ++ ) {
-              float r = sqrt( ( float( i ) + 0.5 ) / 9.0 ), a = float( i ) * 2.39996 + turn;
-              refl += min( texture2D( tDiffuse, clamp( uv + vec2( cos( a ), sin( a ) ) * r * radius, 0.002, 0.998 ) ).rgb, vec3( 3.0 ) );
+            vec2 wide = rough * 3.0 / ( 3.0 + dist ) * px;
+            near = min( min( near, travel( uv + wide * vec2( 0.8, 0.5 ) ) ), min( travel( uv - wide * vec2( 0.8, -0.5 ) ), travel( uv - wide * vec2( 0.0, 1.2 ) ) ) );
+            if ( near < 39.0 ) {
+              // Seen at a low angle the scatter is drawn out towards the eye
+              vec2 radius = rough * near / ( near + dist ) * px * vec2( 1.0, min( 1.0 / nv, 3.5 ) );
+              vec4 stood = vec4( 0.0 );
+              for ( int i = 0; i < 8; i ++ ) {
+                float r = sqrt( ( float( i ) + 0.5 ) / 8.0 ), a = float( i ) * 2.39996 + turn * 6.2832;
+                stood += min( texture2D( tDiffuse, clamp( uv + vec2( cos( a ), sin( a ) ) * r * radius, 0.002, 0.998 ) ), vec4( 3.0, 3.0, 3.0, 1.0 ) );
+              }
+              refl = refl * ( 1.0 - stood.a / 8.0 ) + stood.rgb / 8.0;
             }
-            refl /= 9.0;
-          } else {
-            vec3 R = normalize( vec3( -V.x + tilt.x * 2.0, V.y, -V.z + tilt.y * 2.0 ) );
-            vec3 far = max( ( uMin - vWp ) / R, ( uMax - vWp ) / R );
-            float t = min( min( far.x, far.y ), far.z );
-            vec3 dir = vWp + R * t - uEye;
-            float texel = 1.5708 / ${FACE.toFixed(1)};
-            refl = min( textureLod( tRoom, dir, log2( max( 2.0 * rough * t / length( dir ) / texel, 1.0 ) ) + 0.6 ).rgb, vec3( 3.0 ) ) * uReady;
           }
 
           float F = 0.04 + max( 0.96 - uRough * 1.4, 0.0 ) * pow( 1.0 - nv, 5.0 );
@@ -223,7 +140,7 @@ export function createPolishedFloor(o: PolishedFloorOptions): PolishedFloor {
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
   });
   // Reflector copies its uniforms, which would tear these from their targets
-  Object.assign(mat.uniforms, { tDepth: { value: depth }, tRoom: { value: target.texture }, uReady: ready });
+  Object.assign(mat.uniforms, { tDepth: { value: depth } }, picture.uniforms);
   const u = mat.uniforms;
   const draw = reflector.onBeforeRender;
   reflector.onBeforeRender = function (renderer, scene, camera, ...rest) {
@@ -233,32 +150,25 @@ export function createPolishedFloor(o: PolishedFloorOptions): PolishedFloor {
     u.uLens.value = camera.projectionMatrix.elements[5] / 2;
     u.uAspect.value = camera.projectionMatrix.elements[5] / camera.projectionMatrix.elements[0];
   };
-  // Furniture stands on this floor and has to stand in it upside down as well
-  const mirror = registerMirror(reflector, { interval: 2, keep: (x) => Boolean(x.userData.inFloorMirror) });
-  const probe: Probe = {
-    mesh: reflector, room, eye: new THREE.Vector3(...o.room.eye), target, cube: null, wanted: false, face: 0, due: [...RETAKE], clock: 0, ready,
-  };
-  probes.add(probe);
-  let shared = false;
+  const mirror = registerMirror(reflector, { layer: FURNITURE });
+  picture.attach(reflector);
 
   return {
     mesh: reflector,
     update: () => { u.uFrame.value = (u.uFrame.value + 1) % 64; },
     forceNextRender: mirror.refresh,
+    picture,
     setSource: (wanted, size, interval) => {
-      const planar = wanted && o.live !== false;
-      u.uPlanar.value = planar ? 1 : 0;
-      mirror.setEnabled(planar);
+      const live = wanted && o.live !== false;
+      u.uLive.value = live ? 1 : 0;
+      mirror.setEnabled(live);
       mirror.setInterval(interval);
-      probe.wanted = !planar || shared;
-      const rt = reflector.getRenderTarget();
-      if (rt.width !== size) rt.setSize(size, size);
+      const rt = reflector.getRenderTarget(), n = live ? size : 16;
+      if (rt.width !== n) rt.setSize(n, n);
     },
-    sharePicture: () => { shared = probe.wanted = true; return { texture: target.texture, ready, room, eye: probe.eye }; },
     dispose: () => {
       mirror.dispose();
-      probes.delete(probe);
-      target.dispose();
+      picture.dispose();
       depth.dispose();
       o.geometry.dispose();
       reflector.dispose();

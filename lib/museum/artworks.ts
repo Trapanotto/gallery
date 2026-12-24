@@ -576,6 +576,8 @@ export async function buildArtworksAndSculptures(
       if (spec.rotate) rotatingSculptures.push(mountPivot);
     };
 
+    // Both hang or turn right above water, drawn live in it
+    if (spec.id === 'hero-glacial' || spec.id === 'oneiric-clock') scGroup.userData.mirrorMover = true;
     if (spec.id === 'hero-glacial') {
       const hero = new THREE.Group();
       const baseMonoGeo = new THREE.CylinderGeometry(0.42, 0.56, 0.72, 48);

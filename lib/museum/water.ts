@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { OUTDOOR_GLSL, TERRAIN, type OutdoorUniforms } from './outdoor-shading.ts';
 import { textures } from './texture-stream.ts';
-import { registerMirror } from './mirrors.ts';
+import { LAKESIDE, MOVERS, registerMirror } from './mirrors.ts';
+import { createRoomPicture, ROOM_PICTURE_GLSL, type RoomPicture } from './room-picture.ts';
 
 export interface AnimatedWaterSurface {
   mesh: THREE.Object3D;
@@ -72,7 +73,8 @@ export interface ReflectivePoolOptions {
   reflectivity?: number;
   opacity?: number;
   causticIntensity?: number;
-  updateInterval?: number;
+  /** The surroundings as this water mirrors them. */
+  picture: RoomPicture;
 }
 
 /**
@@ -91,8 +93,8 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
     reflectivity = 0.88,
     opacity = 0.84,
     causticIntensity = 0.25,
-    updateInterval = 2,
-      } = opts;
+    picture,
+  } = opts;
 
   const customShader = {
     name: 'MuseumReflectiveWater',
@@ -109,7 +111,7 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
       uReflectivity: { value: reflectivity },
       uOpacity: { value: opacity },
       uCaustic: { value: causticIntensity },
-      uMirrorMix: { value: 1.0 },
+      uTurn: { value: 0 }, uGrain: { value: 0 },
       uSunDir: { value: new THREE.Vector3(0.38, 0.72, -0.58).normalize() },
       uSunColor: { value: new THREE.Color('#fff1d6') },
     },
@@ -137,7 +139,8 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
       uniform float uReflectivity;
       uniform float uOpacity;
       uniform float uCaustic;
-      uniform float uMirrorMix;
+      ${ROOM_PICTURE_GLSL}
+      uniform float uTurn, uGrain; // spreads the picture's pixels over time, where frames are blended
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
 
@@ -178,7 +181,12 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
         vec3 darkRefl = mix(vec3(0.05, 0.06, 0.09), vec3(0.64, 0.46, 0.24), haloRing * 0.60);
         darkRefl += vec3(0.24, 0.20, 0.16) * domeRib * 0.12;
         vec3 fallbackRefl = mix(darkRefl, brightRefl, isBrightPool) * (0.72 + 0.42 * fresnel);
-        vec3 reflCol = mix(fallbackRefl, clamp(texture2DProj(tDiffuse, ruv).rgb, vec3(0.0), vec3(1.8)), uMirrorMix);
+        float met;
+        vec3 up = normalize(vec3(R.x, max(abs(R.y), 0.01), R.z));
+        vec3 dir = follow(vWorldPos, up + (vec3(wHash(gl_FragCoord.xy + uTurn), wHash(gl_FragCoord.yx + uTurn + 5.0), 0.5) - 0.5) * uGrain, 0.3, 1.36, roomEnd(vWorldPos, up), 0.25, met);
+        vec3 reflCol = mix(fallbackRefl, clamp(textureLod(tRoom, dir, uGrain > 0.0 ? 0.0 : 1.2).rgb, vec3(0.0), vec3(1.8)), uReady);
+        vec4 moving = clamp(texture2DProj(tDiffuse, ruv), vec4(0.0), vec4(1.8, 1.8, 1.8, 1.0));
+        reflCol = reflCol * (1.0 - moving.a) + moving.rgb;
 
         // Serene dual-layer interference caustic web (HDR-clamped so dome reflection stays crystal-clear!)
         float c1 = wFbm(vWorldPos.xz * 0.95 + vec2(uTime * 0.16, -uTime * 0.12) + n.xz * 1.35);
@@ -191,7 +199,7 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
         vec3 baseWater = mix(uDeepColor, uShallowColor, clamp((1.0 - fresnel) * 0.65, 0.0, 1.0));
         baseWater += mix(vec3(0.55, 0.84, 0.96), vec3(0.96, 0.88, 0.72), 0.35) * caustic;
 
-        float reflMixAmt = mix(clamp(fresnel * 0.90 + 0.48, 0.48, 0.96), clamp(fresnel * uReflectivity + 0.30, 0.0, 0.97), uMirrorMix);
+        float reflMixAmt = mix(clamp(fresnel * 0.90 + 0.48, 0.48, 0.96), clamp(fresnel * uReflectivity + 0.30, 0.0, 0.97), uReady);
         vec3 col = clamp(mix(baseWater, reflCol, reflMixAmt), vec3(0.0), vec3(2.2));
 
         // Gentle sunlight specular sheen on crests (softened to eliminate distracting white orb dots)
@@ -227,20 +235,24 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
   reflector.userData.skipReflector = true;
   reflector.userData.skipLakeReflector = true;
 
-  const mirror = registerMirror(reflector, { interval: updateInterval });
+  const mirror = registerMirror(reflector, { layer: MOVERS, calm: false });
+  Object.assign(mat.uniforms, picture.uniforms); // assigned afterwards: Reflector copies its uniforms
+  picture.attach(reflector);
 
   return {
     mesh: reflector,
     update: (time, sunDir, sunColor) => {
       mat.uniforms.uTime.value = time;
+      mat.uniforms.uTurn.value = (mat.uniforms.uTurn.value + 7.3) % 97;
       if (sunDir) mat.uniforms.uSunDir.value.copy(sunDir).normalize();
       if (sunColor) mat.uniforms.uSunColor.value.copy(sunColor);
     },
     forceNextRender: mirror.refresh,
-    setMirrorConfig: (enabled, interval) => {
+    setMirrorConfig: (enabled, interval, size = 512) => {
+      picture.setSize(size);
+      mat.uniforms.uGrain.value = size > 512 ? 0.004 : 0;
       mirror.setEnabled(enabled);
       mirror.setInterval(interval);
-      mat.uniforms.uMirrorMix.value = enabled ? 1.0 : 0.0;
       mirror.refresh();
     },
     dispose: () => {
@@ -254,21 +266,29 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
 export interface LakeOptions {
   outdoor: OutdoorUniforms;
   heightTexture: THREE.Texture;
+  /** Landscape and sky, which the lake mirrors from a picture; all else by the lake is drawn live. */
+  scenery: THREE.Object3D;
 }
 
 /**
  * Mountain lake: a wind-sea normal map at three scales, planar reflections that
  * already contain the haze, and colour from the true water depth.
  */
-export function createAlpineLakeSurface({ outdoor, heightTexture }: LakeOptions): AnimatedWaterSurface {
+export function createAlpineLakeSurface({ outdoor, heightTexture, scenery }: LakeOptions): AnimatedWaterSurface {
   // Unrotated plane: Reflector derives its mirror plane from local +Z.
   const geo = new THREE.PlaneGeometry(620, 434, 1, 1);
+  const picture = createRoomPicture({
+    room: new THREE.Box3(new THREE.Vector3(-900, TERRAIN.lakeY, -1100), new THREE.Vector3(900, 900, 700)), eye: new THREE.Vector3(0, TERRAIN.lakeY + 1.7, -88),
+    zone: new THREE.Box3(new THREE.Vector3(-300, -10, -500), new THREE.Vector3(300, 60, -20)),
+    face: 1024, near: 0.3, far: 2400, outdoors: true, every: 20, soft: false,
+    without: (o) => o !== scenery && o !== scenery.parent && (o.parent === scenery.parent || Boolean(o.parent && o.parent === scenery.parent?.parent)),
+  });
   const waves = textures.get('/landscape/waves.webp', { flipY: false, priority: 1, fill: [128, 128, 128] });
   const reflector = new Reflector(geo, {
     clipBias: 0.02,
     textureWidth: 1024,
     textureHeight: 1024,
-    multisample: 4,
+    multisample: 0,
     shader: {
       name: 'AlpineLake',
       uniforms: { color: { value: new THREE.Color() }, tDiffuse: { value: null }, textureMatrix: { value: new THREE.Matrix4() } },
@@ -285,9 +305,11 @@ export function createAlpineLakeSurface({ outdoor, heightTexture }: LakeOptions)
       fragmentShader: /* glsl */ `
         ${OUTDOOR_GLSL}
         uniform sampler2D tDiffuse, tWaves, tHeight, tPebbles;
-        uniform float uMirrorMix;
+        ${ROOM_PICTURE_GLSL}
         varying vec4 vUvReflect;
         varying vec3 vWp;
+        uniform sampler2D tDepth;
+        uniform mat4 uUnproject;
 
         vec2 slope( vec2 p ) { return ( texture2D( tWaves, p ).rg - 0.5 ) * 2.0; }
 
@@ -322,18 +344,25 @@ export function createAlpineLakeSurface({ outdoor, heightTexture }: LakeOptions)
           vec3 sky = skyColor( normalize( R + vec3( 0.0, 0.02, 0.0 ) ), 0.0 );
           vec3 hills = aerial( skyAmbient( vec3( 0.0, 0.3, 0.95 ) ) * vec3( 0.10, 0.13, 0.09 ), vWp + R * 260.0 );
           vec3 refl = mix( hills, sky, smoothstep( 0.12, 0.42, R.y ) );
-          if ( uMirrorMix > 0.5 ) {
-            vec2 uv = vUvReflect.xy / vUvReflect.w;
-            vec2 px = vec2( s.x * 0.55, s.y * 1.1 ) * mix( 1.4, 0.30, smoothstep( 5.0, 160.0, dist ) );
-            px.y *= mix( 1.0, 0.12, smoothstep( 90.0, 190.0, dist ) );
+          if ( uReady > 0.5 ) {
+            vec2 lean = s * mix( 0.55, 0.14, smoothstep( 5.0, 160.0, dist ) );
+            vec3 calm = reflect( -V, normalize( vec3( -lean.x, 1.0, -lean.y ) ) );
+            calm = normalize( vec3( calm.x, max( abs( calm.y ), 0.004 ), calm.z ) );
+            float met;
+            vec3 dir = normalize( follow( vWp, calm, 3.0, 1.34, 1700.0, 0.6, met ) );
             // Near the far bank a wide smear would pull sky over the dark shoreline
             float smear = ( 0.010 + 0.022 * smoothstep( 0.0, 90.0, dist ) * ( 1.0 - 0.9 * smoothstep( 90.0, 190.0, dist ) ) ) * wind;
             vec3 m = vec3( 0.0 );
-            for ( int i = 0; i < 4; i ++ ) {
-              vec2 q = uv + px + vec2( 0.0, ( float( i ) - 1.5 ) * smear );
-              m += texture2D( tDiffuse, clamp( q, 0.003, 0.997 ) ).rgb;
-            }
+            for ( int i = 0; i < 4; i ++ ) m += textureLod( tRoom, dir + vec3( 0.0, ( float( i ) - 1.5 ) * smear, 0.0 ), 0.0 ).rgb;
             refl = m * 0.25;
+            vec2 px = vec2( s.x * 0.55, s.y * 1.1 ) * mix( 1.4, 0.30, smoothstep( 5.0, 160.0, dist ) );
+            vec2 uv = clamp( vUvReflect.xy / vUvReflect.w + px, 0.003, 0.997 );
+            vec4 h = uUnproject * vec4( vec3( uv, texture2D( tDepth, uv ).r ) * 2.0 - 1.0, 1.0 );
+            if ( distance( h.xyz / h.w, vWp ) < met + 1.0 ) { // trees on the bank stand in front of the house
+              vec4 near = vec4( 0.0 );
+              for ( int i = 0; i < 4; i ++ ) near += texture2D( tDiffuse, clamp( uv + vec2( 0.0, ( float( i ) - 1.5 ) * smear ), 0.003, 0.997 ) );
+              refl = refl * ( 1.0 - near.a * 0.25 ) + near.rgb * 0.25;
+            }
           }
 
           // Glacial flour scatters green-blue light back out of deep water
@@ -374,13 +403,23 @@ export function createAlpineLakeSurface({ outdoor, heightTexture }: LakeOptions)
   reflector.userData.skipLakeReflector = true;
 
   const mat = reflector.material as THREE.ShaderMaterial;
-  Object.assign(mat.uniforms, outdoor, { tWaves: { value: waves }, tHeight: { value: heightTexture }, tPebbles: { value: textures.get('pebbles_albedo', { srgb: true }) }, uMirrorMix: { value: 1 } });
+  Object.assign(mat.uniforms, outdoor, { tWaves: { value: waves }, tHeight: { value: heightTexture }, tPebbles: { value: textures.get('pebbles_albedo', { srgb: true }) } }, picture.uniforms);
+  picture.attach(reflector);
 
-  const mirror = registerMirror(reflector, { skip: 'skipLakeReflector', calm: false });
+  const draw = reflector.onBeforeRender;
+  reflector.onBeforeRender = function (renderer, scene, camera, ...rest) {
+    draw.call(this, renderer, scene, camera, ...rest);
+    const cam = reflector.getReflectionCamera(camera as THREE.PerspectiveCamera) as THREE.PerspectiveCamera;
+    mat.uniforms.uUnproject.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).invert();
+  };
+  const mirror = registerMirror(reflector, { layer: LAKESIDE, calm: false });
+  const depth = new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType);
+  reflector.getRenderTarget().depthTexture = depth;
+  Object.assign(mat.uniforms, { tDepth: { value: depth }, uUnproject: { value: new THREE.Matrix4() } });
+
   let enabled = true;
   let active = true;
   const sync = () => {
-    mat.uniforms.uMirrorMix.value = enabled && active ? 1 : 0;
     mirror.setEnabled(enabled && active);
   };
 
@@ -391,7 +430,10 @@ export function createAlpineLakeSurface({ outdoor, heightTexture }: LakeOptions)
     setMirrorConfig: (on, every, size) => {
       enabled = on;
       mirror.setInterval(every);
-      if (size) reflector.getRenderTarget().setSize(size, size);
+      if (size) {
+        reflector.getRenderTarget().setSize(size, size);
+        picture.setSize(size > 512 ? 1024 : 512);
+      }
       mirror.refresh();
       sync();
     },
@@ -402,6 +444,8 @@ export function createAlpineLakeSurface({ outdoor, heightTexture }: LakeOptions)
     },
     dispose: () => {
       mirror.dispose();
+      picture.dispose();
+      depth.dispose();
       geo.dispose();
       reflector.dispose();
     },

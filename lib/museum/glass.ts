@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { RoomProbe } from './polished-floor.ts';
+import type { RoomPicture } from './room-picture.ts';
 
 /**
  * What window glass gives back: hardly anything seen straight on, a mirror at a flat angle.
@@ -7,7 +7,7 @@ import type { RoomProbe } from './polished-floor.ts';
  * taken once for this side of the glass, and dims what lies behind by the same share.
  * Each pane sits a hair out of plane, so reflections break from one pane to the next.
  */
-export function createGlassSheen(o: { panes: THREE.BufferGeometry; probe: RoomProbe; pane: [number, number]; strength?: number }): THREE.Mesh {
+export function createGlassSheen(o: { panes: THREE.BufferGeometry; probe: RoomPicture; pane: [number, number]; strength?: number }): THREE.Mesh {
   const { probe } = o;
   const mat = new THREE.ShaderMaterial({
     name: 'GlassSheen',

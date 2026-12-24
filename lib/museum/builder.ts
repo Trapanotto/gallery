@@ -11,7 +11,8 @@ import {
 import { TIER_PROFILES } from './device-profile.ts';
 import type { MaterialLibrary } from './materials.ts';
 import { createReflectivePool, type AnimatedWaterSurface } from './water.ts';
-import { createPolishedFloor, createRoomProbe, type PolishedFloor } from './polished-floor.ts';
+import { createPolishedFloor, type PolishedFloor } from './polished-floor.ts';
+import { createRoomPicture } from './room-picture.ts';
 import { createGlassSheen } from './glass.ts';
 import { createCeilingDetail } from './ceiling.ts';
 import { buildSculpturalTree, createBotanicalSprigTexture, createCourtyardFoliage, type FoliageSystem } from './foliage.ts';
@@ -1201,12 +1202,17 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   const islandTrim = new THREE.Mesh(islandTrimGeo, mats.brass);
   islandTrim.position.y = 0.236;
   group.add(islandTrim);
+  // Drawn live in its own pool, so that nothing stands in the way where the picture is taken
+  for (const m of [island, islandTrim]) m.userData.mirrorMover = true;
 
   // Real-time planar reflective water disk tucked flush inside basalt basin wall (silky mirror from steep Skybridge angle!)
   const rotWaterGeo = new THREE.CircleGeometry(DIMENSIONS.ROTUNDA_POOL_R + 0.08, 48);
+  const around = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1));
+  const rotPicture = createRoomPicture({ room: around(-16.6, -0.04, -28, 16.6, 14, 16.6), eye: new THREE.Vector3(0, 0.6, 0), face: 512, water: true, zone: around(-17, 0, -28, 17, 14, 17) });
+  disposables.push(rotPicture);
   const rotWater = createReflectivePool({
     geometry: rotWaterGeo,
-    textureSize: 768,
+    textureSize: 512,
     deepColor: '#09151c',
     shallowColor: '#11222b',
     rippleStrength: 0.0025,
@@ -1215,7 +1221,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     reflectivity: 0.96,
     opacity: 0.96,
     causticIntensity: 0.22,
-    updateInterval: 2,
+    picture: rotPicture,
   });
   rotWater.mesh.rotation.x = -Math.PI / 2;
   rotWater.mesh.position.set(0, -0.04, 0);
@@ -1772,6 +1778,12 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     const aCZ = (aZ0 + aZ1) / 2;
     const aW = Math.abs(aX1 - aX0);
     const aD = aZ1 - aZ0;
+    // The court over its water; visitors look in from the galleries around it
+    const courtPicture = (height: number) => {
+      const p = createRoomPicture({ room: around(aCX - aW / 2 - 11, -0.06, aCZ - aD / 2 - 14, aCX + aW / 2 + 11, 13, aCZ + aD / 2 + 12), eye: new THREE.Vector3(aCX, height, aCZ), face: 512, water: true });
+      disposables.push(p);
+      return p;
+    };
 
     // Subtle acoustic shadow-gap reveals + flush recessed linear light slots on Helvetia GF ceiling!
     if (!isDark) {
@@ -1845,7 +1857,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
 
       const rillWater = createReflectivePool({
         geometry: new THREE.PlaneGeometry(rillW, rillD),
-        textureSize: 384,
+        textureSize: 128,
         deepColor: '#142c33',
         shallowColor: '#36585e',
         rippleStrength: 0.036,
@@ -1854,7 +1866,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         reflectivity: 0.84,
         opacity: 0.78,
         causticIntensity: 0.48,
-        updateInterval: 2,
+        picture: courtPicture(0.9),
       });
       rillWater.mesh.rotation.x = -Math.PI / 2;
       rillWater.mesh.position.set(aCX - 0.3, 0.04, aCZ - 0.2);
@@ -1906,7 +1918,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
 
       const mirrorWater = createReflectivePool({
         geometry: new THREE.PlaneGeometry(aW - 0.28, aD - 0.28),
-        textureSize: 768,
+        textureSize: 512,
         deepColor: '#03060c',
         shallowColor: '#08101c',
         rippleStrength: 0.005,
@@ -1915,8 +1927,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         reflectivity: 0.96,
         opacity: 0.96,
         causticIntensity: 0.0,
-        updateInterval: 2,
-          });
+        picture: courtPicture(1.4),
+      });
       mirrorWater.mesh.rotation.x = -Math.PI / 2;
       mirrorWater.mesh.position.set(aCX, -0.06, aCZ);
       group.add(mirrorWater.mesh);
@@ -2202,14 +2214,14 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     parts.forEach((q) => q.dispose());
     return g;
   };
-  const terraceView = createRoomProbe(new THREE.Box3(new THREE.Vector3(-400, -1.6, -500), new THREE.Vector3(400, 300, DIMENSIONS.APSE_Z_MIN - 0.4)), new THREE.Vector3(0, 2.6, DIMENSIONS.APSE_Z_MIN - 7), true);
+  const terraceView = createRoomPicture({ room: new THREE.Box3(new THREE.Vector3(-400, -1.6, -500), new THREE.Vector3(400, 300, DIMENSIONS.APSE_Z_MIN - 0.4)), eye: new THREE.Vector3(0, 2.6, DIMENSIONS.APSE_Z_MIN - 7), outdoors: true });
   disposables.push(terraceView);
   const lakeFront = (z: number, turn: number) => sheet([
     flat(7, 13, -6.7, 6.6, z, turn), flat(7, 13, 6.7, 6.6, z, turn), flat(6.4, 8.6, 0, 8.7, z, turn),
   ]);
   const glassOutside = createGlassSheen({ panes: lakeFront(DIMENSIONS.APSE_Z_MIN - 0.03, Math.PI), probe: terraceView, pane: [3.4, 4.33] });
   terraceView.attach(glassOutside);
-  const glassInside = createGlassSheen({ panes: lakeFront(DIMENSIONS.APSE_Z_MIN + 0.03, 0), probe: rotFloorRefl.sharePicture(), pane: [3.4, 4.33] });
+  const glassInside = createGlassSheen({ panes: lakeFront(DIMENSIONS.APSE_Z_MIN + 0.03, 0), probe: rotFloorRefl.picture, pane: [3.4, 4.33] });
   for (const leaf of [ndPaneL, ndPaneR]) {
     for (const [skin, side] of [[glassInside, 1], [glassOutside, -1]] as const) {
       const m = new THREE.Mesh(leaf.geometry, skin.material);
@@ -2227,7 +2239,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         ...(y0 < 1 ? [flat(2.4, h - 3.6, -36, y + 1.8, 1 + o, 0)] : [flat(2.4, h, -36, y, 1 + o, 0)]),
         flat(14, h, -42 - o, y, -6, -Math.PI / 2), flat(14, h, -30 + o, y, -6, Math.PI / 2),
       ]),
-      probe: mesh.sharePicture(), pane: [3, 3.6],
+      probe: mesh.picture, pane: [3, 3.6],
     });
   };
   const courtGlass = court(0.1, 5.25, oakSheen), courtGlassUp = court(5.65, 11.2, oakSheenUp);
@@ -2780,7 +2792,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   const doors = [southDoorL, southDoorR, northDoorL, northDoorR, courtyardDoorPivot];
   const rooms = [helvetiaPropsGroup, oneiricPropsGroup];
   const single = [
-    ...bannerMeshes, ...microDecorMeshes, bellPlunger, ndPaneL, ndPaneR, deskLampPool, godRay, dustPoints,
+    ...bannerMeshes, ...microDecorMeshes, bellPlunger, ndPaneL, ndPaneR, deskLampPool, island, islandTrim, godRay, dustPoints,
     ...pools.map((p) => p.mesh), ...floorReflectors.map((f) => f.mesh), ...interactables.map((i) => i.mesh),
   ];
   for (const root of [...doors, ...rooms]) mergeStatic(root, { keep: single }).forEach(trackGeo);
@@ -2821,7 +2833,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         fr.mesh.visible = true;
         fr.setSource(profile.floorReflections, profile.floorMirrorSize, profile.floorUpdateInterval);
       }
-      for (const p of pools) p.setMirrorConfig?.(profile.poolMirrorEnabled, profile.poolUpdateInterval);
+      for (const p of pools) p.setMirrorConfig?.(profile.poolMirrorEnabled, profile.poolUpdateInterval, (p === pools[1] ? 256 : 512) * (profile.floorReflections ? 2 : 1));
       for (const md of microDecorMeshes) md.visible = profile.showMicroDecor;
       dustGeo.setDrawRange(0, Math.max(1, Math.floor(dustCount * profile.dustRatio)));
     },

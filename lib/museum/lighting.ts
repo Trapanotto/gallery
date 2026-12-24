@@ -13,7 +13,7 @@ import { renderMirrors, setMirrorBudget } from './mirrors.ts';
 import { isBelow } from './depot-spec.ts';
 import { toLocal } from './pavilion-spec.ts';
 import { artWhite } from './artworks.ts';
-import { refreshRoomProbes, renderRoomProbes } from './polished-floor.ts';
+import { refreshRoomPictures, renderRoomPictures, setFurnitureLive } from './room-picture.ts';
 import { updateSceneMatrices } from './still-matrices.ts';
 import { tidyMaterials } from './tidy-materials.ts';
 import { trimSmallThings } from './small-things.ts';
@@ -285,7 +285,7 @@ export function createLightingSystem(
       hdriReady = true;
       scene.environment = hdriRT.texture;
       arch.forceReflectorsRefresh?.();
-    refreshRoomProbes();
+    refreshRoomPictures();
     },
     () => {}, // keep the procedural mood environment
   );
@@ -642,6 +642,7 @@ export function createLightingSystem(
     gradePass.uniforms.uCA.value = preset === 'ultra' ? 0.00035 : 0.0;
 
     setMirrorBudget(profile.mirrorsPerFrame);
+    setFurnitureLive(profile.floorReflections);
     void switchFillLights(profile.secondaryLights);
 
     arch.setQualityTier?.(preset);
@@ -656,7 +657,7 @@ export function createLightingSystem(
     snowy = mode === 'snow';
     adaptEye(true);
     env.setWeather(mode);
-    refreshRoomProbes();
+    refreshRoomPictures();
     if (scene.fog instanceof THREE.Fog) {
       if (mode === 'mist') {
         scene.fog.near = 24;
@@ -846,7 +847,7 @@ export function createLightingSystem(
     applyAccentMultipliers();
     renderer.shadowMap.needsUpdate = true;
     arch.forceReflectorsRefresh?.();
-    refreshRoomProbes();
+    refreshRoomPictures();
     env.forceLakeReflectorRefresh?.();
     taaPass.resetHistory();
     return { sunDir: envColors.sunDir, sunColor: envColors.sunColor };
@@ -940,7 +941,7 @@ export function createLightingSystem(
       // The shadow map is drawn once and kept, so it needs every object
       trimSmallThings(camera.position, renderer.shadowMap.needsUpdate ? 0 : TIER_PROFILES[currentPreset].smallestDetail);
       const now = performance.now();
-      renderRoomProbes(renderer, scene, camera, Math.min((now - lastRender) / 1000, 0.2));
+      renderRoomPictures(renderer, scene, camera, Math.min((now - lastRender) / 1000, 0.2));
       lastRender = now;
       renderMirrors(renderer, scene, camera);
       composer.render();
