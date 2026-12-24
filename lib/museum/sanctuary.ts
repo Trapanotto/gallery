@@ -106,7 +106,15 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   };
   const wcWallWide = cloneValser(2.0, 1.3);
   const wcWallSide = cloneValser(1.8, 1.3);
-  const wcNicheMat = cloneValser(0.41, 0.88); // one slab, same grain size as the walls
+  // A pale slab, so that the framed niche does not read as a blind mirror
+  const wcNicheMat = track(mats.travertineSmooth.clone());
+  for (const key of ['map', 'normalMap', 'roughnessMap'] as const) {
+    const t = wcNicheMat[key];
+    if (!t) continue;
+    wcNicheMat[key] = track(t.clone());
+    wcNicheMat[key]!.repeat.set(0.3, 0.62);
+    wcNicheMat[key]!.needsUpdate = true;
+  }
   const wcVanityMat = mats.valserMonolith;
   const wcSlateMat = mats.valserMonolith;
   const wcFloorMat = track(mats.basaltFloor.clone());
@@ -726,6 +734,13 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   addBox(0.12, 0.13, 0.06, -17.21, 0.065, 17.47, mats.bronzeDark);
   addBox(0.12, 0.13, 0.06, -17.21, 0.065, 24.33, mats.bronzeDark);
 
+  // Light coves along both long walls, behind a bronze lip
+  for (const s of [-1, 1]) {
+    addBox(8.2, 0.03, 0.10, -13.2, 5.5, 20.92 + s * 3.60, goldGlowMat);
+    addBox(8.3, 0.16, 0.04, -13.2, 5.5, 20.92 + s * 3.50, mats.bronzeDark);
+    for (let i = 0; i < 6; i++) addBox(0.032, H - 0.5, 0.04, -16.7 + i * 1.4, H / 2, 20.92 + s * 3.69, mats.brass);
+  }
+
   // Hidden Sliding Travertine Monolith Door
   const secretDoor = new THREE.Mesh(track(new THREE.BoxGeometry(0.48, 3.6, 2.48)), mats.travertine);
   secretDoor.position.set(-8.6, 1.8, 20.6);
@@ -778,7 +793,7 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
 
   // Inside the Vault: Altar Plinth, 3 Counter-Rotating Golden Rings, Upward Light Cone & Levitating Crystal Prism!
   const vaultCenter = new THREE.Vector3(-13.2, 0, 20.9);
-  const altar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.95, 1.15, 0.92, 48)), wcSlateMat);
+  const altar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.95, 1.15, 0.92, 48)), cloneValser(2, 0.22));
   altar.position.set(vaultCenter.x, 0.46, vaultCenter.z);
   const altarRim = new THREE.Mesh(track(new THREE.TorusGeometry(0.96, 0.032, 10, 48)), mats.brass);
   altarRim.rotation.x = Math.PI / 2;

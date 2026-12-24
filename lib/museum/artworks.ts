@@ -69,11 +69,11 @@ function drawPlacardCell(
   ctx.lineWidth = 4;
   ctx.strokeRect(x + 4, y + 4, cellW - 8, cellH - 8);
 
-  ctx.fillStyle = dark ? '#dcc89f' : '#585044';
+  ctx.fillStyle = dark ? '#dcc89f' : '#2e2820';
   ctx.font = '600 20px Inter, Arial, sans-serif';
   ctx.fillText(catalogCode, x + 16, y + 32, cellW - 32);
 
-  ctx.fillStyle = dark ? '#f6f1e8' : '#181b19';
+  ctx.fillStyle = dark ? '#f6f1e8' : '#060706';
   ctx.font = '600 26px "Cormorant Garamond", Georgia, serif';
   ctx.fillText(title, x + 16, y + 72, cellW - 32);
 

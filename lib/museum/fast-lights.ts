@@ -31,6 +31,8 @@ float roomReach( const in vec3 lightView, const in vec3 pointView ) {
 		if ( pz < -28.3 || pz > 14.05 ) return 0.0;
 		return smoothstep( 14.0, 17.0, px * sign( lx ) );
 	}
+	// Lamps inside the hall do not shine out through the south walls of the wings
+	if ( lz < 25.0 && pz > 14.05 && abs( px ) > 18.4 ) return 0.0;
 	return 1.0 - smoothstep( 19.0, 22.0, abs( px ) ) * step( -28.3, pz ) * step( pz, 14.05 );
 }
 `;

@@ -353,8 +353,8 @@ export function createLightingSystem(
   makeArea('#ffdfb0', 0.7, 1.7, 3.4, 11.8, 2.4, 17.42, 11.8, 2.4, 17.0);
   const vaultArea = makeArea('#ffd794', 2.6, 5.2, 5.2, -13.2, 5.1, 20.9, -13.2, 1.0, 20.9);
   // Soft wide grazing wall-washers in Secret Vault (eliminates bare white-blue glare orbs!)
-  makeArea('#d6dfec', 2.6, 5.6, 4.0, -13.2, 2.8, 22.8, -13.2, 2.8, 25.0);
-  makeArea('#d6dfec', 2.6, 5.6, 4.0, -13.2, 2.8, 19.0, -13.2, 2.8, 17.0);
+  makeArea('#ffd9a0', 26, 8.2, 0.16, -13.2, 5.46, 24.36, -13.2, 0, 24.62);
+  makeArea('#ffd9a0', 26, 8.2, 0.16, -13.2, 5.46, 17.48, -13.2, 0, 17.22);
 
   // Full AAA Linear-HDR Post-Processing Stack (zero WebGL2 feedback loops!)
   const w = Math.max(renderer.domElement.width, 1);
@@ -457,10 +457,13 @@ export function createLightingSystem(
   // oculus then stands out against the room instead of drowning in an even grey.
   // The daylight galleries of the west wing are the brightest rooms of the house. [exposure, fill]
   const ADAPT: Record<LightingMood, { hall: [number, number]; daylight: [number, number] }> = {
-    morning: { hall: [1.24, 0.62], daylight: [1.14, 1.12] },
-    golden: { hall: [1.12, 0.8], daylight: [1.1, 1.05] },
-    evening: { hall: [1, 1], daylight: [1.05, 1.05] },
+    morning: { hall: [1.24, 0.62], daylight: [1.14, 0.9] },
+    golden: { hall: [1.12, 0.8], daylight: [1.1, 0.8] },
+    evening: { hall: [1, 1], daylight: [1, 0.5] },
   };
+  // Out on fresh snow the eye stops down, or the ground burns out
+  const SNOW_BLIND: Record<LightingMood, [number, number]> = { morning: [0.76, 1], golden: [0.86, 1], evening: [1, 1] };
+  let snowy = false;
   let gain = 1;
   let fill = 1;
   let adaptedAt = 0;
@@ -472,7 +475,8 @@ export function createLightingSystem(
     const { x, y, z } = camera.position;
     const inside = y > 0 && z > -36.5;
     const [toGain, toFill] = inside && Math.abs(x) < 15.5 && z < 16.5 ? ADAPT[currentMood].hall
-      : inside && x < -17.5 && x > -54 && z > -28 && z < 14 ? ADAPT[currentMood].daylight : [1, 1];
+      : inside && x < -17.5 && x > -54 && z > -28 && z < 14 ? ADAPT[currentMood].daylight
+      : snowy && !inside || snowy && z > 27 ? SNOW_BLIND[currentMood] : [1, 1];
     const jumped = settle || lastEye.distanceToSquared(camera.position) > 9;
     lastEye.copy(camera.position);
     const k = jumped ? 1 : 1 - Math.exp(-Math.min(now - adaptedAt, 200) / 700);
@@ -572,6 +576,8 @@ export function createLightingSystem(
   };
 
   const setWeather = (mode: WeatherMode) => {
+    snowy = mode === 'snow';
+    adaptEye(true);
     env.setWeather(mode);
     if (scene.fog instanceof THREE.Fog) {
       if (mode === 'mist') {

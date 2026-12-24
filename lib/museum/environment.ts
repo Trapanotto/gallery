@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createAlpineLakeSurface, type AnimatedWaterSurface } from './water.ts';
 import { loadPHModel } from './ph-models.ts';
+import { mergeStatic } from './merge-static.ts';
 import { createLandscape, type HeightField } from './landscape.ts';
 import { SUN_DIRECTIONS } from './outdoor-shading.ts';
 import { textures } from './texture-stream.ts';
@@ -137,7 +138,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   const pRoughTex = textures.get('paving_arm');
   const terraceMat = new THREE.MeshStandardMaterial({ map: pTex, normalMap: pNormTex, roughnessMap: pRoughTex, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 1, metalness: 0 });
   mapInMetres(terraceMat, 4.8);
-  const copingMat = new THREE.MeshStandardMaterial({ color: '#77726a', map: textures.get('concrete_albedo', { srgb: true }), normalMap: textures.get('concrete_normal'), normalScale: new THREE.Vector2(0.2, 0.2), roughness: 0.88, metalness: 0 });
+  const copingMat = new THREE.MeshStandardMaterial({ color: '#77726a', map: textures.get('concrete_albedo', { srgb: true }), normalMap: textures.get('concrete_normal'), normalScale: new THREE.Vector2(0.12, 0.12), roughness: 1, metalness: 0 });
   mapInMetres(copingMat, 2.6);
   // Grounded dark-bronze rail & architectural kiosk material (lifted charcoal avoids #050505 crush!)
   const bronzeRailMat = new THREE.MeshStandardMaterial({ color: '#2b2d32', metalness: 0.72, roughness: 0.42, envMapIntensity: 0.78 });
@@ -840,10 +841,10 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     ret.receiveShadow = true;
     group.add(ret);
   }
-  const southWall = new THREE.Mesh(new THREE.BoxGeometry(45.3, 1.15, 0.55), facadeMat);
-  southWall.position.set(0, -0.28, 48.2);
-  const southCap = new THREE.Mesh(new THREE.BoxGeometry(45.5, 0.12, 0.70), perimMat);
-  southCap.position.set(0, 0.34, 48.2);
+  const southWall = new THREE.Mesh(new THREE.BoxGeometry(44.2, 1.35, 0.55), facadeMat);
+  southWall.position.set(0, -0.18, 48.2);
+  const southCap = new THREE.Mesh(new THREE.BoxGeometry(44.1, 0.12, 0.70), perimMat);
+  southCap.position.set(0, 0.54, 48.2);
   group.add(southWall, southCap);
 
   // Rolling southern & flanking Alpine foothills surrounding South Forecourt Plaza (kills empty grey-green void!)
@@ -1388,7 +1389,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     });
   };
   const parkShrubSpots: Array<[number, number, number]> = [
-    [-24.8, 35.4, 1.15], [24.8, 36.0, 1.15],
+    [-26.8, 35.4, 1.15], [26.8, 36.0, 1.15],
   ];
   loadPHModel('shrub_02', { targetHeight: 1.08, castShadow: true, doubleSideFoliage: true }).then((proto) => {
     weather(proto);
@@ -1409,7 +1410,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     for (const [px, pz] of plazaPlanterSpecs) {
       const f = proto.clone(true); f.position.set(px, 0.0, pz + 0.16); f.rotation.y = px; markFoliageSkip(f, true); southOutdoorGroup.add(f);
     }
-    for (const [px, pz] of [[-24.2, 39.2], [24.2, 39.6]] as Array<[number, number]>) {
+    for (const [px, pz] of [[-26.9, 39.2], [26.9, 39.6]] as Array<[number, number]>) {
       const pf = proto.clone(true);
       pf.position.set(px, -1.08, pz);
       pf.scale.setScalar(0.95);
@@ -1695,7 +1696,11 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   // Outdoor Weather Particles (1,600 fine delicate depth-varied snowflakes / fireflies!)
   moveRange(southMarkC, southOutdoorGroup);
   group.add(...claddingMeshes);
-  weather(group);
+  // The pier boards bring their own snow texture
+  pierWoodMat.userData.weathered = true;
+  // So does the boat, which carries its snow on the thwarts
+  boatGroup.traverse((o) => { if (o instanceof THREE.Mesh) o.material.userData.weathered = true; });
+  for (const part of [group, southOutdoorGroup, northPierGroup, extDomeGroup]) weather(part);
   const weatherCount = 1600;
   const wPos = new Float32Array(weatherCount * 3);
   const wSeed = new Float32Array(weatherCount);
@@ -1748,6 +1753,14 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   southOutdoorGroup.traverse((o) => { o.userData.skipLakeReflector = true; });
   southOutdoorGroup.userData.skipLakeReflector = true;
   group.add(northPierGroup, southOutdoorGroup, extDomeGroup);
+  // One draw per material for all the masonry and metalwork that stands still
+  const moving = [
+    boatGroup, boatHit, boatWakeMesh, telHit, fountainHit, valveMesh, extSwitchHit, extDome, plazaBfInst, curbDebrisInst,
+    fRipple, fRippleOuter, fStreamGroup, fDrops, coinSplashRing, snowTrimGroup, landscape.group, lake.mesh, ...flagMeshes,
+  ];
+  const mergedGeos = [northPierGroup, southOutdoorGroup, extDomeGroup, leftOarPivot, rightOarPivot].flatMap((g) => mergeStatic(g, { keep: moving, ownsGeometry: false }));
+  mergedGeos.push(...mergeStatic(boatGroup, { keep: [leftOarPivot, rightOarPivot, boatSnowGroup], ownsGeometry: false }));
+  mergedGeos.push(...mergeStatic(group, { keep: [...moving, northPierGroup, southOutdoorGroup, extDomeGroup], ownsGeometry: false }));
   // Lights stay out of the groups that get hidden: a changing light count rebuilds every shader
   group.add(...plazaLights);
 
@@ -2147,6 +2160,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       fluteGrooveMat.dispose();
       stairDrainGeo.dispose();
       welTex.dispose();
+      mergedGeos.forEach((g) => g.dispose());
       curbDebrisGeo.dispose();
       curbDebrisMat.dispose();
       fExtraGeos.forEach((g) => g.dispose());

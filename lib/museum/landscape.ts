@@ -181,7 +181,9 @@ function terrainMaterial(outdoor: OutdoorUniforms): THREE.ShaderMaterial {
         float snow = smoothstep( 0.28, 0.62, cover.r + ( n2.g - 0.5 ) * 0.30 + ( tone - 0.5 ) * 0.5 ) * ledge;
         float fresh = uSnow * smoothstep( 0.56, 0.80, n.y + ( n2.r - 0.5 ) * 0.25 + ( tone - 0.5 ) * 0.3 ) * ( 1.0 - beach * 0.8 ) * ( 1.0 - litter * 0.55 );
         snow = max( snow, fresh );
-        albedo = mix( albedo, vec3( 0.80, 0.83, 0.87 ), snow );
+        // Wind-packed crust and softer drifts, so that a white meadow still has a surface
+        vec3 white = vec3( 0.80, 0.83, 0.87 ) * mix( 1.0, 0.30 + 0.34 * n1.r + 0.30 * n2.g, ( 1.0 - wide ) * uSnow );
+        albedo = mix( albedo, white, snow );
         n = normalize( mix( n, N, snow * 0.65 ) );
 
         float vis = dot( texture2D( tLight, uv ).rgb, uMood );

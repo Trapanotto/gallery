@@ -451,7 +451,7 @@ export function createCourtyardFoliage(
     barkMaterial: barkOlive,
     sprigTexture: oliveSprig,
   });
-  olive.group.position.set(-34.8, 0.0, -7.2);
+  olive.group.position.set(-33.3, 0.0, -7.2);
   group.add(olive.group);
 
   // Secondary graceful Silver Alpine Birch framing the opposite side of the rill
@@ -462,7 +462,7 @@ export function createCourtyardFoliage(
     barkMaterial: barkBirch,
     sprigTexture: birchSprig,
   });
-  birch.group.position.set(-38.5, 0.0, -3.9);
+  birch.group.position.set(-39.3, 0.0, -3.9);
   group.add(birch.group);
 
   // Soft feathered radial mossy soil decal blending seamlessly into the raked gravel (no hard brown pancake!)
@@ -481,11 +481,11 @@ export function createCourtyardFoliage(
   const soilGeo = new THREE.PlaneGeometry(3.1, 3.1);
   soilGeo.rotateX(-Math.PI / 2);
   const s1 = new THREE.Mesh(soilGeo, soilMat);
-  s1.position.set(-34.8, 0.015, -7.2);
+  s1.position.set(-33.3, 0.015, -7.2);
   s1.userData.skipGTAO = true;
   const s2 = new THREE.Mesh(soilGeo, soilMat);
   s2.scale.setScalar(0.88);
-  s2.position.set(-38.5, 0.015, -3.9);
+  s2.position.set(-39.3, 0.015, -3.9);
   s2.userData.skipGTAO = true;
   group.add(s1, s2);
 
@@ -551,12 +551,12 @@ export function createCourtyardFoliage(
     if (aroundOlive) {
       const a = llRand() * Math.PI * 2;
       const r = 0.65 + llRand() * 2.8;
-      lx = -34.8 + Math.cos(a) * r;
+      lx = -33.3 + Math.cos(a) * r;
       lz = -7.2 + Math.sin(a) * r;
     } else if (aroundBirch) {
       const a = llRand() * Math.PI * 2;
       const r = 0.55 + llRand() * 2.6;
-      lx = -38.5 + Math.cos(a) * r;
+      lx = -39.3 + Math.cos(a) * r;
       lz = -3.9 + Math.sin(a) * r;
     } else {
       lx = -41.4 + llRand() * 10.8;
@@ -734,11 +734,11 @@ export function createCourtyardFoliage(
       const placements: Array<[number, number, number, number, number]> = [
         [-32.1, -0.02, -4.6, 1.18, 0.3],
         [-39.8, -0.02, -8.8, 1.35, 1.9],
-        [-36.5, -0.02, -11.9, 0.92, 3.1],
+        [-36.5, -0.02, -12.4, 0.8, 3.1],
         [-31.6, -0.02, -1.6, 0.88, 4.4],
         [-40.2, -0.02, -1.0, 1.05, 5.2],
-        [-34.1, -0.02, -4.2, 0.95, 0.8],
-        [-38.2, -0.02, -10.8, 1.02, 2.1],
+        [-32.9, -0.02, -3.3, 0.95, 0.8],
+        [-39.6, -0.02, -11.2, 1.02, 2.1],
       ];
       for (const [rx, ry, rz, s, rotY] of placements) {
         const r = proto.clone(true);

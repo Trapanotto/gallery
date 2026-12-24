@@ -120,12 +120,12 @@ function makeEngravedSignTexture(
   ctx.fillStyle = accent;
   ctx.fillRect(18, 28, 56, 4);
 
-  ctx.fillStyle = dark ? '#d2c2a3' : '#574f43';
-  ctx.font = '500 24px Inter, Arial, sans-serif';
+  ctx.fillStyle = dark ? '#d2c2a3' : '#2e2820';
+  ctx.font = '600 24px Inter, Arial, sans-serif';
   ctx.fillText(kicker.toUpperCase(), 18, 72);
 
-  ctx.fillStyle = dark ? '#f4efe6' : '#1f2321';
-  ctx.font = '500 58px "Cormorant Garamond", Georgia, serif';
+  ctx.fillStyle = dark ? '#f4efe6' : '#0a0b0a';
+  ctx.font = '600 58px "Cormorant Garamond", Georgia, serif';
   ctx.fillText(title, 18, 142, 990);
 
   const tex = new THREE.CanvasTexture(c);
@@ -345,8 +345,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   );
   // Gently lifted dark architectural acoustic soffit for Oneiric outer ceilings (warm-neutral -> zero cool-blue glow band!)
   const oneiricSoffitMat = trackMat(mats.plasterDark.clone());
-  oneiricSoffitMat.color.set('#4c566a');
-  oneiricSoffitMat.emissive.set('#1a1816');
+  oneiricSoffitMat.color.set('#535562'); // amber light on a blue ceiling would turn it olive
+  oneiricSoffitMat.emissive.set('#191819');
   oneiricSoffitMat.emissiveIntensity = 0.28;
   oneiricSoffitMat.roughness = 0.78;
   oneiricSoffitMat.envMapIntensity = 0.72;
@@ -1358,16 +1358,18 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   // Vertical mullions (depth 0.26) & Horizontal transoms (depth 0.21 -> ZERO intersection Z-fighting!)
   // Jambs against the piers and a floor track close the frame
   for (const sx of [-1, 1]) {
-    addBox(0.12, 13.2, 0.30, sx * 9.34, 6.6, DIMENSIONS.APSE_Z_MIN, anodizedFrameMat, true, false);
+    addBox(0.12, 13.16, 0.30, sx * 9.34, 6.58, DIMENSIONS.APSE_Z_MIN, anodizedFrameMat, true, false);
     addBox(6.2, 0.10, 0.30, sx * 6.3, 0.05, DIMENSIONS.APSE_Z_MIN, anodizedFrameMat, true, false);
   }
   addBox(6.4, 0.012, 0.16, 0, 0.004, DIMENSIONS.APSE_Z_MIN, anodizedFrameMat, false, false);
   for (const mx of [-6.4, -3.2, 3.2, 6.4]) {
-    addBox(0.14, 13.2, 0.26, mx, 6.6, DIMENSIONS.APSE_Z_MIN, anodizedFrameMat, true, false);
+    addBox(0.14, 13.16, 0.26, mx, 6.58, DIMENSIONS.APSE_Z_MIN, anodizedFrameMat, true, false);
   }
   for (const my of [4.4, 8.8, 13.1]) {
     addBox(18.68, 0.16, 0.21, 0, my, DIMENSIONS.APSE_Z_MIN, anodizedFrameMat, true, false);
   }
+  // Stone lintel between the head of the glazing and the ceiling
+  addBox(18.9, DIMENSIONS.APSE_HEIGHT - 13.16, 1.2, 0, (DIMENSIONS.APSE_HEIGHT + 13.16) / 2, DIMENSIONS.APSE_Z_MIN, mats.travertineDark, true, true);
 
   // Twin Monumental Straight-Run Stone Staircases built as SINGLE clean extruded stepped profiles (56 -> 2 draw calls, ZERO Z-fighting!)
   for (const s of [-1, 1]) {
@@ -2073,7 +2075,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   oneiricShape.holes.push(hole);
   const oneiricFloorRefl = createPolishedFloorReflector(
     new THREE.ShapeGeometry(oneiricShape),
-    { textureSize: 256, strength: 0.032, tint: '#6e7684', updateInterval: 3, phaseOffset: 2 },
+    { textureSize: 256, strength: 0.055, tint: '#6e7684', updateInterval: 3, phaseOffset: 2 },
   );
   oneiricFloorRefl.mesh.rotation.x = -Math.PI / 2;
   oneiricFloorRefl.mesh.position.set(36.0, 0.010, -7.0);
