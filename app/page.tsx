@@ -291,6 +291,7 @@ export default function Museum() {
   const [cabinet, setCabinet] = useState<CabinetState>(emptyCabinet);
   /** A hang that came with a link; it never replaces one's own unasked. */
   const [guestCabinet, setGuestCabinet] = useState<CabinetState | null>(null);
+  const invitedRef = useRef(false);
   const cabinetRef = useRef<{ own: CabinetState; guest: CabinetState | null }>({ own: emptyCabinet(), guest: null });
   const guestBookRef = useRef<(entries: ReturnType<typeof readGuestBook>) => void>(() => {});
   const [catalogSpread, setCatalogSpread] = useState<number | null>(null);
@@ -411,6 +412,7 @@ export default function Museum() {
     cabinetRef.current = { own: saved, guest };
     setCabinet(saved);
     setGuestCabinet(guest);
+    invitedRef.current = !!guest;
     actionsRef.current.showCabinet?.();
   }, []);
   useEffect(() => {
@@ -418,6 +420,7 @@ export default function Museum() {
     cabinetRef.current = { own, guest };
     setCabinet(own);
     setGuestCabinet(guest);
+    invitedRef.current = !!guest;
   }, []);
 
   const applyWeather = useCallback((nextW: WeatherMode) => {
@@ -525,7 +528,8 @@ export default function Museum() {
     setSearchOpen(false);
     stateRef.current.minimap = false;
     stateRef.current.search = false;
-    actionsRef.current.requestLock?.();
+    // Someone who came by a shared link needs the mouse to accept the invitation
+    if (!invitedRef.current) actionsRef.current.requestLock?.();
   }, []);
 
   useEffect(() => {
