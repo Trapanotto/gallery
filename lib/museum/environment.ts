@@ -7,6 +7,7 @@ import { ISLAND, MOORING, islandHeight, toLocal } from './pavilion-spec.ts';
 import { loadPHModel } from './ph-models.ts';
 import { mergeStatic } from './merge-static.ts';
 import { createRower, GRIP_Z } from './rower.ts';
+import { createSeecafe } from './seecafe.ts';
 import { createLandscape, type HeightField } from './landscape.ts';
 import { SUN_DIRECTIONS } from './outdoor-shading.ts';
 import { textures } from './texture-stream.ts';
@@ -310,6 +311,9 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   snowTrimGroup.visible = false;
   group.add(snowTrimGroup);
   const interactables: InteractiveTarget[] = [];
+  const seecafe = createSeecafe((k) => onEnvSfx?.(k));
+  group.add(seecafe.group);
+  interactables.push(seecafe.interactable);
   let onEnvSfx: ((k: SoundEffectKind) => void) | null = null;
   let onBoardBoat: (() => void) | null = null;
   let onUseTelescope: (() => void) | null = null;
@@ -1685,6 +1689,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     const skyZenith = new THREE.Color(p.skyZenith);
 
     landscape.setMood(mood);
+    seecafe.setNight(mood === 'evening' ? 1 : mood === 'golden' ? 0.3 : 0);
     vlPoints.visible = mood === 'evening';
     vlMat.opacity = mood === 'evening' ? 0.92 : 0.0;
     birdInst.visible = mood !== 'evening';
@@ -1999,6 +2004,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       const dt = Math.max(0, Math.min(0.05, time - lastEnvTime));
       lastEnvTime = time;
       landscape.update(time);
+      seecafe.update(time);
       boatSnowGroup.visible = weatherMode === 'snow' && !boatUndocked;
       lake.update(time, curSunDir, curSunCol, curHorizon);
       // Gentle Wooden Alpine Rowboat wave heave/roll + live mooring rope & oar rowing stroke
@@ -2193,6 +2199,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     },
     dispose: () => {
       landscape.dispose();
+      seecafe.dispose();
       pavilion.dispose();
       terraceGeo.dispose();
       terraceBaseGeo.dispose();

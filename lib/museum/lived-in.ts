@@ -993,6 +993,92 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
         }
       });
     },
+    'cafe-bar': () => {
+      const green = '#66746a', V = (p: number[][]) => p.map(([x, y]) => new THREE.Vector2(x, y));
+      shadow(4.6, 3.0); shadow(3.6, 1.2);
+      // Counter towards the lake: boards on a dark plinth, an oak top, a brass rail for the feet
+      at(0, 0, 0.45, () => {
+        box(3.1, 0.1, 0.5, 0, 0.05, 0, 'dark');
+        box(3.2, 0.9, 0.52, 0, 0.55, 0, 'matte', '#525e56');
+        for (let i = 0; i < 27; i++) box(0.108, 0.86, 0.02, -1.547 + i * 0.119, 0.55, 0.268, 'matte', i % 4 === 1 ? '#6d7b70' : i % 3 ? green : '#606e64', 0.004);
+        for (const s of [-1, 1]) for (let i = 0; i < 4; i++) box(0.02, 0.86, 0.118, s * 1.608, 0.55, -0.19 + i * 0.127, 'matte', green, 0.004);
+        box(3.36, 0.045, 0.66, 0, 1.023, 0, 'wood', undefined, 0.01);
+        bar([-1.5, 0.2, 0.4], [1.5, 0.2, 0.4], 0.016, 'brass');
+        for (const x of [-1.3, 0, 1.3]) bar([x, 0.2, 0.4], [x, 0.2, 0.27], 0.009, 'brass');
+      });
+      // Back wall with shelves, sides, and a roof that throws the rain towards the lake
+      box(3.5, 2.6, 0.05, 0, 1.3, -0.96, 'matte', '#566259');
+      for (let i = 0; i < 28; i++) box(0.12, 2.55, 0.016, -1.688 + i * 0.125, 1.3, -0.93, 'matte', i % 3 ? '#6f7d73' : '#68766c', 0.004);
+      for (const s of [-1, 1]) {
+        box(0.09, 2.72, 0.09, s * 1.78, 1.36, -0.9, 'wood'); box(0.09, 2.5, 0.09, s * 1.78, 1.25, 1.06, 'wood');
+        bar([s * 1.78, 2.05, 1.06], [s * 1.78, 2.48, 0.62], 0.028, 'wood');
+      }
+      const slope = Math.atan2(0.2, 2.3);
+      at(0, 2.63, 0.09, () => {
+        box(3.9, 0.05, 2.36, 0, 0.03, 0, 'wood');
+        box(3.96, 0.022, 2.42, 0, 0.068, 0, 'dark');
+        for (let i = 0; i < 9; i++) box(0.018, 0.03, 2.42, -1.92 + i * 0.48, 0.09, 0, 'dark');
+        for (const x of [-1.2, 0, 1.2]) box(0.07, 0.1, 2.2, x, -0.045, 0, 'wood');
+      }, 0, slope);
+      box(3.7, 0.28, 0.03, 0, 2.37, 1.12, 'matte', '#4a564e');
+      // Two enamel lamps, with their light on the counter and the boards behind
+      for (const x of [-0.85, 0.75]) {
+        bar([x, 1.98, 0.3], [x, 2.62, 0.3], 0.004, 'dark');
+        put(new THREE.CylinderGeometry(0.035, 0.15, 0.13, 32, 1, true).translate(x, 1.93, 0.3), 'gloss', '#4a564e');
+        put(new THREE.CylinderGeometry(0.032, 0.146, 0.126, 32, 1, true).translate(x, 1.928, 0.3), 'shade');
+        put(new THREE.SphereGeometry(0.036, 16, 12).translate(x, 1.89, 0.3), 'shade');
+        flat(2.0, 1.1, x, 1.048, 0.42, 'glow'); flat(1.2, 0.8, x, 1.05, 0.42, 'glow'); flat(2.8, 1.0, x, 0.924, -0.68, 'glow'); flat(2.6, 2.2, x, 0.03, 1.5, 'glow');
+        put(new THREE.PlaneGeometry(2.4, 2.0).translate(x, 1.5, -0.915), 'glow', '#ffffff', true);
+      }
+      // Back counter: machine, grinder, beans
+      box(3.3, 0.86, 0.5, 0, 0.45, -0.68, 'matte', '#525e56'); box(3.36, 0.04, 0.54, 0, 0.9, -0.67, 'wood', undefined, 0.008);
+      at(0.42, 0.92, -0.72, () => {
+        for (const x of [-0.3, 0.3]) for (const z of [-0.13, 0.17]) rod(0.018, 0.04, x, 0.02, z, 'dark');
+        box(0.74, 0.06, 0.44, 0, 0.065, 0.02, 'gloss', '#c8c8c2', 0.02); // drip tray
+        for (let i = 0; i < 17; i++) box(0.009, 0.006, 0.16, -0.32 + i * 0.04, 0.098, 0.13, 'dark');
+        box(0.74, 0.32, 0.2, 0, 0.24, -0.12, 'gloss', '#94473b', 0.03);
+        box(0.78, 0.2, 0.44, 0, 0.42, 0, 'gloss', '#94473b', 0.045);
+        box(0.6, 0.035, 0.012, 0, 0.42, 0.222, 'brass', undefined, 0.004);
+        for (const x of [-0.2, 0, 0.2]) {
+          rod(0.036, 0.07, x, 0.29, 0.15, 'gloss', '#d2d2cc', 0.036, 24); rod(0.04, 0.03, x, 0.25, 0.15, 'gloss', '#9b9b95', 0.04, 24);
+          if (x < 0.1) { bar([x, 0.245, 0.17], [x + 0.03, 0.228, 0.31], 0.012, 'dark'); bar([x, 0.235, 0.15], [x, 0.2, 0.17], 0.006, 'gloss', '#d2d2cc'); }
+        }
+        for (const s of [-1, 1]) { bar([s * 0.34, 0.36, 0.2], [s * 0.36, 0.13, 0.24], 0.006, 'gloss', '#d2d2cc'); put(new THREE.SphereGeometry(0.022, 14, 10).translate(s * 0.34, 0.45, 0.235), 'dark'); }
+        put(new THREE.CylinderGeometry(0.038, 0.038, 0.012, 24).rotateX(Math.PI / 2).translate(-0.05, 0.335, 0.226), 'gloss', '#efece2');
+        for (let i = 0; i < 10; i++) at(-0.29 + (i % 5) * 0.145, 0.522 + Math.floor(i / 5) * 0.05, -0.03, cup, i * 1.3);
+        for (const [a, b] of [[[-0.37, 0.57, -0.2], [0.37, 0.57, -0.2]], [[-0.37, 0.57, 0.2], [0.37, 0.57, 0.2]]]) bar(a as [number, number, number], b as [number, number, number], 0.007, 'brass');
+      });
+      at(1.1, 0.92, -0.72, () => {
+        box(0.17, 0.3, 0.24, 0, 0.15, 0, 'gloss', '#2a2c2e', 0.025); rod(0.03, 0.05, 0, 0.19, 0.13, 'dark');
+        put(new THREE.LatheGeometry(V([[0.05, 0], [0.055, 0.02], [0.1, 0.13], [0.1, 0.2], [0.07, 0.215], [0, 0.22]]), 28).translate(0, 0.3, 0), 'gloss', '#4a2f1c');
+      });
+      for (let i = 0; i < 3; i++) at(1.38 + (i % 2) * 0.09, 0.92, -0.62 - i * 0.09, () => box(0.08, 0.2, 0.06, 0, 0.1, 0, 'matte', ['#c9b48a', '#8a4a32', '#c9b48a'][i], 0.008), i * 0.5);
+      // Shelves above, filled the way one fills them
+      for (const y of [1.62, 1.98]) {
+        box(1.8, 0.03, 0.2, 0.72, y, -0.82, 'wood', undefined, 0.004);
+        for (const x of [0.05, 1.4]) box(0.02, 0.1, 0.14, x, y - 0.06, -0.84, 'brass');
+      }
+      for (let i = 0; i < 9; i++) { const x = -0.1 + i * 0.105; if (i !== 5) for (let k = 0; k < (i % 3 ? 2 : 3); k++) put(new THREE.LatheGeometry(V([[0, 0], [0.028, 0], [0.036, 0.075], [0.033, 0.075], [0.026, 0.006], [0, 0.006]]), 18).translate(x, 1.636 + k * 0.022, -0.8 + (i % 2) * 0.02), 'gloss', i % 4 === 2 ? '#8ea39a' : '#ece6da'); }
+      for (const [x, c, h] of [[1.0, '#2f4a3a', 1], [1.09, '#7a5a30', 0.94], [1.19, '#c9c3b2', 1.05], [1.3, '#5c1f24', 0.97], [1.44, '#2f4a3a', 1.02]] as Array<[number, string, number]>)
+        put(new THREE.LatheGeometry(V([[0, 0], [0.036, 0], [0.037, 0.17], [0.014, 0.23], [0.014, 0.29], [0, 0.29]]), 20).scale(1, h, 1).translate(x, 1.636, -0.82), 'gloss', c);
+      for (let i = 0; i < 6; i++) { const x = -0.05 + i * 0.2 + (i % 2) * 0.03; if (i === 3) { at(x, 1.996, -0.82, () => bowl('#8a8f86')); continue; } rod(0.05, 0.13, x, 2.06, -0.82, 'gloss', ['#e2d6bd', '#4a2f1c', '#c08a4a', '', '#e2d6bd', '#7d2f28'][i], 0.05, 22); rod(0.053, 0.022, x, 2.135, -0.82, 'wood', undefined, 0.053, 22); }
+      // On the counter: cake under glass, sugar, napkins, a jug of water, the tip jar
+      at(-0.95, 1.046, 0.42, () => {
+        rod(0.17, 0.014, 0, 0.09, 0, 'gloss', '#ece6da', 0.17, 40); rod(0.03, 0.085, 0, 0.042, 0, 'gloss', '#ece6da', 0.05, 24);
+        const cake = (from: number, sweep: number, r: number, y: number, h: number, c: string) => put(new THREE.CylinderGeometry(r, r, h, 40, 1, false, from, sweep).translate(0, y, 0), 'matte', c);
+        cake(0, 4.6, 0.135, 0.12, 0.046, '#a8703c'); cake(0, 4.6, 0.136, 0.147, 0.012, '#6d3f1f');
+        for (const a of [0, 4.6]) at(0, 0.125, 0, () => box(0.132, 0.05, 0.002, 0, 0, 0.0675 * 0, 'matte', '#c79257'), 0);
+        for (let i = 0; i < 9; i++) put(new THREE.SphereGeometry(0.011, 10, 8).translate(Math.sin(0.25 + i * 0.5) * 0.112, 0.158, Math.cos(0.25 + i * 0.5) * 0.112), 'matte', '#8a5a30');
+        for (let i = 0; i < 24; i++) { const a = (i / 24) * 6.2832; bar([Math.sin(a) * 0.155, 0.1, Math.cos(a) * 0.155], [Math.sin(a) * 0.155, 0.103, Math.cos(a) * 0.155], 0.003, 'brass'); }
+      });
+      at(-0.52, 1.046, 0.5, () => { for (let i = 0; i < 5; i++) at(((i * 7) % 5) * 0.006, 0.012 + i * 0.013, 0, () => box(0.13, 0.012, 0.13, 0, 0, 0, 'cloth', i % 2 ? '#e6dfd0' : '#d9d0bd', 0.004), i * 0.07); });
+      at(-0.28, 1.046, 0.58, () => { rod(0.036, 0.085, 0, 0.043, 0, 'gloss', '#f0ebdf', 0.036, 22); rod(0.038, 0.02, 0, 0.095, 0, 'dark', undefined, 0.02, 22); });
+      at(1.28, 1.046, 0.52, () => { rod(0.05, 0.12, 0, 0.06, 0, 'gloss', '#b9c6bd', 0.05, 26); for (let i = 0; i < 7; i++) put(new THREE.CylinderGeometry(0.012, 0.012, 0.002, 14).translate(Math.sin(i * 2.4) * 0.03, 0.122 + (i % 3) * 0.002, Math.cos(i * 2.4) * 0.03), 'brass'); });
+      at(-1.4, 1.046, 0.48, () => put(new THREE.LatheGeometry(V([[0, 0], [0.055, 0], [0.075, 0.07], [0.07, 0.14], [0.04, 0.2], [0.045, 0.24], [0.04, 0.24], [0.035, 0.2], [0, 0.17]]), 28), 'gloss', '#a9c0bd'));
+      // A tea towel over the edge, a bin, two crates of bottles behind the counter
+      at(1.62, 1.02, 0.3, () => drape(0.26, 0.3, 0.2, '#c8c2b0', 0.05, 2), Math.PI / 2);
+      at(-1.25, 0, -0.25, () => box(0.4, 0.28, 0.3, 0, 0.14, 0, 'matte', '#8b6a40', 0.01));
+    },
     'bar-cart': () => {
       shadow(1.6, 1.0);
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
@@ -1216,6 +1302,21 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
   put(new THREE.RingGeometry(5.7, 15.9, 96, 1).rotateX(-Math.PI / 2).translate(0, 0.0125, 0), 'wear');
   wear(19.4, 20.6, 0, -26.4);
   wear(6.4, 7.6, 0, 20.9);
+  // The shop's shelf: books stand close, lean where one was taken out, a few lie flat
+  for (const [k, y] of [0.494, 0.974, 1.414].entries()) at(-6.25, y, 17.07, () => {
+    let x = -0.84;
+    const room = k === 2 ? 0.225 : 0.42;
+    while (x < 0.8) {
+      const pick = rand();
+      if (pick < 0.07 && x < 0.55) { const n = 2 + Math.floor(rand() * 3); let top = 0; for (let i = 0; i < n; i++) { const h = 0.016 + rand() * 0.02; at(x + 0.12, top + h / 2, 0.02, () => { box(0.21, h, 0.16, 0, 0, 0, 'cloth', COVERS[Math.floor(rand() * 6)], 0.002); box(0.2, h * 0.7, 0.155, 0.007, 0, 0.004, 'matte', '#e8e2d2'); }, (rand() - 0.5) * 0.2); top += h; } x += 0.26; continue; }
+      const w = 0.012 + rand() * rand() * 0.05, h = Math.min(room - 0.02, 0.17 + rand() * 0.13), d = 0.13 + rand() * 0.06, lean = rand() < 0.08 ? 0.16 : 0;
+      const color = ['#26343f', '#7a3c2f', '#d8ceb8', '#4d5a45', '#b08a45', '#33303a', '#a3a79c', '#6b2a30', '#e6dfcf', '#35566a'][Math.floor(rand() * 10)];
+      at(x + w / 2 + lean * h * 0.5, h / 2, 0.075 - d / 2 + 0.06, () => { box(w, h, d, 0, 0, 0, 'cloth', color, 0.002); if (w > 0.022 && rand() < 0.6) box(w * 0.7, 0.006, 0.001, 0, h * (0.18 + rand() * 0.2), d / 2 + 0.0006, 'brass'); if (w > 0.03) box(w * 0.55, h * 0.3, 0.001, 0, -h * 0.05, d / 2 + 0.0004, 'matte', color === '#e6dfcf' || color === '#d8ceb8' ? '#5b5245' : '#e2d8c2'); }, 0, 0, -lean);
+      x += w + 0.0015 + lean * h + (rand() < 0.04 ? 0.05 : 0);
+    }
+    // One of them stands with its cover to the room
+    if (k === 1) at(0.6, 0.15, 0.142, () => { box(0.2, 0.28, 0.02, 0, 0, 0, 'cloth', '#7a3c2f', 0.002); box(0.13, 0.09, 0.001, 0, 0.05, 0.0105, 'matte', '#e2d8c2'); box(0.1, 0.006, 0.001, 0, -0.06, 0.0105, 'brass'); }, 0, -0.1);
+  });
   // The reception desk in use
   at(5.35, 1.092, 18.2, () => {
     box(0.36, 0.016, 0.13, 0.62, 0.008, -0.3, 'matte', '#d8d4ca', 0.005);

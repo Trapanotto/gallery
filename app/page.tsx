@@ -951,7 +951,7 @@ export default function Museum() {
           setCabinetOpen(false);
           setTrailOpen(false);
         };
-        actionsRef.current.stampSound = () => audio.triggerEffect('page');
+        actionsRef.current.stampSound = () => audio.triggerEffect('stamp');
         actionsRef.current.openTrails = () => {
           stateRef.current.catalogOpen = true;
           stateRef.current.keys.clear();

@@ -2383,16 +2383,14 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
 
   // Refined Museum Bookshop & Monograph Display Shelf (West Entry wall x=-6.25, z=16.95 — >1.3m clear of Stele!)
   const bsX = -6.25;
-  const bsZ = 16.95;
-  addBox(1.86, 1.65, 0.34, bsX, 0.825, bsZ, mats.valserMonolith, true, true);
+  const bsZ = 17.07;
+  addBox(1.86, 1.65, 0.05, bsX, 0.825, bsZ - 0.145, mats.valserMonolith, true, true);
+  for (const sx of [-0.91, 0.91]) addBox(0.04, 1.65, 0.34, bsX + sx, 0.825, bsZ, mats.valserMonolith, true, true);
+  addBox(1.78, 0.46, 0.32, bsX, 0.23, bsZ, mats.valserMonolith, true, true);
   addBox(1.90, 0.036, 0.38, bsX, 1.67, bsZ, mats.brass);
   for (const sy of [0.48, 0.96, 1.40]) {
-    addBox(1.76, 0.028, 0.30, bsX, sy, bsZ + 0.06, mats.oakBench);
-    addBox(1.70, 0.014, 0.02, bsX, sy - 0.02, bsZ + 0.16, warmCoveMat);
-    for (let bi = 0; bi < 7; bi++) {
-      const bx = bsX - 0.72 + bi * 0.24;
-      addRotBox(0.05 + (bi % 2) * 0.015, 0.28 + (bi % 3) * 0.03, 0.22, bx, sy + 0.16, bsZ + 0.08, (bi % 3 === 0 ? 0.08 : 0), catalogCoverMats[(bi + Math.round(sy * 3)) % 3]);
-    }
+    addBox(1.78, 0.028, 0.29, bsX, sy, bsZ + 0.025, mats.oakBench);
+    if (sy > 0.5) addBox(1.74, 0.008, 0.012, bsX, sy - 0.018, bsZ + 0.15, warmCoveMat);
   }
   addCatalogStack(bsX + 0.52, 1.69, bsZ + 0.02, -0.15);
   const bookshopHit = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.9, 1.75, 0.55)), trackMat(new THREE.MeshBasicMaterial({ visible: false })));

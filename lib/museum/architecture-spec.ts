@@ -239,7 +239,7 @@ export const BENCHES: BenchSpec[] = [
 
 export interface FurnitureSpec {
   kind: 'sofa' | 'club' | 'rug' | 'low-table' | 'side-table' | 'floor-lamp' | 'reading-table' | 'guard' | 'coat-rail' | 'umbrella-stand'
-    | 'doormat' | 'easel' | 'stool' | 'crate' | 'ladder' | 'trolley' | 'pier-things' | 'extinguisher' | 'exit-sign' | 'tree' | 'plant' | 'cafe' | 'tapestry' | 'archive' | 'basket'
+    | 'doormat' | 'easel' | 'stool' | 'crate' | 'ladder' | 'trolley' | 'pier-things' | 'extinguisher' | 'exit-sign' | 'tree' | 'plant' | 'cafe' | 'cafe-bar' | 'tapestry' | 'archive' | 'basket'
     | 'pushchair' | 'kids-table' | 'leaflets' | 'bar-cart' | 'pot' | 'lockers' | 'guide-board' | 'desk-chair' | 'lift';
   x: number;
   y: number;
@@ -264,7 +264,7 @@ export const FURNITURE: FurnitureSpec[] = (() => {
     'reading-table': [4.1, 2.5], guard: [0.6, 0.55], 'coat-rail': [1.75, 0.55], 'umbrella-stand': [0.32, 0.32], doormat: [3.6, 1.7],
     easel: [0.7, 0.8], stool: [0.36, 0.36], crate: [1.8, 1.0], ladder: [0.6, 0.95], trolley: [0.85, 0.5], 'pier-things': [0.5, 0.3],
     extinguisher: [0.2, 0.2], 'exit-sign': [0.1, 0.5], tree: [1.0, 1.0], plant: [0.55, 0.55], cafe: [1.5, 1.5], tapestry: [2.9, 0.1], archive: [2.1, 0.45], basket: [0.42, 0.42],
-    pushchair: [0.6, 0.95], 'kids-table': [1.7, 1.7], leaflets: [0.6, 0.45], 'bar-cart': [1.0, 0.5], pot: [0.5, 0.5],
+    pushchair: [0.6, 0.95], 'kids-table': [1.7, 1.7], leaflets: [0.6, 0.45], 'bar-cart': [1.0, 0.5], 'cafe-bar': [3.7, 2.1], pot: [0.5, 0.5],
     lockers: [2.7, 0.5], 'guide-board': [2.3, 0.1], 'desk-chair': [0.6, 0.6], lift: [1.9, 0.12],
   };
   const open = new Set<FurnitureSpec['kind']>(['rug', 'doormat', 'pier-things', 'extinguisher', 'exit-sign', 'tapestry', 'guide-board', 'lift']);
@@ -331,9 +331,12 @@ export const FURNITURE: FurnitureSpec[] = (() => {
   // Café tables on the lake terrace
   add('cafe', -13.2, 0, -40.2, 0.3, 'outdoor', { variant: 0 });
   add('cafe', -14.9, 0, -43.6, 1.4, 'outdoor', { variant: 1 });
-  add('cafe', 13.4, 0, -40.6, 2.2, 'outdoor', { variant: 2 });
-  add('cafe', 15.0, 0, -43.8, 0.7, 'outdoor', { variant: 1 });
-  add('bar-cart', 10.4, 0, -42.4, 0.3, 'outdoor');
+  add('cafe-bar', 13.9, 0, -39.08, Math.PI, 'outdoor');
+  add('cafe', 12.4, 0, -43.6, 2.2, 'outdoor', { variant: 2 });
+  add('cafe', 15.7, 0, -44.6, 0.7, 'outdoor', { variant: 1 });
+  add('cafe', 9.0, 0, -40.3, 1.1, 'outdoor', { variant: 0 });
+  add('cafe', -9.3, 0, -40.5, 2.9, 'outdoor', { variant: 1 });
+  add('bar-cart', 11.2, 0, -38.35, Math.PI, 'outdoor');
   // Belongings of people just out of sight
   add('pushchair', -5.45, 0, 5.9, 2.5, 'shared');
   add('leaflets', -4.9, 0, 15.3, 0.5, 'shared');

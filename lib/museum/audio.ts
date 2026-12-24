@@ -6,7 +6,7 @@
  */
 import type { SurfaceType } from './navigation.ts';
 
-export type SoundEffectKind = 'door' | 'secret' | 'flush' | 'faucet' | 'chime' | 'bell' | 'switch' | 'splash' | 'oar' | 'page';
+export type SoundEffectKind = 'door' | 'secret' | 'flush' | 'faucet' | 'chime' | 'bell' | 'switch' | 'splash' | 'oar' | 'page' | 'stamp' | 'coffee' | 'cup';
 
 export interface MuseumAudio {
   enable: () => void;
@@ -277,6 +277,29 @@ export function createMuseumAudio(): MuseumAudio {
       src.connect(lp).connect(g).connect(ctx.destination);
       src.start(now);
       src.stop(now + 0.48);
+    } else if (kind === 'stamp') {
+      // Rubber on paper: a short dull knock
+      const osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.frequency.setValueAtTime(150, now); osc.frequency.exponentialRampToValueAtTime(62, now + 0.09);
+      g.gain.setValueAtTime(0.34, now); g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+      osc.connect(g).connect(ctx.destination); osc.start(now); osc.stop(now + 0.18);
+    } else if (kind === 'cup') {
+      // China set down on china
+      for (const [f, amp, dur, late] of [[2350, 0.05, 0.22, 0], [3720, 0.035, 0.16, 0], [2510, 0.028, 0.15, 0.07]]) {
+        const osc = ctx.createOscillator(), g = ctx.createGain();
+        osc.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, now + late); g.gain.linearRampToValueAtTime(amp, now + late + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, now + late + dur);
+        osc.connect(g).connect(ctx.destination); osc.start(now + late); osc.stop(now + late + dur + 0.02);
+      }
+    } else if (kind === 'coffee') {
+      // Grinder, then the pump and the hiss of the brew
+      for (const [from, to, type, f, q, amp] of [[0, 1.0, 'bandpass', 950, 2.2, 0.10], [1.2, 5.4, 'lowpass', 260, 1.0, 0.13], [1.3, 5.5, 'highpass', 4200, 0.7, 0.018]] as Array<[number, number, BiquadFilterType, number, number, number]>) {
+        const src = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), g = ctx.createGain();
+        src.buffer = createNoiseBuffer(ctx, 1); src.loop = true;
+        filter.type = type; filter.frequency.value = f; filter.Q.value = q;
+        g.gain.setValueAtTime(0.0001, now + from); g.gain.linearRampToValueAtTime(amp, now + from + 0.12); g.gain.setValueAtTime(amp, now + to - 0.3); g.gain.linearRampToValueAtTime(0.0001, now + to);
+        src.connect(filter).connect(g).connect(ctx.destination); src.start(now + from); src.stop(now + to + 0.05);
+      }
     } else if (kind === 'page') {
       // Crisp soft paper page-turn rustle
       const buf = createNoiseBuffer(ctx, 0.14);
