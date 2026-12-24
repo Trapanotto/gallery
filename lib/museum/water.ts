@@ -305,8 +305,10 @@ export function createAlpineLakeSurface({ outdoor, heightTexture }: LakeOptions)
           wind = mix( wind, 0.2, smoothstep( 90.0, 190.0, dist ) );
           wind *= mix( 0.35, 1.0, smoothstep( 0.0, 2.5, depth ) );
 
-          vec2 s = slope( xz / 23.0 + uTime * vec2( 0.011, 0.007 ) ) * 0.050;
-          s += slope( mat2( 0.80, 0.60, -0.60, 0.80 ) * xz / 8.3 - uTime * vec2( 0.021, -0.013 ) ) * 0.050;
+          // Bent coordinates: seen flat from a boat, a repeating map would line up as a grid
+          vec2 bent = xz + ( textureLod( tNoise, xz * 0.0063, 4.0 ).rg - 0.5 ) * 34.0;
+          vec2 s = slope( mat2( 0.91, 0.41, -0.41, 0.91 ) * bent / 23.0 + uTime * vec2( 0.011, 0.007 ) ) * 0.050 * mix( 1.0, 0.55, smoothstep( 60.0, 160.0, dist ) );
+          s += slope( mat2( 0.80, 0.60, -0.60, 0.80 ) * bent / 8.3 - uTime * vec2( 0.021, -0.013 ) ) * 0.050 * ( 1.0 - 0.8 * smoothstep( 40.0, 140.0, dist ) );
           s += slope( mat2( 0.35, -0.94, 0.94, 0.35 ) * xz / 2.7 + uTime * vec2( 0.034, 0.041 ) ) * 0.055 * ( 1.0 - smoothstep( 20.0, 120.0, dist ) );
           s *= wind;
           vec3 n = normalize( vec3( -s.x, 1.0, -s.y ) );

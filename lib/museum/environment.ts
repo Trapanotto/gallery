@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createAlpineLakeSurface, type AnimatedWaterSurface } from './water.ts';
 import { createFountainWater } from './fountain-water.ts';
+import { createPavilion, type Pavilion } from './pavilion.ts';
+import { ISLAND, MOORING, islandHeight, toLocal } from './pavilion-spec.ts';
 import { loadPHModel } from './ph-models.ts';
 import { mergeStatic } from './merge-static.ts';
 import { createRower, GRIP_Z } from './rower.ts';
@@ -26,6 +28,11 @@ export interface EnvironmentSystem {
   getBoatTransform: () => { x: number; y: number; z: number; yaw: number; heave: number; roll: number; pitch: number };
   updateBoatControl: (dt: number, fwd: number, turn: number, inBoat: boolean) => void;
   resetBoatToPier: () => void;
+  pavilion: Pavilion;
+  /** Ties the boat up at the island when it is near enough, and says where one steps ashore. */
+  landOnIsland: () => [number, number] | null;
+  /** True while the boat waits at the island. */
+  boatAtIsland: () => boolean;
   setMood: (mood: LightingMood) => {
     sunDir: THREE.Vector3;
     sunColor: THREE.Color;
@@ -135,6 +142,9 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   const weather = (root: THREE.Object3D) => weatherExterior(root, landscape.uniforms.uSnow as THREE.IUniform<number>, landscape.uniforms.tNoise.value as THREE.Texture);
   const lake = createAlpineLakeSurface({ outdoor: landscape.uniforms, heightTexture: landscape.heightTexture });
   group.add(lake.mesh);
+  const pavilion = createPavilion(landscape.uniforms, compact);
+  pavilion.setMood('morning');
+  group.add(pavilion.group);
 
   // Near exterior stone terrace extending smoothly beyond the Belvedere panoramic window (1024x1024 limestone pavers + normal map!)
   const pTex = textures.get('paving_albedo', { srgb: true });
@@ -658,7 +668,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     id: 'lake-rowboat',
     mesh: boatHit,
     title: 'Holz-Ruderboot',
-    getLabel: () => 'Ins Boot steigen',
+    getLabel: () => (moored ? 'Zurückrudern' : 'Zur Insel rudern'),
     maxDist: 6.5,
     onInteract: () => {
       onEnvSfx?.('oar');
@@ -1700,7 +1710,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   group.add(snowSeats);
   // One draw per material for all the masonry and metalwork that stands still
   const moving = [
-    ...rower.hands, boatGroup, boatHit, boatWakeMesh, telHit, fountainHit, valveMesh, extSwitchHit, extDome, plazaBfInst, curbDebrisInst,
+    ...rower.hands, pavilion.group, boatGroup, boatHit, boatWakeMesh, telHit, fountainHit, valveMesh, extSwitchHit, extDome, plazaBfInst, curbDebrisInst,
     fRipple, fRippleOuter, fStreamGroup, fDrops, coinSplashRing, snowTrimGroup, snowSeats, landscape.group, lake.mesh, ...flagMeshes,
   ];
   const mergedGeos = [northPierGroup, southOutdoorGroup, extDomeGroup, leftOarPivot, rightOarPivot].flatMap((g) => mergeStatic(g, { keep: moving, ownsGeometry: false }));
@@ -1767,6 +1777,13 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   let curSunCol = new THREE.Color(MOOD_PRESETS.morning.sunColor);
   let curHorizon = new THREE.Color(MOOD_PRESETS.morning.skyHorizon);
   let lastEnvTime = 0;
+  const aground = (x: number, z: number) => {
+    if (Math.hypot(x - ISLAND.x, z - ISLAND.z) > 19) return false;
+    const [lx, lz] = toLocal(x, z);
+    if (lx > -1.4 && lx < 3.7 && lz > 5 && lz < 15.6) return true; // the quay
+    return [0, 1.3].some((r) => [0, 2, 4].some((a) => islandHeight(lx + Math.sin(a) * r, lz + Math.cos(a) * r) + ISLAND.floorY > -2.05));
+  };
+  let moored = false;
   let boatHeave = 0;
   let boatRoll = 0;
   let boatPitch = 0;
@@ -1782,9 +1799,26 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       if (cbs.onBoardBoat) onBoardBoat = cbs.onBoardBoat;
       if (cbs.onUseTelescope) onUseTelescope = cbs.onUseTelescope;
     },
+    pavilion,
+    boatAtIsland: () => moored,
+    landOnIsland: () => {
+      const [mx, mz] = MOORING.boat;
+      if (Math.hypot(boatX - mx, boatZ - mz) > MOORING.reach + 3) return null;
+      [boatX, boatZ] = MOORING.boat;
+      boatYaw = MOORING.yaw;
+      boatVel = boatTurnVel = 0;
+      boatOccupied = isRowingActive = false;
+      moored = true;
+      boatGroup.position.set(boatX, boatBasePos.y + boatHeave, boatZ);
+      boatGroup.rotation.set(boatPitch, boatYaw, boatRoll);
+      boatHit.position.set(boatX, boatBasePos.y + 0.35, boatZ);
+      boatHit.rotation.y = boatYaw;
+      return MOORING.step;
+    },
     getBoatTransform: () => ({ x: boatX, y: boatBasePos.y, z: boatZ, yaw: boatYaw, heave: boatHeave, roll: boatRoll, pitch: boatPitch }),
     updateBoatControl: (dt: number, fwd: number, turn: number, inBoat: boolean) => {
       boatOccupied = inBoat;
+      if (inBoat) moored = false;
       if (!inBoat) {
         isRowingActive = false;
         return;
@@ -1808,8 +1842,8 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       boatVel = THREE.MathUtils.clamp(boatVel, -2.1, 4.2);
 
       // Boat bow faces local -Z; yaw rotates around +Y
-      const nextX = THREE.MathUtils.clamp(boatX - Math.sin(boatYaw) * boatVel * cDt, -36, 36);
-      const nextZ = THREE.MathUtils.clamp(boatZ - Math.cos(boatYaw) * boatVel * cDt, -112, -53);
+      const nextX = THREE.MathUtils.clamp(boatX - Math.sin(boatYaw) * boatVel * cDt, -58, 62);
+      const nextZ = THREE.MathUtils.clamp(boatZ - Math.cos(boatYaw) * boatVel * cDt, -150, -53);
 
       // Push cleanly outside wooden pier footprint (|x| < 3.45 && z > -65.2)
       if (Math.abs(nextX) < 3.45 && nextZ > -65.2) {
@@ -1821,6 +1855,11 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
           boatZ = -65.2;
         }
         boatVel *= 0.25;
+      } else if (aground(nextX, nextZ)) {
+        // Glide along the shore rather than stick to it
+        if (!aground(nextX, boatZ)) boatX = nextX;
+        else if (!aground(boatX, nextZ)) boatZ = nextZ;
+        boatVel *= 0.6;
       } else {
         boatX = nextX;
         boatZ = nextZ;
@@ -1832,6 +1871,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       boatHit.rotation.y = boatYaw;
     },
     resetBoatToPier: () => {
+      moored = false;
       boatX = boatBasePos.x;
       boatZ = boatBasePos.z;
       boatYaw = boatBaseYaw;
@@ -1853,6 +1893,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     },
     setMood: (mood) => {
       currentMoodKey = mood;
+      pavilion.setMood(mood);
       const r = setMood(mood);
       curSunDir = r.sunDir;
       curSunCol = r.sunColor;
@@ -1889,6 +1930,8 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       const inWing = Math.abs(camX) > 21 && camZ > -28.2 && camZ < 13.8;
       landscape.setGroundVisible(!inWing);
       lake.mesh.visible = !inWing;
+      pavilion.group.visible = camZ < -14 || (onAxis && camZ < 10);
+      if (camZ < -50) pavilion.update(camX, camZ);
       lake.setMirrorActive?.(camZ <= -10.0);
     },
     forceLakeReflectorRefresh: () => {
@@ -2092,6 +2135,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     },
     dispose: () => {
       landscape.dispose();
+      pavilion.dispose();
       terraceGeo.dispose();
       terraceBaseGeo.dispose();
       parapetSideGeo.dispose();

@@ -5,6 +5,7 @@ import {
   OUTDOOR_GLSL, SHADOW_FRAGMENT_PARS, SHADOW_VERTEX_PARS, TERRAIN,
   applyOutdoorMood, createOutdoorUniforms, outdoorMaterial, type OutdoorUniforms,
 } from './outdoor-shading.ts';
+import { ISLAND, ISLAND_TREES, islandHeight, toLocal, toWorld } from './pavilion-spec.ts';
 import { textures } from './texture-stream.ts';
 import { FAR_VIEWS, TREE_KINDS, buildSpruce, seeded } from './tree-geometry.ts';
 
@@ -35,6 +36,12 @@ export function loadHeightField(): Promise<HeightField> {
     const n = HEIGHT_PX;
     const data = new Float32Array(n * n);
     for (let i = 0; i < data.length; i++) data[i] = ((px[i * 4] * 256 + px[i * 4 + 1]) / 65535) * 480 - 20;
+    // The island of the pavilion rises out of the lake bed; its own finer ground lies just above
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const x = X0 + ((i + 0.5) / n) * SIZE, z = Z0 + ((j + 0.5) / n) * SIZE;
+      const away = Math.hypot(x - ISLAND.x, z - ISLAND.z);
+      if (away < 24) data[j * n + i] = Math.max(data[j * n + i], ISLAND.floorY + islandHeight(...toLocal(x, z)) - 0.16 - Math.max(0, away - 11) * 0.5);
+    }
     const at = (x: number, z: number) => {
       const fx = Math.min(n - 1.001, Math.max(0, ((x - X0) / SIZE) * n - 0.5));
       const fz = Math.min(n - 1.001, Math.max(0, ((z - Z0) / SIZE) * n - 0.5));
@@ -606,6 +613,39 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
   }
   plant(-24, 24, 49, 66, 6400 * k, 0.8);
   disposables.push(blade);
+  {
+    // Meadow on the island, reeds in its shallows
+    const pos: number[] = [], vary: number[] = [];
+    const sow = (count: number, wet: boolean) => {
+      for (let tries = 0, got = 0; got < count && tries < count * 14; tries++) {
+        const x = (rand() - 0.5) * 27, z = (rand() - 0.5) * 29, h = islandHeight(x, z), y = h + ISLAND.floorY;
+        if (wet) {
+          const a = Math.atan2(x, z);
+          if (y > -1.62 || y < -2.15 || Math.sin(a * 5 + 1) + Math.sin(a * 11) * 0.5 < 0.35 || Math.abs(a) < 0.42) continue;
+        } else if (h < -0.88 || (Math.abs(x) < 3.75 + rand() * 0.5 && z > -4.8 - rand() * 0.4 && z < 5.2) || (z > 4 && Math.abs(x - 1.2) < 1.35 + rand() * 0.6)) continue;
+        pos.push(...((w) => [w[0], y - 0.04, w[1]])(toWorld(x, z)), wet ? 0.9 + rand() * 0.5 : 0.75 + rand() * 0.5);
+        vary.push(rand() * 6.28, wet ? 3.2 + rand() * 2.2 : 0.4 + rand() * rand() * 0.8, rand(), wet ? 0.35 + rand() * 0.5 : rand() * 0.3);
+        got++;
+      }
+    };
+    sow(3600 * k, false);
+    sow(900 * k, true);
+    for (let i = pos.length / 4 - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      for (let c = 0; c < 4; c++) { [pos[i * 4 + c], pos[j * 4 + c]] = [pos[j * 4 + c], pos[i * 4 + c]]; [vary[i * 4 + c], vary[j * 4 + c]] = [vary[j * 4 + c], vary[i * 4 + c]]; }
+    }
+    const geo = track(new THREE.InstancedBufferGeometry());
+    geo.index = blade.index;
+    for (const name of ['position', 'normal', 'uv']) geo.setAttribute(name, blade.getAttribute(name));
+    geo.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array(pos), 4));
+    geo.setAttribute('iVar', new THREE.InstancedBufferAttribute(new Float32Array(vary), 4));
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(ISLAND.x, -0.5, ISLAND.z), 17);
+    const mesh = new THREE.Mesh(geo, grassMat);
+    mesh.receiveShadow = true;
+    plain(mesh).frustumCulled = true;
+    mesh.userData.skipLakeReflector = true;
+    patches.push({ geo, total: pos.length / 4 });
+  }
 
   // Boulders along the real waterline
   const stones = [track(boulder(compact ? 5 : 7)), track(boulder(3))]; // the coarse one for small or distant stones
@@ -628,6 +668,13 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
     const big = rand();
     put(x, z, 0.25 + big * big * big * 2.4);
     for (let c = 0; c < 2; c++) put(x + (rand() - 0.5) * 4, z + (rand() - 0.5) * 4, 0.15 + rand() * 0.45);
+  }
+  for (let i = 0; i < 46; i++) {
+    // Boulders ring the island, but leave the quay and the path free
+    const a = 0.5 + rand() * 5.28, [x, z] = toWorld(Math.sin(a) * (9.6 + rand() * 2), Math.cos(a) * (9.8 + rand() * 2.2));
+    const size = 0.2 + rand() * rand() * 1.1;
+    put(x, z, size);
+    if (size > 0.6) put(x + (rand() - 0.5) * 2, z + (rand() - 0.5) * 2, 0.2 + rand() * 0.25);
   }
   for (let i = 0; i < 16; i++) {
     const x = (i % 2 ? 1 : -1) * (28.6 + rand() * 9);
@@ -707,8 +754,8 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
     interface Tree { x: number; y: number; z: number; s: number; kind: number; rot: number; shade: number; warm: number; d: number }
     const r = seeded(4021);
     const list: Tree[] = [];
-    const add = (x: number, z: number, kind: number, s: number, y = field.at(x, z) - 0.12) =>
-      list.push({ x, y, z, s, kind, rot: r() * 6.28, shade: 0.78 + r() * 0.42, warm: kind < 4 ? r() * 0.35 : r() * r(), d: zoneDistance(x, z) });
+    const add = (x: number, z: number, kind: number, s: number, y = field.at(x, z) - 0.12, d = zoneDistance(x, z)) =>
+      list.push({ x, y, z, s, kind, rot: r() * 6.28, shade: 0.78 + r() * 0.42, warm: kind < 4 ? r() * 0.35 : r() * r(), d });
     // Specimen trees that frame the park without hiding the façade
     for (const [x, z, kind, s] of [
       [-33, 31, 5, 1.05], [-41, 44, 4, 1.0], [-36, 56, 5, 1.15], [-47, 27, 0, 1.0], [-52, 38, 1, 1.05], [-31, 66, 4, 0.95], [-55, 55, 2, 1.0],
@@ -716,6 +763,7 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
       [-29, -44, 4, 0.9], [-38, -41, 1, 0.85], [30, -43, 1, 0.8], [40, -45, 4, 0.95], [52, -42, 0, 0.95], [-51, -43, 0, 1.0],
       [-12, 74, 5, 1.1], [14, 78, 4, 1.05], [2, 88, 1, 1.1],
     ] as Array<[number, number, number, number]>) add(x, z, kind, s);
+    for (const t of ISLAND_TREES) add(...toWorld(t.x, t.z), t.kind, t.s, ISLAND.floorY + islandHeight(t.x, t.z) - 0.1, 0);
     const step = compact ? 6.6 : 5.0;
     for (let gz = Z0 + 20; gz < Z0 + SIZE - 20; gz += step) {
       for (let gx = X0 + 20; gx < X0 + SIZE - 20; gx += step) {

@@ -10,6 +10,7 @@ import { textures } from './texture-stream.ts';
 import { loadCompactHDR } from './compact-hdr.ts';
 import { syncFastLights, releaseFastLights } from './fast-lights.ts';
 import { renderMirrors, setMirrorBudget } from './mirrors.ts';
+import { toLocal } from './pavilion-spec.ts';
 import { artWhite } from './artworks.ts';
 import { refreshRoomProbes, renderRoomProbes } from './polished-floor.ts';
 import { updateSceneMatrices } from './still-matrices.ts';
@@ -501,12 +502,14 @@ export function createLightingSystem(
   let moodEnvIntensity = 0;
   let moodHemiIntensity = 0;
   const lastEye = new THREE.Vector3(1e3, 0, 0);
+  const pavilionInside = (x: number, z: number) => { const [a, b] = toLocal(x, z); return Math.abs(a) < 2.9 && b > -3.9 && b < 3.5; };
   const adaptEye = (settle = false) => {
     const now = performance.now();
     const { x, y, z } = camera.position;
     const inside = y > 0 && z > -36.5;
     const [toGain, toFill] = inside && Math.abs(x) < 15.5 && z < 16.5 ? ADAPT[currentMood].hall
       : inside && x < -17.5 && x > -54 && z > -28 && z < 14 ? ADAPT[currentMood].daylight
+      : z < -100 && pavilionInside(x, z) ? [currentMood === 'evening' ? 1.25 : 2.0, 1]
       : snowy && !inside || snowy && z > 27 ? SNOW_BLIND[currentMood] : [1, 1];
     const jumped = settle || lastEye.distanceToSquared(camera.position) > 9;
     lastEye.copy(camera.position);

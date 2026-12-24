@@ -44,6 +44,9 @@ import { getCurrentZone, getSurfaceType, resolveMovement, type ZoneInfo } from '
 import { createMaterialLibrary } from '@/lib/museum/materials';
 import { createAlpineEnvironment } from '@/lib/museum/environment';
 import { loadHeightField } from '@/lib/museum/landscape';
+import { GuestBook } from '@/components/guest-book';
+import { readGuestBook } from '@/lib/museum/guest-book';
+import { ISLAND, PAVILION_BENCHES } from '@/lib/museum/pavilion-spec';
 import { buildMuseumArchitecture } from '@/lib/museum/builder';
 import { buildArtworksAndSculptures, loadArtManifest, type ArtItem } from '@/lib/museum/artworks';
 import { createLightingSystem, type PhotoParams, type AAAPipelineStats } from '@/lib/museum/lighting';
@@ -247,6 +250,8 @@ async function museumFonts(): Promise<void> {
   ]).catch(() => {});
 }
 
+const SEATS = [...BENCHES, ...PAVILION_BENCHES];
+
 export default function Museum() {
   const mountRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
@@ -263,6 +268,8 @@ export default function Museum() {
   const [vaultFound, setVaultFound] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [guestOpen, setGuestOpen] = useState(false);
+  const guestBookRef = useRef<(entries: ReturnType<typeof readGuestBook>) => void>(() => {});
   const [catalogSpread, setCatalogSpread] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchWing, setSearchWing] = useState<'all' | 'helvetia' | 'oneiric'>('all');
@@ -644,6 +651,23 @@ export default function Museum() {
         artworksSys.setSfxCallback((k) => audio.triggerEffect(k));
         scene.add(artworksSys.group);
         setOrderedArt(artworksSys.paintings.map((p) => p.art));
+        env.pavilion.setCollection(artworksSys.paintings.map((p) => p.art));
+        artworksSys.pickables.push(env.pavilion.picture);
+        env.pavilion.setGuestBook(readGuestBook());
+        guestBookRef.current = env.pavilion.setGuestBook;
+        env.interactables.push({
+          id: 'guest-book',
+          mesh: env.pavilion.book,
+          title: 'Gästebuch',
+          getLabel: () => 'Lesen und eintragen',
+          maxDist: 3,
+          onInteract: () => {
+            stateRef.current.catalogOpen = true;
+            stateRef.current.keys.clear();
+            setGuestOpen(true);
+            if (document.pointerLockElement) document.exitPointerLock?.();
+          },
+        });
 
         report(46, 'Licht wird eingerichtet');
         await yieldUI();
@@ -738,7 +762,7 @@ export default function Museum() {
           st.manualCam = false;
           st.tour = false;
           st.sitting = null;
-          if (st.inBoat) {
+          if (st.inBoat || env?.boatAtIsland()) {
             env?.resetBoatToPier();
           }
           st.inBoat = false;
@@ -789,6 +813,7 @@ export default function Museum() {
         actionsRef.current.closeCatalog = () => {
           stateRef.current.catalogOpen = false;
           setCatalogSpread(null);
+          setGuestOpen(false);
         };
 
         actionsRef.current.turnCatalog = (dir: number) => {
@@ -932,6 +957,7 @@ export default function Museum() {
         if (e.key === 'Escape') {
           stateRef.current.search = false;
           setSearchOpen(false);
+          if (stateRef.current.catalogOpen) actionsRef.current.closeCatalog?.();
         }
         return;
       }
@@ -949,13 +975,7 @@ export default function Museum() {
         return;
       }
       if (k === 'escape' && stateRef.current.inBoat) {
-        stateRef.current.inBoat = false;
-        env?.resetBoatToPier();
-        stateRef.current.playerX = -1.6;
-        stateRef.current.playerY = -0.85;
-        stateRef.current.playerZ = -59.2;
-        setInBoatActive(false);
-        audio.triggerEffect('oar');
+        leaveBoat();
         return;
       }
       if (k === 'escape' && stateRef.current.telescope) {
@@ -987,13 +1007,7 @@ export default function Museum() {
       // Jump with Spacebar (or exit rowboat cleanly back to pier!)
       if (k === ' ' && stateRef.current.entered && !stateRef.current.minimap && !stateRef.current.search) {
         if (stateRef.current.inBoat) {
-          stateRef.current.inBoat = false;
-          env?.resetBoatToPier();
-          stateRef.current.playerX = -1.6;
-          stateRef.current.playerY = -0.85;
-          stateRef.current.playerZ = -59.2;
-          setInBoatActive(false);
-          audio.triggerEffect('oar');
+          leaveBoat();
         } else if (stateRef.current.telescope) {
           stateRef.current.telescope = false;
           setTelescopeActive(false);
@@ -1032,13 +1046,7 @@ export default function Museum() {
       }
       if (k === 'e' && stateRef.current.entered) {
         if (stateRef.current.inBoat) {
-          stateRef.current.inBoat = false;
-          env?.resetBoatToPier();
-          stateRef.current.playerX = -1.6;
-          stateRef.current.playerY = -0.85;
-          stateRef.current.playerZ = -59.2;
-          setInBoatActive(false);
-          audio.triggerEffect('oar');
+          leaveBoat();
         } else if (stateRef.current.telescope) {
           stateRef.current.telescope = false;
           setTelescopeActive(false);
@@ -1047,12 +1055,31 @@ export default function Museum() {
         } else if (stateRef.current.nearbyInteractId) {
           actionsRef.current.interactById?.(stateRef.current.nearbyInteractId);
         } else if (stateRef.current.nearbyBenchIdx !== null) {
-          const b = BENCHES[stateRef.current.nearbyBenchIdx];
+          const b = SEATS[stateRef.current.nearbyBenchIdx];
           stateRef.current.sitting = { x: b.x, y: b.y, z: b.z, yaw: stateRef.current.yaw };
         } else if (stateRef.current.nearbyArtId) {
           actionsRef.current.openArtById?.(stateRef.current.nearbyArtId);
         }
       }
+    };
+    /** At the island one steps on to its quay; from anywhere else the boat goes back to the pier. */
+    const leaveBoat = () => {
+      const st = stateRef.current;
+      st.inBoat = false;
+      const ashore = env?.landOnIsland();
+      if (ashore) {
+        [st.playerX, st.playerZ] = ashore;
+        st.playerY = -1.08;
+        st.yaw = ISLAND.turn;
+        st.pitch = 0;
+      } else {
+        env?.resetBoatToPier();
+        st.playerX = -1.6;
+        st.playerY = -0.85;
+        st.playerZ = -59.2;
+      }
+      setInBoatActive(false);
+      audio.triggerEffect('oar');
     };
     const onKeyUp = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
@@ -1113,7 +1140,7 @@ export default function Museum() {
           return;
         }
         if (st.nearbyBenchIdx !== null) {
-          const b = BENCHES[st.nearbyBenchIdx];
+          const b = SEATS[st.nearbyBenchIdx];
           st.sitting = { x: b.x, y: b.y, z: b.z, yaw: st.yaw };
           return;
         }
@@ -1412,8 +1439,8 @@ export default function Museum() {
         }
 
         if (!foundPrompt && !st.sitting) {
-          for (let bi = 0; bi < BENCHES.length; bi++) {
-            const b = BENCHES[bi];
+          for (let bi = 0; bi < SEATS.length; bi++) {
+            const b = SEATS[bi];
             if (Math.abs(st.playerY - b.y) < 1.1 && Math.hypot(st.playerX - b.x, st.playerZ - b.z) < 2.15) {
               nextBenchIdx = bi;
               foundPrompt = { title: 'Aussichtsbank', subtitle: 'Ruhepause', cta: 'Hinsetzen · E', kind: 'bench' };
@@ -1623,12 +1650,12 @@ export default function Museum() {
           )}
 
           {inBoatActive && (
-            <div className="kh-boat-hint">Holz-Ruderboot · WASD Rudern · Maus Umsehen · E / Space zurück zum Steg</div>
+            <div className="kh-boat-hint">Holz-Ruderboot · WASD Rudern · Maus Umsehen · E / Space aussteigen, am Steg oder an der Insel</div>
           )}
 
           {(inBoatActive || telescopeActive) && (
             <button className="kh-leave-btn" onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }))}>
-              {inBoatActive ? 'Zurück zum Steg' : 'Fernrohr beenden'}
+              {inBoatActive ? 'Aussteigen' : 'Fernrohr beenden'}
             </button>
           )}
 
@@ -1647,7 +1674,7 @@ export default function Museum() {
                 if (activePrompt.kind === 'obj' && stateRef.current.nearbyInteractId) {
                   actionsRef.current.interactById?.(stateRef.current.nearbyInteractId);
                 } else if (activePrompt.kind === 'bench' && stateRef.current.nearbyBenchIdx !== null) {
-                  const b = BENCHES[stateRef.current.nearbyBenchIdx];
+                  const b = SEATS[stateRef.current.nearbyBenchIdx];
                   stateRef.current.sitting = { x: b.x, y: b.y, z: b.z, yaw: stateRef.current.yaw };
                 } else if (nearbyArt) {
                   openArtwork(nearbyArt);
@@ -1810,6 +1837,8 @@ export default function Museum() {
           </div>
         </div>
       )}
+
+      {entered && guestOpen && <GuestBook onClose={() => actionsRef.current.closeCatalog?.()} onSigned={(all) => guestBookRef.current(all)} />}
 
       {/* 2-Page Museum Exhibition Catalog Reader Modal */}
       {entered && catalogSpread !== null && !selectedArt && (() => {

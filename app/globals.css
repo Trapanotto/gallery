@@ -1524,3 +1524,38 @@ body,
     text-align: left;
   }
 }
+
+/* Guest book of the lake pavilion, on the pages of the exhibition catalogue */
+.kh-guest { width: min(860px, 94vw); }
+.kh-guest .kh-catalog-book { min-height: 420px; }
+.kh-guest-list { margin-top: 18px; overflow-y: auto; min-height: 0; flex: 1; padding-right: 8px; }
+.kh-guest-list figure { margin: 0 0 18px; }
+.kh-guest-list blockquote {
+  margin: 0;
+  font: 400 21px/1.35 'Segoe Script', 'Bradley Hand', 'Snell Roundhand', cursive;
+  color: #2c3a5c;
+  overflow-wrap: anywhere;
+}
+.kh-guest-list figcaption { margin-top: 4px; font-size: 13px; color: #6b5f4d; }
+.kh-guest-field { display: grid; gap: 6px; margin-bottom: 16px; font-size: 14px; color: #5b5040; }
+.kh-guest-field textarea,
+.kh-guest-field input {
+  width: 100%;
+  padding: 8px 2px;
+  border: 0;
+  border-bottom: 1px solid #a8987b;
+  background: transparent;
+  color: #2c3a5c;
+  font: 400 20px/1.5 'Segoe Script', 'Bradley Hand', 'Snell Roundhand', cursive;
+  resize: none;
+}
+.kh-guest-field textarea:focus-visible,
+.kh-guest-field input:focus-visible { outline: 2px solid #b8985c; outline-offset: 2px; }
+.kh-guest .kh-catalog-nav-btn { align-self: flex-start; padding: 10px 20px; background: #2b2723; border-color: #2b2723; color: #f4efe5; }
+.kh-guest .kh-catalog-nav-btn:disabled { opacity: 0.45; cursor: default; }
+.kh-guest-note { margin-top: 14px; font-size: 13px; color: #6b5f4d; }
+@media (max-width: 720px) {
+  .kh-guest .kh-catalog-book { grid-template-columns: 1fr; overflow-y: auto; }
+  .kh-guest .kh-catalog-spine { display: none; }
+  .kh-guest-list { flex: none; max-height: 24vh; }
+}

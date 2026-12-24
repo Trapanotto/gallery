@@ -9,6 +9,7 @@ import {
   CATEGORIES,
   type WingId,
 } from './architecture-spec.ts';
+import { ISLAND, pavilionFloor, toLocal } from './pavilion-spec.ts';
 
 export type SurfaceType = 'stone' | 'wood' | 'gravel' | 'pier' | 'water';
 
@@ -156,6 +157,12 @@ export function getFloorHeight(
   const northOpen = doors.northOpen ?? true;
   const southOpen = doors.southOpen ?? true;
   const pedestalY = doors.pedestalY ?? 0;
+
+  // The island in the lake stands apart from everything else
+  if (z < -90) {
+    const h = pavilionFloor(x, z, pad);
+    return h === null ? null : h + ISLAND.floorY;
+  }
 
   // Check if on twin monumental stairs first
   const stairY = getStairHeight(x, z, pad * 0.55);
@@ -451,6 +458,10 @@ export function resolveMovement(
 }
 
 export function getSurfaceType(x: number, y: number, z: number): SurfaceType {
+  if (z < -90) {
+    const [lx, lz] = toLocal(x, z);
+    return Math.abs(lx) < 2.9 && lz > -3.9 && lz < 3.1 ? 'wood' : lz > 10.8 || (Math.abs(lx) < 3.55 && lz < 4.9) ? 'stone' : 'gravel';
+  }
   if (z < -49.5) return 'pier';
   if (x >= -41.8 && x <= -30.2 && z >= -12.8 && z <= 0.8 && y < 2.0) {
     const inRill = x >= -38.2 && x <= -34.4 && z >= -11.5 && z <= -0.9;
@@ -466,6 +477,10 @@ export function getCurrentZone(x: number, y: number, z: number): ZoneInfo {
 
   if (floor === 1 && z >= DIMENSIONS.SKYBRIDGE_Z_MIN - 0.5 && z <= DIMENSIONS.SKYBRIDGE_Z_MAX + 0.5 && Math.abs(x) <= 18.2) {
     return { id: 'skybridge', wing: 'skybridge', title: 'Alpen-Skybridge', subtitle: 'Mezzanin · Panoramabrücke', floor: 1 };
+  }
+
+  if (z < -90) {
+    return { id: 'pavilion', wing: 'terrace', title: 'Seepavillon', subtitle: 'Insel im Alpensee · Bild des Tages', floor: 0 };
   }
 
   if (z <= -37.1) {
