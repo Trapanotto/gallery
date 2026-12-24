@@ -46,6 +46,8 @@ import { createAlpineEnvironment } from '@/lib/museum/environment';
 import { loadHeightField } from '@/lib/museum/landscape';
 import { GuestBook } from '@/components/guest-book';
 import { readGuestBook } from '@/lib/museum/guest-book';
+import type { Depot } from '@/lib/museum/depot';
+import { LIFT, LIFT_ABOVE, depotAt, isBelow } from '@/lib/museum/depot-spec';
 import { ISLAND, PAVILION_BENCHES } from '@/lib/museum/pavilion-spec';
 import { buildMuseumArchitecture } from '@/lib/museum/builder';
 import { buildArtworksAndSculptures, loadArtManifest, type ArtItem } from '@/lib/museum/artworks';
@@ -65,6 +67,7 @@ declare global {
   interface Window {
     __MUSEUM_DEBUG__?: {
       enter: () => void;
+      lift: (down: boolean) => Promise<void>;
       setCamera: (pos: [number, number, number], lookAt: [number, number, number]) => void;
       setPlayer: (pos: [number, number, number], lookAt?: [number, number, number]) => void;
       setMood: (mood: LightingMood) => void;
@@ -268,6 +271,7 @@ export default function Museum() {
   const [vaultFound, setVaultFound] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [lift, setLift] = useState<{ shut: boolean; down: boolean } | null>(null);
   const [guestOpen, setGuestOpen] = useState(false);
   const guestBookRef = useRef<(entries: ReturnType<typeof readGuestBook>) => void>(() => {});
   const [catalogSpread, setCatalogSpread] = useState<number | null>(null);
@@ -545,6 +549,64 @@ export default function Museum() {
     let artworksSys: Awaited<ReturnType<typeof buildArtworksAndSculptures>> | null = null;
     let lighting: ReturnType<typeof createLightingSystem> | null = null;
     let shadersReady = false;
+    let depot: Depot | null = null;
+    let liftBusy = false;
+
+    /** Upstairs or downstairs: never both are drawn. */
+    const showSurroundings = () => {
+      const { x, y, z } = camera.position, below = isBelow(y);
+      for (const g of [arch?.group, env?.group, artworksSys?.group]) if (g) g.visible = !below;
+      if (depot) depot.group.visible = below;
+      if (below) return;
+      arch?.updateVisibility(x, z, y);
+      env?.updateVisibility(x, z, y);
+    };
+    const takeLift = async (down: boolean) => {
+      if (liftBusy || !lighting || !artworksSys || !env) return;
+      liftBusy = true;
+      const st = stateRef.current, pause = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
+      st.keys.clear();
+      st.sitting = null;
+      setLift({ shut: false, down });
+      audio.triggerEffect('door');
+      await pause(40);
+      setLift({ shut: true, down });
+      try {
+        await pause(860);
+        if (down && !depot) {
+          // Fetched only by those who go there
+          const { createDepot } = await import('@/lib/museum/depot');
+          if (disposed) return;
+          depot = createDepot({
+            noise: env.noise, collection: artworksSys.paintings.map((a) => a.art), compact: st.quality === 'mobile' || st.quality === 'standard',
+            onSfx: (k) => audio.triggerEffect(k), onNote: (t) => showToast(t), onLift: () => { void takeLift(false); },
+          });
+          scene.add(depot.group);
+          artworksSys.pickables.push(...depot.studies);
+          lighting.refreshGtaoCache();
+          await Promise.all([lighting.prepareModel(depot.group), depot.ready]);
+          if (disposed) return;
+        }
+        if (down) {
+          const [x, y, z] = depotAt(20.9, LIFT.z), [ax, ay, az] = depotAt(8, LIFT.z - 0.4);
+          actionsRef.current.teleport?.([x, y, z], [ax, ay + 1.5, az]);
+        } else {
+          actionsRef.current.teleport?.([LIFT_ABOVE.x - 1.3, 0, LIFT_ABOVE.z], [0, 1.6, LIFT_ABOVE.z - 5]);
+          lighting.refreshShadows();
+        }
+        await pause(420);
+        audio.triggerEffect('chime');
+      } catch (e) {
+        console.error(e);
+        showToast('Der Lift ist gerade ausser Betrieb. Bitte später noch einmal versuchen.');
+      } finally {
+        if (!disposed) {
+          setLift({ shut: false, down });
+          setTimeout(() => { if (!disposed) setLift(null); }, 900);
+        }
+        liftBusy = false;
+      }
+    };
 
     let currentSunDir = new THREE.Vector3(0.66, 0.42, -0.62).normalize();
     let currentSunCol = new THREE.Color('#fff2d8');
@@ -653,6 +715,10 @@ export default function Museum() {
         setOrderedArt(artworksSys.paintings.map((p) => p.art));
         env.pavilion.setCollection(artworksSys.paintings.map((p) => p.art));
         artworksSys.pickables.push(env.pavilion.picture);
+        const liftHit = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.5, 2.1), new THREE.MeshBasicMaterial({ visible: false }));
+        liftHit.position.set(LIFT_ABOVE.x - 0.1, 1.25, LIFT_ABOVE.z - 0.15);
+        liftHit.updateMatrixWorld();
+        env.interactables.push({ id: 'lift-down', mesh: liftHit, title: 'Lift', getLabel: () => 'Hinunter ins Schaulager', maxDist: 4, onInteract: () => { void takeLift(true); } });
         env.pavilion.setGuestBook(readGuestBook());
         guestBookRef.current = env.pavilion.setGuestBook;
         env.interactables.push({
@@ -724,6 +790,7 @@ export default function Museum() {
             ...(arch?.furnishingsInteractables ?? []),
             ...(env?.interactables ?? []),
             ...(artworksSys?.interactables ?? []),
+            ...(depot?.interactables ?? []),
           ];
           const hit = all.find((x) => x.id === id);
           if (hit) hit.onInteract();
@@ -786,8 +853,7 @@ export default function Museum() {
           }
           camera.position.set(st.playerX, st.playerY + DIMENSIONS.PLAYER_EYE_HEIGHT, st.playerZ);
           camera.rotation.set(st.pitch, st.yaw, 0);
-          arch?.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
-          env?.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
+          showSurroundings();
           artworksSys?.updateVisibility(camera.position.x, camera.position.z);
           arch?.forceReflectorsRefresh();
           env?.forceLakeReflectorRefresh();
@@ -834,6 +900,7 @@ export default function Museum() {
         // Clean debug/capture hook for automated GPU visual inspection & playtesting
         window.__MUSEUM_DEBUG__ = {
           enter: () => enterMuseum(),
+          lift: (down) => takeLift(down),
           setCamera: (pos, lookAt) => {
             stateRef.current.manualCam = true;
             stateRef.current.tour = false;
@@ -849,11 +916,10 @@ export default function Museum() {
               z: pos[2],
               yaw: Math.atan2(-dx, -dz),
             });
-            const zInfo = getCurrentZone(pos[0], Math.max(0, pos[1] - DIMENSIONS.PLAYER_EYE_HEIGHT), pos[2]);
+            const zInfo = getCurrentZone(pos[0], isBelow(pos[1]) ? pos[1] - DIMENSIONS.PLAYER_EYE_HEIGHT : Math.max(0, pos[1] - DIMENSIONS.PLAYER_EYE_HEIGHT), pos[2]);
             stateRef.current.currentZoneId = zInfo.id;
             setZone(zInfo);
-            arch?.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
-            env?.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
+            showSurroundings();
             artworksSys?.updateVisibility(camera.position.x, camera.position.z);
             arch?.forceReflectorsRefresh();
             env?.forceLakeReflectorRefresh();
@@ -1301,6 +1367,7 @@ export default function Museum() {
                 courtyardOpen: dStates?.courtyardOpen ?? true,
                 northOpen: dStates?.northOpen ?? true,
                 southOpen: dStates?.southOpen ?? true,
+                rack: depot?.pulled() ?? -1,
               },
             );
             st.playerX = resolved.x;
@@ -1359,8 +1426,8 @@ export default function Museum() {
       lighting?.setCarriedDepth(st.inBoat ? 2.7 : 0);
       env?.update(st.simTime);
       arch?.update(dt, st.simTime, currentSunDir, currentSunCol, camera.position);
-      arch?.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
-      env?.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
+      depot?.update(dt);
+      showSurroundings();
 
       // Gentle adaptive FPS guard (only when user hasn't manually pinned a tier!)
       if (st.entered && !st.manualCam && !st.userSelectedQuality && !st.photoMode && document.visibilityState === 'visible') {
@@ -1408,6 +1475,7 @@ export default function Museum() {
           ...(arch?.furnishingsInteractables ?? []),
           ...(env?.interactables ?? []),
           ...(artworksSys?.interactables ?? []),
+          ...(depot?.interactables ?? []),
         ];
         if (!st.inBoat && !st.telescope && allInteractables.length > 0) {
           const iMeshes = allInteractables.map((it) => it.mesh);
@@ -1463,7 +1531,7 @@ export default function Museum() {
       if (now - lastHudUpdate > 120) {
         lastHudUpdate = now;
         const zx = st.manualCam ? camera.position.x : st.playerX;
-        const zy = st.manualCam ? Math.max(0, camera.position.y - DIMENSIONS.PLAYER_EYE_HEIGHT) : st.playerY;
+        const zy = !st.manualCam ? st.playerY : isBelow(camera.position.y) ? camera.position.y - DIMENSIONS.PLAYER_EYE_HEIGHT : Math.max(0, camera.position.y - DIMENSIONS.PLAYER_EYE_HEIGHT);
         const zz = st.manualCam ? camera.position.z : st.playerZ;
         const zInfo = getCurrentZone(zx, zy, zz);
         if (zInfo.id !== st.currentZoneId) {
@@ -1504,6 +1572,7 @@ export default function Museum() {
       artworksSys?.dispose();
       arch?.dispose();
       env?.dispose();
+      depot?.dispose();
       mats?.dispose();
       renderer.dispose();
       renderer.domElement.remove();
@@ -1699,7 +1768,7 @@ export default function Museum() {
                 }}
                 title="Grossen Grundriss öffnen (M)"
               >
-                <span className="kh-corner-floor">{activeFloor === 0 ? 'EG · 0 m' : 'OG · +5.6 m'}</span>
+                <span className="kh-corner-floor">{zone.id === 'depot' || zone.id === 'studio' ? 'UG · −9 m' : activeFloor === 0 ? 'EG · 0 m' : 'OG · +5.6 m'}</span>
                 <span className="kh-corner-expand">Grundriss ↗</span>
               </button>
               <button
@@ -1838,6 +1907,11 @@ export default function Museum() {
         </div>
       )}
 
+      {lift && (
+        <div className={`kh-lift${lift.shut ? ' is-shut' : ''}`} role="status">
+          <div className="kh-lift-sign">{lift.down ? '↓ Schaulager' : '↑ Eingangshalle'}</div>
+        </div>
+      )}
       {entered && guestOpen && <GuestBook onClose={() => actionsRef.current.closeCatalog?.()} onSigned={(all) => guestBookRef.current(all)} />}
 
       {/* 2-Page Museum Exhibition Catalog Reader Modal */}

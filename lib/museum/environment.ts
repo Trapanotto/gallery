@@ -27,6 +27,8 @@ export interface EnvironmentSystem {
   }) => void;
   getBoatTransform: () => { x: number; y: number; z: number; yaw: number; heave: number; roll: number; pitch: number };
   updateBoatControl: (dt: number, fwd: number, turn: number, inBoat: boolean) => void;
+  /** Tileable noise the outdoor shaders share. */
+  noise: THREE.Texture;
   resetBoatToPier: () => void;
   pavilion: Pavilion;
   /** Ties the boat up at the island when it is near enough, and says where one steps ashore. */
@@ -806,6 +808,12 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   facadeCornice.receiveShadow = true;
   group.add(facadeLintel, facadeCornice);
 
+  // Coarser, darker courses of the same stone carry the walls and stand in the lake
+  const plinthMat = facadeTrimMat.clone();
+  plinthMat.color.set('#a1988a');
+  plinthMat.roughness = 0.9;
+  mapInMetres(plinthMat, 7.2);
+  terraceBase.material = plinthMat;
   mapInMetres(facadeMat, 11.4);
   mapInMetres(facadeTrimMat, 11.4);
   // Warm Jura-limestone cladding covering ENTIRE West AND East exterior wing facades + carved horizontal belt-course string moldings!
@@ -818,7 +826,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     wingCornice.position.set(sx, 11.06, 14.42);
     wingCornice.castShadow = true;
     wingCornice.receiveShadow = true;
-    const wingPlinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 1.9, 0.72), copingMat);
+    const wingPlinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 1.9, 0.72), plinthMat);
     wingPlinth.position.set(sx, -0.93, 14.40);
     wingPlinth.receiveShadow = true;
     for (const by of [3.8, 7.4]) {
@@ -858,7 +866,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     if (withWall) {
       box(w, 12.0, 0.30, 0, 5.9, 0, facadeMat);
       box(w + 0.3, 0.42, 0.72, 0, 11.86, 0.08, copingMat);
-      box(w + 0.1, 2.3, 0.62, 0, -1.02, 0.06, copingMat);
+      box(w + 0.1, 2.3, 0.62, 0, -1.02, 0.06, plinthMat);
       for (const by of [3.8, 7.4]) box(w + 0.06, 0.16, 0.42, 0, by, 0, facadeTrimMat);
     }
     for (let i = 0; i < windows; i++) {
@@ -1314,7 +1322,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     });
   };
   const parkShrubSpots: Array<[number, number, number]> = [
-    [-26.8, 35.4, 1.15], [26.8, 36.0, 1.15],
+    [-28.7, 35.4, 1.15], [28.7, 36.0, 1.15],
   ];
   loadPHModel('shrub_02', { targetHeight: 1.08, castShadow: true, doubleSideFoliage: true }).then((proto) => {
     weather(proto);
@@ -1335,7 +1343,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     for (const [px, pz] of plazaPlanterSpecs) {
       const f = proto.clone(true); f.position.set(px, 0.0, pz + 0.16); f.rotation.y = px; markFoliageSkip(f, true); southOutdoorGroup.add(f);
     }
-    for (const [px, pz] of [[-26.9, 39.2], [26.9, 39.6]] as Array<[number, number]>) {
+    for (const [px, pz] of [[-28.2, 39.2], [28.2, 39.6], [-28.3, 33.0], [28.2, 44.1], [-28.1, 44.8], [28.4, 32.6]] as Array<[number, number]>) {
       const pf = proto.clone(true);
       pf.position.set(px, -1.08, pz);
       pf.scale.setScalar(0.95);
@@ -1428,7 +1436,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   }
   // Fondation Beyeler manicured Berower Park framing walks & low Jura-limestone border walls (strictly outside plaza walls!)
   const gravelMat = new THREE.MeshStandardMaterial({
-    color: '#a89e8c', roughness: 0.94, metalness: 0.0,
+    color: '#aeb6bb', roughness: 0.94, metalness: 0.0,
     map: textures.get('pebbles_albedo', { srgb: true, repeat: [3.2, 22] }),
     normalMap: textures.get('pebbles_normal', { repeat: [3.2, 22] }),
   });
@@ -1449,6 +1457,12 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     pBorderCap.position.set(side * 27.5, -0.49, 38.5);
     pBorderCap.receiveShadow = true;
     pBorderCap.userData.skipReflector = true;
+    for (const s of [-1, 1]) {
+      const edging = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.16, 22), bronzeRailMat);
+      edging.position.set(side * 25.0 + s * 1.61, -1.10, 38.0);
+      edging.userData.skipReflector = true;
+      group.add(edging);
+    }
     group.add(pWalk, pBorderWall, pBorderCap);
   }
   // Follows the ground, straight at first and then swinging off into the trees
@@ -1477,7 +1491,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   walkGeo.setIndex(walkIndex);
   walkGeo.computeVertexNormals();
   const walkMat = gravelMat.clone();
-  walkMat.color.set('#9a9c93');
+  walkMat.color.set('#8f9aa2');
   const axisWalk = new THREE.Mesh(walkGeo, walkMat);
   axisWalk.receiveShadow = true;
   axisWalk.userData.skipReflector = true;
@@ -1799,6 +1813,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       if (cbs.onBoardBoat) onBoardBoat = cbs.onBoardBoat;
       if (cbs.onUseTelescope) onUseTelescope = cbs.onUseTelescope;
     },
+    noise: landscape.uniforms.tNoise.value as THREE.Texture,
     pavilion,
     boatAtIsland: () => moored,
     landOnIsland: () => {
@@ -2170,6 +2185,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       terraceMat.dispose();
       pNormTex.dispose();
       copingMat.dispose();
+      plinthMat.dispose();
       bronzeRailMat.dispose();
       planterGeo.dispose();
       if (pierSnow) Object.values(pierSnow).forEach((t) => t.dispose());

@@ -10,6 +10,7 @@ import { textures } from './texture-stream.ts';
 import { loadCompactHDR } from './compact-hdr.ts';
 import { syncFastLights, releaseFastLights } from './fast-lights.ts';
 import { renderMirrors, setMirrorBudget } from './mirrors.ts';
+import { isBelow } from './depot-spec.ts';
 import { toLocal } from './pavilion-spec.ts';
 import { artWhite } from './artworks.ts';
 import { refreshRoomProbes, renderRoomProbes } from './polished-floor.ts';
@@ -507,7 +508,8 @@ export function createLightingSystem(
     const now = performance.now();
     const { x, y, z } = camera.position;
     const inside = y > 0 && z > -36.5;
-    const [toGain, toFill] = inside && Math.abs(x) < 15.5 && z < 16.5 ? ADAPT[currentMood].hall
+    // Down in the storage it is the same at every hour
+    const [toGain, toFill] = isBelow(y) ? [1 / moodBaseExposure, 1] : inside && Math.abs(x) < 15.5 && z < 16.5 ? ADAPT[currentMood].hall
       : inside && x < -17.5 && x > -54 && z > -28 && z < 14 ? ADAPT[currentMood].daylight
       : z < -100 && pavilionInside(x, z) ? [currentMood === 'evening' ? 1.25 : 2.0, 1]
       : snowy && !inside || snowy && z > 27 ? SNOW_BLIND[currentMood] : [1, 1];

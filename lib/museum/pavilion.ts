@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { assetUrl } from '../assets.ts';
 import type { ArtItem } from './artworks.ts';
 import { OUTDOOR_GLSL, outdoorMaterial, type OutdoorUniforms } from './outdoor-shading.ts';
+import { bakedBoxes } from './baked-boxes.ts';
 import charts from './pavilion-charts.json';
 import { BRUSHES, GUEST_BOOK, ISLAND, MAT, PICTURE, SLOT, WINDOW, islandHeight, roofAt } from './pavilion-spec.ts';
 import type { GuestEntry } from './guest-book.ts';
@@ -49,40 +50,7 @@ export function createPavilion(outdoor: OutdoorUniforms, compact: boolean) {
   };
 
   // ── The building: the same faces, in the same order, as in the bake ─────────────────────────
-  const pos: number[] = [], nor: number[] = [], texel: number[] = [], uvs: number[] = [], kind: number[] = [], index: number[] = [];
-  const chart = new Map(charts.charts.map(([id, ...rest]) => [id, rest]));
-  BRUSHES.forEach((b, i) => {
-    const [x0, x1] = b.x, [z0, z1] = b.z, [b0, b1, t0, t1] = b.y;
-    // Timber runs lengthwise: which axis that is rides on the material number
-    const along = x1 - x0 >= Math.max(z1 - z0, t0 - b0) ? 0 : t0 - b0 >= z1 - z0 ? 0.15 : 0.3;
-    const k = (t1 - t0) / (x1 - x0), kb = (b1 - b0) / (x1 - x0), l = Math.hypot(1, k), lb = Math.hypot(1, kb);
-    const faces: Array<[number[][], number[]]> = [
-      [[[x0, t0, z1], [x1, t1, z1], [x1, t1, z0], [x0, t0, z0]], [-k / l, 1 / l, 0]],
-      [[[x0, b0, z0], [x1, b1, z0], [x1, b1, z1], [x0, b0, z1]], [kb / lb, -1 / lb, 0]],
-      [[[x0, b0, z1], [x1, b1, z1], [x1, t1, z1], [x0, t0, z1]], [0, 0, 1]],
-      [[[x1, b1, z0], [x0, b0, z0], [x0, t0, z0], [x1, t1, z0]], [0, 0, -1]],
-      [[[x1, b1, z1], [x1, b1, z0], [x1, t1, z0], [x1, t1, z1]], [1, 0, 0]],
-      [[[x0, b0, z0], [x0, b0, z1], [x0, t0, z1], [x0, t0, z0]], [-1, 0, 0]],
-    ];
-    faces.forEach(([corners, n], side) => {
-      const at = chart.get(i * 6 + side);
-      if (!at) return;
-      const [ax, ay, w, h] = at, base = pos.length / 3;
-      corners.forEach((c, q) => {
-        const u = q === 1 || q === 2 ? 1 : 0, v = q > 1 ? 1 : 0;
-        pos.push(...c); nor.push(...n); uvs.push(u, v); kind.push(b.mat + along);
-        texel.push(ax + u * (w - 1), ay + v * (h - 1));
-      });
-      index.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    });
-  });
-  const geo = track(new THREE.BufferGeometry());
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setAttribute('aTexel', new THREE.Float32BufferAttribute(texel, 2));
-  geo.setAttribute('aKind', new THREE.Float32BufferAttribute(kind, 1));
-  geo.setIndex(index);
+  const geo = track(bakedBoxes(BRUSHES, charts.charts));
 
   const houseMat = track(outdoorMaterial(outdoor, shared, {
     vertexShader: /* glsl */ `

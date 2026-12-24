@@ -177,11 +177,30 @@ function terrainMaterial(outdoor: OutdoorUniforms): THREE.ShaderMaterial {
         stones *= mix( 0.42, 1.0, smoothstep( -1.60, -1.44, vWp.y ) );
         ground = mix( ground, stones, beach );
 
+        // A drip strip of round pebbles runs round the wings behind a steel edge, the lawn
+        // beyond it is damp; beside the walks the gravel has strayed into the grass
+        float steel = 0.0;
+        if ( dist < 90.0 && vWp.y > -1.5 && vWp.y < 0.6 ) {
+          vec2 q = abs( vec2( abs( vWp.x ) - 36.05, vWp.z + 7.0 ) ) - vec2( 18.72, 21.80 );
+          float wall = length( max( q, 0.0 ) ) + min( max( q.x, q.y ), 0.0 );
+          float strip = 1.0 - smoothstep( 0.640, 0.655, wall );
+          vec3 round1 = texture2D( tPebbles, vWp.xz / 1.7 ).rgb;
+          ground = mix( ground, ground * vec3( 0.62, 0.70, 0.60 ), 1.0 - smoothstep( 0.6, 2.4, wall + ( n2.g - 0.5 ) * 1.6 ) );
+          ground = mix( ground, round1 * mix( 0.62, 1.25, smoothstep( 0.0, 0.5, wall ) ) * vec3( 1.08, 1.04, 0.98 ), strip );
+          steel = smoothstep( 0.625, 0.640, wall ) * ( 1.0 - smoothstep( 0.665, 0.680, wall ) ) * ( 1.0 - smoothstep( 25.0, 50.0, dist ) );
+          vec2 g = abs( vec2( abs( vWp.x ) - 25.0, vWp.z - 38.0 ) ) - vec2( 1.6, 11.0 );
+          float walk = length( max( g, 0.0 ) );
+          if ( vWp.z > 49.0 ) { float s = max( 0.0, vWp.z - 62.0 ); walk = min( walk, max( 0.0, abs( vWp.x + 0.011 * s * s ) - 1.75 ) ); }
+          float stray = 1.0 - smoothstep( 0.05, 0.62, walk + ( n2.r - 0.5 ) * 0.7 + ( round1.g - 0.35 ) * 0.5 );
+          ground = mix( ground, mix( vec3( 0.075, 0.062, 0.040 ), round1 * 0.95, 0.55 ), stray * 0.85 );
+        }
+
         float slope = 1.0 - N.y;
         float scree = smoothstep( 95.0, 150.0, vWp.y + ( n1.r - 0.5 ) * 90.0 ) * 0.75;
         ground = mix( ground, mix( rock, vec3( 0.235, 0.225, 0.205 ), 0.65 ) * ( 0.75 + 0.5 * n2.r ), scree );
         float rocky = smoothstep( 0.17, 0.30, slope + ( tone - 0.5 ) * 0.28 + ( n1.g - 0.5 ) * 0.10 );
         vec3 albedo = mix( ground, rock, rocky );
+        albedo = mix( albedo, vec3( 0.045, 0.032, 0.024 ), steel );
         vec3 n = normalize( mix( grassN, rockN, max( rocky, scree * 0.6 ) ) );
 
         // Snow lies on ledges first and leaves the steep joints open
@@ -389,6 +408,7 @@ const ROCK_FRAGMENT = `${SHADOW_FRAGMENT_PARS}${OUTDOOR_GLSL}
     vec3 T = normalize( cross( vec3( 0.0, 1.0, 0.01 ), N ) + 1e-5 ), B = cross( N, T );
     vec3 n = normalize( N + T * ( r.r - 0.5 ) * 1.3 + B * ( r.g - 0.5 ) * 1.3 );
     vec3 albedo = mix( vec3( 0.12, 0.118, 0.112 ), vec3( 0.36, 0.345, 0.315 ), smoothstep( 0.25, 0.75, r.b ) ) * ( 0.8 + 0.4 * fine.g );
+    albedo *= vec3( 1.10, 1.04, 0.94 ); // the sky already makes the shaded sides blue
     float moss = smoothstep( 0.45, 0.8, n.y ) * smoothstep( 0.48, 0.66, fine.r ) * smoothstep( -1.3, -0.8, vWp.y );
     albedo = mix( albedo, vec3( 0.060, 0.080, 0.022 ), moss * 0.8 );
     albedo *= mix( 0.38, 1.0, smoothstep( -1.58, -1.38, vWp.y + ( fine.b - 0.5 ) * 0.12 ) );
@@ -408,6 +428,10 @@ const zoneDistance = (x: number, z: number) => Math.min(
 );
 const onBuilding = (x: number, z: number, margin: number) =>
   rectDistance(x, z, -57, 57, -37, 17) < margin || rectDistance(x, z, -24, 24, 14, 49.5) < margin || rectDistance(x, z, -19, 19, -50, -36) < margin;
+
+/** The walls themselves; trees keep the wider distance above, grass grows right up. */
+const onHouse = (x: number, z: number, margin: number) =>
+  rectDistance(Math.abs(x), z, 15, 54.77, -28.8, 14.8) < margin || rectDistance(x, z, -24, 24, 14, 49.5) < margin || rectDistance(x, z, -19, 19, -50, -28) < margin;
 
 export interface LandscapeOptions {
   field: HeightField;
@@ -581,8 +605,8 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
       const x = x0 + rand() * (x1 - x0);
       const z = z0 + rand() * (z1 - z0);
       const y = field.at(x, z);
-      if (onBuilding(x, z, 0.7) || y < -1.3) continue;
-      if (Math.abs(Math.abs(x) - 25) < 1.75 && z > 26.8 && z < 49.2) continue;
+      if (onHouse(x, z, 0.72) || y < -1.3) continue;
+      if (Math.abs(Math.abs(x) - 25) < 1.64 + rand() * 0.3 && z > 26.9 && z < 49.1) continue;
       if (Math.abs(Math.abs(x) - 27.5) < 0.35 && z > 30.5 && z < 46.5) continue;
       if (rand() > 1.1 - zoneDistance(x, z) / 42) continue;
       if (Math.abs(x) < 1.95 && z > 49) continue; // the walk on the axis
@@ -612,6 +636,64 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
     plant(...span(18, 44), -52, -36, 4200 * k, 1);
   }
   plant(-24, 24, 49, 66, 6400 * k, 0.8);
+  {
+    // No mower reaches these last inches: taller tufts along the steel edge, the low walls and the walks
+    const pos: number[] = [], vary: number[] = [];
+    const line = (x0: number, z0: number, x1: number, z1: number, tall: number) => {
+      const n = Math.round(Math.hypot(x1 - x0, z1 - z0) * (compact ? 3.5 : 9));
+      for (let i = 0; i < n; i++) {
+        const t = (i + rand()) / n, off = (rand() - 0.5) * 0.16, dx = x1 - x0, dz = z1 - z0, d = Math.hypot(dx, dz);
+        const x = x0 + dx * t + (dz / d) * off, z = z0 + dz * t - (dx / d) * off, y = field.at(x, z);
+        if (y < -1.45 || Math.sin(x * 1.3 + z * 0.9) + Math.sin(x * 0.37 - z * 0.61) < -0.9 + rand() * 0.8) continue;
+        pos.push(x, y - 0.03, z, 0.55 + rand() * 0.5);
+        vary.push(rand() * 6.28, tall * (0.6 + rand() * rand() * 1.5), rand() * 0.6, rand() * 0.45);
+      }
+    };
+    for (const s of [-1, 1]) {
+      line(s * 26.5, 15.52, s * 55.4, 15.52, 0.8);
+      line(s * 55.5, 15.4, s * 55.5, -29.4, 0.8);
+      line(s * 55.4, -29.55, s * 19.5, -29.55, 0.9);
+      line(s * 23.3, 27, s * 23.3, 49, 0.55);
+      line(s * 26.7, 27, s * 26.7, 49, 0.55);
+      line(s * 27.8, 31, s * 27.8, 46, 1.1);
+      line(s * 24.2, 28, s * 24.2, 0.1 + 14.9, 0.9);
+    }
+    for (let i = pos.length / 4 - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      for (let c = 0; c < 4; c++) { [pos[i * 4 + c], pos[j * 4 + c]] = [pos[j * 4 + c], pos[i * 4 + c]]; [vary[i * 4 + c], vary[j * 4 + c]] = [vary[j * 4 + c], vary[i * 4 + c]]; }
+    }
+    const geo = track(new THREE.InstancedBufferGeometry());
+    geo.index = blade.index;
+    for (const name of ['position', 'normal', 'uv']) geo.setAttribute(name, blade.getAttribute(name));
+    geo.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array(pos), 4));
+    geo.setAttribute('iVar', new THREE.InstancedBufferAttribute(new Float32Array(vary), 4));
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, -1, 9), 72);
+    const mesh = new THREE.Mesh(geo, grassMat);
+    mesh.receiveShadow = true;
+    plain(mesh).frustumCulled = true;
+    mesh.userData.skipLakeReflector = true;
+    patches.push({ geo, total: pos.length / 4 });
+  }
+  {
+    // Reeds in the shallows on both sides of the terrace
+    const pos: number[] = [], vary: number[] = [];
+    for (let tries = 0; pos.length < 1500 * k * 4 && tries < 40000; tries++) {
+      const x = (rand() < 0.5 ? -1 : 1) * (24 + rand() * 38), z = -33 - rand() * 26, y = field.at(x, z);
+      if (y > -1.58 || y < -2.15 || Math.sin(x * 0.42 + 1.1) + Math.sin(x * 0.17) * 0.7 < 0.55 + rand() * 0.3) continue;
+      pos.push(x, y - 0.04, z, 0.9 + rand() * 0.5);
+      vary.push(rand() * 6.28, 3.0 + rand() * 2.4, rand(), 0.35 + rand() * 0.5);
+    }
+    const geo = track(new THREE.InstancedBufferGeometry());
+    geo.index = blade.index;
+    for (const name of ['position', 'normal', 'uv']) geo.setAttribute(name, blade.getAttribute(name));
+    geo.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array(pos), 4));
+    geo.setAttribute('iVar', new THREE.InstancedBufferAttribute(new Float32Array(vary), 4));
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, -1, -42), 68);
+    const mesh = new THREE.Mesh(geo, grassMat);
+    mesh.receiveShadow = true;
+    plain(mesh).frustumCulled = true;
+    patches.push({ geo, total: pos.length / 4 });
+  }
   disposables.push(blade);
   {
     // Meadow on the island, reeds in its shallows

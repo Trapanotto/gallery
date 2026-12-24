@@ -10,7 +10,7 @@ import type { MaterialLibrary } from './materials.ts';
  * reading tables, coats, bags, cups, a hang in progress. Each room is drawn in about ten calls,
  * because colour is carried by the vertices and all pieces share a few materials.
  */
-type Surface = 'cloth' | 'matte' | 'gloss' | 'wood' | 'brass' | 'dark' | 'shade' | 'shadow' | 'glow' | 'wear' | 'wear-dark' | 'grime' | 'wallgrime' | 'grille' | 'tapestry' | `rug${number}` | 'print' | 'guide';
+type Surface = 'cloth' | 'matte' | 'gloss' | 'wood' | 'brass' | 'dark' | 'shade' | 'shadow' | 'glow' | 'wear' | 'wear-dark' | 'grime' | 'wallgrime' | 'grille' | 'tapestry' | `rug${number}` | 'print' | 'guide' | 'lift';
 type Wing = FurnitureSpec['wing'];
 
 const TONES = {
@@ -264,6 +264,9 @@ function guideTexture() {
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = '#f0e8d8'; ctx.font = '600 54px Georgia, serif'; ctx.fillText('Orientierung', 60, 92);
     ctx.fillStyle = '#c4a46a'; ctx.fillRect(60, 116, 1328, 2);
+    ctx.fillStyle = '#c9c0ae'; ctx.font = '21px Arial, sans-serif';
+    ctx.fillText('Untergeschoss: Schaulager und Atelier, Lift beim Eingang', 470, 62);
+    ctx.fillText('Seepavillon: mit dem Ruderboot ab Steg', 470, 92);
     const px = (x: number) => 724 + x * 8.6;
     for (const floor of [0, 1]) {
       const cy = floor ? 300 : 620, pz = (z: number) => cy + z * 4.7;
@@ -299,6 +302,15 @@ function guideTexture() {
   });
 }
 
+function liftTexture() {
+  return canvasTexture(1024, 256, (ctx) => {
+    ctx.fillStyle = '#1c2126'; ctx.fillRect(0, 0, 1024, 256);
+    ctx.fillStyle = '#f0e8d8'; ctx.font = '600 92px Georgia, serif'; ctx.fillText('Schaulager', 60, 122);
+    ctx.fillStyle = '#c4a46a'; ctx.font = '40px Arial, sans-serif'; ctx.fillText('Untergeschoss · mit Restaurierungsatelier', 62, 196);
+    ctx.lineWidth = 9; ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = '#c4a46a';
+    ctx.beginPath(); ctx.moveTo(916, 60); ctx.lineTo(916, 186); ctx.moveTo(872, 144); ctx.lineTo(916, 190); ctx.lineTo(960, 144); ctx.stroke();
+  });
+}
 function radialTexture(stops: Array<[number, string]>) {
   return canvasTexture(128, 128, (ctx) => {
     const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 63);
@@ -1014,6 +1026,18 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
       put(g, 'guide', '#ffffff', true);
       for (const s of [-1, 1]) for (const y of [0.06, 1.44]) put(new THREE.CylinderGeometry(0.014, 0.014, 0.012, 16).rotateX(Math.PI / 2).translate(s * 1.09, y, 0.02), 'brass');
     },
+    // The way down to the open storage; its twin is in depot-spec.ts
+    lift: () => {
+      for (const s of [-1, 1]) box(0.16, 2.44, 0.1, s * 0.74, 1.22, 0.04, 'brass', undefined, 0.006);
+      box(1.64, 0.18, 0.1, 0, 2.35, 0.04, 'brass', undefined, 0.006);
+      box(1.32, 2.26, 0.02, 0, 1.13, 0.0, 'dark');
+      for (const s of [-1, 1]) box(0.652, 2.24, 0.03, s * 0.33, 1.13, 0.012, 'brass', undefined, 0.003);
+      box(1.32, 0.012, 0.09, 0, 0.012, 0.045, 'dark');
+      put(new THREE.PlaneGeometry(1.5, 0.375).translate(0, 2.68, 0.022), 'lift', '#ffffff', true);
+      box(1.54, 0.415, 0.02, 0, 2.68, 0.01, 'dark');
+      box(0.1, 0.2, 0.024, -1.02, 1.14, 0.012, 'brass', undefined, 0.006);
+      put(new THREE.CylinderGeometry(0.02, 0.02, 0.012, 24).rotateX(Math.PI / 2).translate(-1.02, 1.12, 0.03), 'shade');
+    },
     'desk-chair': () => {
       shadow(0.95, 0.95);
       for (let i = 0; i < 5; i++) { const a = i * 1.257; bar([0, 0.09, 0], [Math.cos(a) * 0.28, 0.055, Math.sin(a) * 0.28], 0.015, 'dark'); put(new THREE.SphereGeometry(0.028, 12, 8).translate(Math.cos(a) * 0.28, 0.028, Math.sin(a) * 0.28), 'dark'); }
@@ -1199,6 +1223,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     brass: mats.brass,
     dark: mats.bronzeDark,
     shade: track(new THREE.MeshStandardMaterial({ color: '#e8d6b4', emissive: '#ffc887', emissiveIntensity: 0.85, roughness: 0.9, side: THREE.DoubleSide })),
+    lift: track(new THREE.MeshStandardMaterial({ map: track(liftTexture()), roughness: 0.55, envMapIntensity: 0.5 })),
     guide: track(new THREE.MeshStandardMaterial({ map: track(guideTexture()), roughness: 0.55, envMapIntensity: 0.5 })),
     print: track(new THREE.MeshStandardMaterial({ map: sheet, roughness: 0.9, envMapIntensity: 0.5 })),
     shadow: track(new THREE.MeshBasicMaterial({ map: mats.contactShadowTex, transparent: true, depthWrite: false, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })),

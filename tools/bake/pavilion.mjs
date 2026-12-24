@@ -5,63 +5,17 @@ import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { boxesOf, caster, chartJobs, facesOf, insideAny, lerp3, placeCharts, randomiser, soften, spread } from './boxes.mjs';
 import { BRUSHES, ISLAND, ISLAND_TREES, LAMP, LANTERN, MAT, islandHeight } from '../../lib/museum/pavilion-spec.ts';
 import { SUN_DIRECTIONS } from '../../lib/museum/outdoor-shading.ts';
 
 const SIZE = 512, HIGH = 640, GROUND = 224, GROUND_M = 30;
 const ALBEDO = { [MAT.stone]: 0.42, [MAT.larch]: 0.26, [MAT.plaster]: 0.76, [MAT.oak]: 0.28, [MAT.lining]: 0.38, [MAT.shingle]: 0.2, [MAT.bronze]: 0.1, [MAT.lamp]: 0.6, [MAT.picture]: 0.35, [MAT.paper]: 0.8 };
 
-// A face: origin, two edges, normal. Sloped faces are parallelograms or, on gables, trapezoids
-const faces = [];
-BRUSHES.forEach((b, brush) => {
-  const [x0, x1] = b.x, [z0, z1] = b.z, [b0, b1, t0, t1] = b.y;
-  const add = (corners, n) => faces.push({ brush, corners, n, mat: b.mat, density: b.density });
-  const k = (t1 - t0) / (x1 - x0), kb = (b1 - b0) / (x1 - x0), l = Math.hypot(1, k), lb = Math.hypot(1, kb);
-  // corners: a (u0 v0), b (u1 v0), c (u1 v1), d (u0 v1)
-  add([[x0, t0, z1], [x1, t1, z1], [x1, t1, z0], [x0, t0, z0]], [-k / l, 1 / l, 0]);
-  add([[x0, b0, z0], [x1, b1, z0], [x1, b1, z1], [x0, b0, z1]], [kb / lb, -1 / lb, 0]);
-  add([[x0, b0, z1], [x1, b1, z1], [x1, t1, z1], [x0, t0, z1]], [0, 0, 1]);
-  add([[x1, b1, z0], [x0, b0, z0], [x0, t0, z0], [x1, t1, z0]], [0, 0, -1]);
-  add([[x1, b1, z1], [x1, b1, z0], [x1, t1, z0], [x1, t1, z1]], [1, 0, 0]);
-  add([[x0, b0, z0], [x0, b0, z1], [x0, t0, z1], [x0, t0, z0]], [-1, 0, 0]);
-});
-const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-
-const boxes = BRUSHES.map((b) => {
-  const [x0, x1] = b.x, w = x1 - x0;
-  return { x0, x1, z0: b.z[0], z1: b.z[1], lo: Math.min(b.y[0], b.y[1]), hi: Math.max(b.y[2], b.y[3]), b0: b.y[0], kb: (b.y[1] - b.y[0]) / w, t0: b.y[2], kt: (b.y[3] - b.y[2]) / w, alb: ALBEDO[b.mat], lamp: b.mat === MAT.lamp };
-});
-const inside = (p) => boxes.some((b) => p[0] > b.x0 && p[0] < b.x1 && p[2] > b.z0 && p[2] < b.z1 && p[1] > b.b0 + b.kb * (p[0] - b.x0) && p[1] < b.t0 + b.kt * (p[0] - b.x0));
-
-// ---- tracing
-let hitN = [0, 0, 0], hitBox = null;
-function trace(ox, oy, oz, dx, dy, dz, far, any, lampsBlock) {
-  let best = far; hitBox = null;
-  const ix = 1 / dx, iz = 1 / dz;
-  for (const b of boxes) {
-    if (b.lamp && !lampsBlock) continue;
-    let a = (b.x0 - ox) * ix, c = (b.x1 - ox) * ix, axis = 0;
-    let t0 = Math.min(a, c), t1 = Math.max(a, c);
-    a = (b.z0 - oz) * iz; c = (b.z1 - oz) * iz;
-    const z0 = Math.min(a, c), z1 = Math.max(a, c);
-    if (z0 > t0) { t0 = z0; axis = 2; } if (z1 < t1) t1 = z1;
-    if (t0 >= t1 || t1 <= 0 || t0 >= best) continue;
-    // sloping top and bottom: outside when f > 0
-    let f = oy - b.t0 - b.kt * (ox - b.x0), g = dy - b.kt * dx;
-    if (Math.abs(g) < 1e-12) { if (f > 0) continue; } else { const t = -f / g; if (g < 0) { if (t > t0) { t0 = t; axis = 3; } } else if (t < t1) t1 = t; }
-    f = b.b0 + b.kb * (ox - b.x0) - oy; g = b.kb * dx - dy;
-    if (Math.abs(g) < 1e-12) { if (f > 0) continue; } else { const t = -f / g; if (g < 0) { if (t > t0) { t0 = t; axis = 4; } } else if (t < t1) t1 = t; }
-    if (t0 >= t1 || t0 <= 1e-4 || t0 >= best) continue;
-    best = t0; hitBox = b;
-    if (any) return best;
-    if (axis === 0) hitN = [dx > 0 ? -1 : 1, 0, 0];
-    else if (axis === 2) hitN = [0, 0, dz > 0 ? -1 : 1];
-    else if (axis === 3) { const l = Math.hypot(1, b.kt); hitN = [-b.kt / l, 1 / l, 0]; }
-    else { const l = Math.hypot(1, b.kb); hitN = [b.kb / l, -1 / l, 0]; }
-  }
-  return best;
-}
+const faces = facesOf(BRUSHES);
+const boxes = boxesOf(BRUSHES, (b) => ALBEDO[b.mat], MAT.lamp);
+const inside = (p) => insideAny(boxes, p);
+const { cast: trace, hit } = caster(boxes);
 /** Share of light the birch crowns let through. */
 function crowns(ox, oy, oz, dx, dy, dz) {
   let pass = 1;
@@ -77,8 +31,7 @@ const suns = ['morning', 'golden', 'evening'].map((m) => {
   return [(d[0] * c - d[2] * s) / l, d[1] / l, (d[0] * s + d[2] * c) / l];
 });
 
-let seed = 1;
-const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const { rnd, reseed } = randomiser();
 function lampAt(p, n) {
   // The tube counts for four fifths, the lantern for the rest
   let q, power;
@@ -114,9 +67,9 @@ function shade(p, n, rays) {
       let far = 60, ground = false;
       if (dy < 0) { const tg = (-0.55 - y) / dy; if (tg > 0 && tg < far) { far = tg; ground = true; } }
       const d = trace(x, y, z, dx, dy, dz, far, false);
-      if (!hitBox && !ground) { out[6] += w * crowns(x, y, z, dx, dy, dz); if (!bounce) out[8] += w; break; }
+      if (!hit.box && !ground) { out[6] += w * crowns(x, y, z, dx, dy, dz); if (!bounce) out[8] += w; break; }
       if (!bounce && d > 1.2) out[8] += w * Math.min(1, (d - 1.2) / 6);
-      const nn = hitBox ? hitN : [0, 1, 0], alb = hitBox ? hitBox.alb : 0.16;
+      const nn = hit.box ? hit.n : [0, 1, 0], alb = hit.box ? hit.box.alb : 0.16;
       x += dx * d + nn[0] * 1e-3; y += dy * d + nn[1] * 1e-3; z += dz * d + nn[2] * 1e-3;
       w *= alb;
       const m = Math.floor(rnd() * 3), s = suns[m], c = s[0] * nn[0] + s[1] * nn[1] + s[2] * nn[2];
@@ -140,7 +93,7 @@ const groundAt = (i, j) => {
 if (!isMainThread) {
   const { jobs, rays } = workerData;
   for (const job of jobs) {
-    seed = job.id * 7919 + 17;
+    reseed(job.id * 7919 + 17);
     const res = new Float32Array(job.w * job.h * 9), ok = new Uint8Array(job.w * job.h);
     for (let j = 0; j < job.h; j++) for (let i = 0; i < job.w; i++) {
       let p, n;
@@ -161,64 +114,25 @@ if (!isMainThread) {
   }
 } else {
   const rays = Number(process.argv[2] ?? 220), started = Date.now();
-  const jobs = [];
-  faces.forEach((f, id) => {
-    const [a, b, c, d] = f.corners, density = f.density ?? 16;
-    const wide = Math.max(len(a, b), len(d, c)), high = Math.max(len(a, d), len(b, c));
-    const w = Math.min(200, Math.max(2, Math.round(wide * density) + 1)), h = Math.min(200, Math.max(2, Math.round(high * density) + 1));
-    // Faces that lie wholly against another piece are never seen
-    let seen = false;
-    for (let j = 0; j <= 12 && !seen; j++) for (let i = 0; i <= 12 && !seen; i++) {
-      const p = lerp3(lerp3(a, b, (i + 0.5) / 13), lerp3(d, c, (i + 0.5) / 13), (j + 0.5) / 13);
-      if (!inside([p[0] + f.n[0] * 4e-3, p[1] + f.n[1] * 4e-3, p[2] + f.n[2] * 4e-3])) seen = true;
-    }
-    if (seen) jobs.push({ id, w, h });
-  });
-  // Shelves, tallest first; the ground sits in the corner
-  const place = {};
-  let x = GROUND + 1, y = 0, shelf = 0;
-  for (const j of [...jobs].sort((p, q) => q.h - p.h || q.w - p.w)) {
-    if (x + j.w > SIZE) { y += shelf + 1; shelf = 0; x = y < GROUND + 1 ? GROUND + 1 : 0; }
-    place[j.id] = [x, y]; shelf = Math.max(shelf, j.h); x += j.w + 1;
-  }
-  console.log(`${jobs.length} faces, ${jobs.reduce((s, j) => s + j.w * j.h, 0)} texels, atlas filled to row ${y + shelf} of ${HIGH}`);
-  if (y + shelf > HIGH) throw new Error('atlas too small');
+  const jobs = chartJobs(faces, inside);
+  const place = placeCharts(jobs, SIZE, HIGH, GROUND);
   for (let j = 0; j < GROUND; j++) jobs.push({ id: 100000 + j, ground: j, w: GROUND, h: 1 });
 
   const atlas = new Float32Array(SIZE * HIGH * 9);
   const threads = 5;
-  // Texels hidden under a neighbour take the light of the nearest visible one
-  const spread = (w, h, res, ok) => {
-    {
-      for (let pass = 0; pass < 200 && ok.includes(0); pass++) {
-        const next = ok.slice();
-        for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-          const k = j * w + i; if (ok[k]) continue;
-          let n = 0; const sum = new Float64Array(9);
-          for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= w || b >= h || !ok[b * w + a]) continue; n++; for (let c = 0; c < 9; c++) sum[c] += res[(b * w + a) * 9 + c]; }
-          if (n) { for (let c = 0; c < 9; c++) res[k * 9 + c] = sum[c] / n; next[k] = 1; }
-        }
-        ok.set(next);
-      }
-    }
-  };
   const groundRes = new Float32Array(GROUND * GROUND * 9), groundOk = new Uint8Array(GROUND * GROUND);
   const store = ({ id, ground, w, h, res, ok }) => {
     if (ground !== undefined) { groundRes.set(res, ground * GROUND * 9); groundOk.set(ok, ground * GROUND); return; }
     const [ax, ay] = place[id];
-    spread(w, h, res, ok);
+    spread(w, h, res, ok, 9);
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const k = (ay + j) * SIZE + ax + i; for (let c = 0; c < 9; c++) atlas[k * 9 + c] = res[(j * w + i) * 9 + c]; }
-    for (let c = 3; c < 9; c++) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-      let s = 0, t = 0;
-      for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) { const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= w || b >= h) continue; const g = Math.exp(-(di * di + dj * dj) / 2.6); s += g * res[(b * w + a) * 9 + c]; t += g; }
-      atlas[((ay + j) * SIZE + ax + i) * 9 + c] = s / t;
-    }
+    for (let c = 3; c < 9; c++) { const soft = soften(w, h, res, 9, c); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) atlas[((ay + j) * SIZE + ax + i) * 9 + c] = soft[j * w + i]; }
   };
   await Promise.all(Array.from({ length: threads }, (_, t) => new Promise((resolve, reject) => {
     const w = new Worker(fileURLToPath(import.meta.url), { workerData: { rays, jobs: jobs.filter((_, i) => i % threads === t) } });
     w.on('message', store); w.on('error', reject); w.on('exit', resolve);
   })));
-  spread(GROUND, GROUND, groundRes, groundOk);
+  spread(GROUND, GROUND, groundRes, groundOk, 9);
   for (let j = 0; j < GROUND; j++) atlas.set(groundRes.subarray(j * GROUND * 9, (j + 1) * GROUND * 9), j * SIZE * 9);
   const px = Buffer.alloc(SIZE * HIGH * 3 * 3);
   const SCALE = [1, 1, 1, 2, 2, 2, 1, 0.5, 1];

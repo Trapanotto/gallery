@@ -9,6 +9,7 @@ import {
   CATEGORIES,
   type WingId,
 } from './architecture-spec.ts';
+import { DEPOT, PARTITION, depotFloor, isBelow } from './depot-spec.ts';
 import { ISLAND, pavilionFloor, toLocal } from './pavilion-spec.ts';
 
 export type SurfaceType = 'stone' | 'wood' | 'gravel' | 'pier' | 'water';
@@ -20,6 +21,8 @@ export interface DoorStateOptions {
   northOpen?: boolean;
   southOpen?: boolean;
   pedestalY?: number;
+  /** The rack of the open storage that is pulled out, or -1. */
+  rack?: number;
 }
 
 export interface ZoneInfo {
@@ -157,6 +160,8 @@ export function getFloorHeight(
   const northOpen = doors.northOpen ?? true;
   const southOpen = doors.southOpen ?? true;
   const pedestalY = doors.pedestalY ?? 0;
+
+  if (isBelow(currentY)) return depotFloor(x, z, pad, doors.rack);
 
   // The island in the lake stands apart from everything else
   if (z < -90) {
@@ -458,6 +463,7 @@ export function resolveMovement(
 }
 
 export function getSurfaceType(x: number, y: number, z: number): SurfaceType {
+  if (isBelow(y)) return 'stone';
   if (z < -90) {
     const [lx, lz] = toLocal(x, z);
     return Math.abs(lx) < 2.9 && lz > -3.9 && lz < 3.1 ? 'wood' : lz > 10.8 || (Math.abs(lx) < 3.55 && lz < 4.9) ? 'stone' : 'gravel';
@@ -479,6 +485,11 @@ export function getCurrentZone(x: number, y: number, z: number): ZoneInfo {
     return { id: 'skybridge', wing: 'skybridge', title: 'Alpen-Skybridge', subtitle: 'Mezzanin · Panoramabrücke', floor: 1 };
   }
 
+  if (isBelow(y)) {
+    return x < DEPOT.x + PARTITION
+      ? { id: 'studio', wing: 'vault', title: 'Restaurierungsatelier', subtitle: 'Untergeschoss · Schaulager', floor: 0 }
+      : { id: 'depot', wing: 'vault', title: 'Schaulager', subtitle: 'Untergeschoss · Studien und Kisten', floor: 0 };
+  }
   if (z < -90) {
     return { id: 'pavilion', wing: 'terrace', title: 'Seepavillon', subtitle: 'Insel im Alpensee · Bild des Tages', floor: 0 };
   }
