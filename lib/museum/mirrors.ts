@@ -78,6 +78,12 @@ const seenFrom = new THREE.Matrix4();
 const shown = (o: THREE.Object3D | null): boolean => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 
 export function renderMirrors(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+  // The shared shadow map is redrawn by the main image, where nothing is hidden. Drawn
+  // from here, the hidden objects would cast none.
+  if (renderer.shadowMap.needsUpdate) {
+    for (const e of entries) e.stale = true;
+    return;
+  }
   viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   let still = true;
   for (let i = 0; i < 16; i++) if (Math.abs(viewProj.elements[i] - seenFrom.elements[i]) > 1e-4) { still = false; break; }
@@ -92,10 +98,6 @@ export function renderMirrors(renderer: THREE.WebGLRenderer, scene: THREE.Scene,
     if (e.stale || e.age >= e.interval * (still && e.calm ? 4 : 1)) due.push(e);
   }
   due.sort((a, b) => Number(b.stale) - Number(a.stale) || b.age / b.interval - a.age / a.interval);
-  // Shadows are drawn by the main image, where nothing is hidden: a mirror would leave
-  // the shadows of its hidden objects out of the shared map
-  const shadowsDue = renderer.shadowMap.needsUpdate;
-  renderer.shadowMap.needsUpdate = false;
   let budget = perFrame;
   for (const e of due) {
     if (!e.stale && budget <= 0) break;
@@ -109,7 +111,5 @@ export function renderMirrors(renderer: THREE.WebGLRenderer, scene: THREE.Scene,
     } finally {
       for (const o of hidden) o.visible = true;
     }
-    if (shadowsDue) e.stale = true;
   }
-  renderer.shadowMap.needsUpdate = shadowsDue;
 }

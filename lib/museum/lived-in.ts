@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { sortedBySize } from './small-things.ts';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { FURNITURE, PARTITION_WALLS, type FurnitureSpec } from './architecture-spec.ts';
 import type { MaterialLibrary } from './materials.ts';
@@ -274,6 +275,8 @@ export interface LivedIn {
   dispose: () => void;
 }
 
+const DECALS = ['shadow', 'glow', 'wear', 'wear-dark', 'grime', 'wallgrime'];
+
 export function createLivedIn(mats: MaterialLibrary): LivedIn {
   const buckets = new Map<string, THREE.BufferGeometry[]>();
   const stack: THREE.Matrix4[] = [new THREE.Matrix4()];
@@ -291,8 +294,8 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     stack.pop();
   };
   const put = (geo: THREE.BufferGeometry, surface: Surface, color = '#ffffff', keepUv = false) => {
-    const g = geo.index ? geo.toNonIndexed() : geo;
-    if (g !== geo) geo.dispose();
+    const g = geo;
+    if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i));
     const pos = g.attributes.position, nor = g.attributes.normal;
     const uv = g.attributes.uv as THREE.BufferAttribute;
     const c = new THREE.Color(color);
@@ -316,8 +319,8 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     else buckets.set(key, [g]);
   };
   const box = (w: number, h: number, d: number, x: number, y: number, z: number, s: Surface, color?: string, round = 0) =>
-    put((round ? new RoundedBoxGeometry(w, h, d, 3, Math.min(round, w / 2.01, h / 2.01, d / 2.01)) : new THREE.BoxGeometry(w, h, d)).translate(x, y, z), s, color);
-  const rod = (r: number, h: number, x: number, y: number, z: number, s: Surface, color?: string, r2 = r, sides = 16) =>
+    put((round ? new RoundedBoxGeometry(w, h, d, round < 0.008 ? 1 : round < 0.055 ? 2 : 3, Math.min(round, w / 2.01, h / 2.01, d / 2.01)) : new THREE.BoxGeometry(w, h, d)).translate(x, y, z), s, color);
+  const rod = (r: number, h: number, x: number, y: number, z: number, s: Surface, color?: string, r2 = r, sides = r < 0.012 ? 8 : 16) =>
     put(new THREE.CylinderGeometry(r2, r, h, sides).translate(x, y, z), s, color);
   /** A round bar between two points. */
   const bar = (a: [number, number, number], b: [number, number, number], r: number, s: Surface, color?: string) =>
@@ -336,7 +339,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
   /** Cloth over a rail along x: `front` and `back` say how far it hangs down on either side. */
   const drape = (width: number, front: number, back: number, color: string, flare = 0.1, seed = 0) => {
     const r = 0.028, total = front + back + Math.PI * r;
-    const g = new THREE.PlaneGeometry(1, 1, 44, 40);
+    const g = new THREE.PlaneGeometry(1, 1, width < 0.3 ? 10 : 30, Math.max(8, Math.round(total * 22)));
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const u = p.getX(i) * 2;
@@ -425,7 +428,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     }
   };
   const pillow = (w: number, color: string) => {
-    const g = new RoundedBoxGeometry(w, w, 0.17, 6, 0.08);
+    const g = new RoundedBoxGeometry(w, w, 0.17, 4, 0.08);
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const u = p.getX(i) / (w / 2), v = p.getY(i) / (w / 2);
@@ -1125,12 +1128,18 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
   const outside = new Map<Surface, THREE.Material>();
   for (const [key, geos] of buckets) {
     const [wing, surface] = key.split('|') as [Wing, Surface];
+    const decal = DECALS.includes(surface);
+    const shared = ['wood', 'brass', 'dark'].includes(surface); // joined with the building's own pieces later
+    if (!decal && !shared) {
+      geos.forEach((g) => g.computeBoundingSphere());
+      geos.sort((a, b) => b.boundingSphere!.radius - a.boundingSphere!.radius);
+    }
     const merged = mergeGeometries(geos, false)!;
-    geos.forEach((g) => g.dispose());
     track(merged);
     if (wing === 'outdoor' && !outside.has(surface)) outside.set(surface, track(materials[surface].clone()));
     const mesh = new THREE.Mesh(merged, wing === 'outdoor' ? outside.get(surface)! : materials[surface]);
-    const decal = ['shadow', 'glow', 'wear', 'wear-dark', 'grime', 'wallgrime'].includes(surface);
+    if (!decal && !shared) sortedBySize(mesh, geos);
+    geos.forEach((g) => g.dispose());
     mesh.castShadow = !decal && !surface.startsWith('rug') && surface !== 'shade' && surface !== 'grille';
     mesh.receiveShadow = !decal;
     mesh.renderOrder = surface === 'glow' ? 3 : surface === 'shadow' ? 2 : decal ? 1 : 0;

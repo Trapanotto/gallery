@@ -21,7 +21,7 @@ export function mergeStatic(root: THREE.Object3D, { keep = [], ownsGeometry = tr
   const visit = (o: THREE.Object3D) => {
     if (keep.includes(o) || !o.visible) return;
     if (o instanceof THREE.Mesh && !(o instanceof THREE.InstancedMesh) && !(o instanceof THREE.SkinnedMesh)
-      && !Array.isArray(o.material) && !o.material.transparent && !o.children.length && !o.geometry.morphAttributes.position && !o.customDepthMaterial
+      && !Array.isArray(o.material) && !o.material.transparent && !o.children.length && !o.geometry.morphAttributes.position && !o.customDepthMaterial && !o.userData.sorted
       && !(o.material instanceof THREE.ShaderMaterial) && o.onBeforeRender === THREE.Object3D.prototype.onBeforeRender) {
       const attributes = Object.keys(o.geometry.attributes).sort().join();
       const key = [o.material.uuid, attributes, o.castShadow, o.receiveShadow, o.renderOrder, o.frustumCulled, Object.keys(o.userData).filter((k) => k.startsWith('skip') && o.userData[k]).sort()].join('|');

@@ -12,6 +12,7 @@ import { syncFastLights, releaseFastLights } from './fast-lights.ts';
 import { renderMirrors, setMirrorBudget } from './mirrors.ts';
 import { updateSceneMatrices } from './still-matrices.ts';
 import { tidyMaterials } from './tidy-materials.ts';
+import { trimSmallThings } from './small-things.ts';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { assetUrl } from '../assets.ts';
 import type { LightingMood, QualityPreset, WeatherMode } from './architecture-spec.ts';
@@ -879,6 +880,8 @@ export function createLightingSystem(
       updateSceneMatrices(scene, renderer.shadowMap.needsUpdate);
       camera.updateMatrixWorld();
       syncFastLights(renderer, scene);
+      // The shadow map is drawn once and kept, so it needs every object
+      trimSmallThings(camera.position, renderer.shadowMap.needsUpdate ? 0 : TIER_PROFILES[currentPreset].smallestDetail);
       renderMirrors(renderer, scene, camera);
       composer.render();
     },

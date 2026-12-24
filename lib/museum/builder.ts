@@ -765,7 +765,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       mesh.receiveShadow = true;
       group.add(mesh);
     }
-    const petals = [...Array(8)].map((_, i) => new THREE.SphereGeometry(0.075, 6, 4).scale(1.5, 0.8, 0.5).translate(0.14, 0, 0).rotateZ((i / 8) * Math.PI * 2));
+    const petals = [...Array(8)].map((_, i) => new THREE.SphereGeometry(0.075, 5, 3).scale(1.5, 0.8, 0.5).translate(0.14, 0, 0).rotateZ((i / 8) * Math.PI * 2));
     const rosette = trackGeo(mergeGeometries([new THREE.SphereGeometry(0.09, 8, 5).scale(1, 1, 0.7), ...petals])!);
     const rosetteInst = new THREE.InstancedMesh(rosette, mats.brass, rosettes.length);
     rosettes.forEach((matrix, i) => rosetteInst.setMatrixAt(i, matrix));

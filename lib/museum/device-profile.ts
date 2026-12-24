@@ -26,6 +26,8 @@ export interface TierProfile {
   lakeUpdateInterval: number;
   lakeMirrorSize: number;
   showMicroDecor: boolean;
+  /** Radius per metre of distance below which a loose object is left out (about a pixel). */
+  smallestDetail: number;
   secondaryLights: boolean;
   maxAnisotropy: number;
   artConcurrency: number;
@@ -63,6 +65,7 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     lakeUpdateInterval: 1,
     lakeMirrorSize: 1536,
     showMicroDecor: true,
+    smallestDetail: 0.0008,
     secondaryLights: true,
     maxAnisotropy: 16,
     artConcurrency: 14,
@@ -97,6 +100,7 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     lakeUpdateInterval: 2,
     lakeMirrorSize: 1024,
     showMicroDecor: true,
+    smallestDetail: 0.001,
     secondaryLights: true,
     maxAnisotropy: 8,
     artConcurrency: 12,
@@ -131,6 +135,7 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     lakeUpdateInterval: 2,
     lakeMirrorSize: 768,
     showMicroDecor: true,
+    smallestDetail: 0.002,
     secondaryLights: false,
     maxAnisotropy: 4,
     artConcurrency: 8,
@@ -165,6 +170,7 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     lakeUpdateInterval: 2,
     lakeMirrorSize: 512,
     showMicroDecor: true,
+    smallestDetail: 0.0024,
     secondaryLights: false,
     maxAnisotropy: 4,
     artConcurrency: 6,
