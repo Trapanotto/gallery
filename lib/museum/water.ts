@@ -404,7 +404,7 @@ export interface LakeOptions {
  */
 export function createAlpineLakeSurface({ outdoor, heightTexture }: LakeOptions): AnimatedWaterSurface {
   // Unrotated plane: Reflector derives its mirror plane from local +Z.
-  const geo = new THREE.PlaneGeometry(620, 420, 1, 1);
+  const geo = new THREE.PlaneGeometry(620, 434, 1, 1);
   const waves = textures.get('/landscape/waves.webp', { flipY: false, priority: 1, fill: [128, 128, 128] });
   const reflector = new Reflector(geo, {
     clipBias: 0.02,
@@ -444,6 +444,7 @@ export function createAlpineLakeSurface({ outdoor, heightTexture }: LakeOptions)
           float wind = mix( 0.16, 1.0, smoothstep( 0.28, 0.80, gust ) );
           // Far off, whole gusts share a pixel: no hard-edged pale sheet under the shore
           wind = mix( wind, 0.16 + wind * 0.26, smoothstep( 50.0, 170.0, dist ) );
+          wind = mix( wind, 0.2, smoothstep( 90.0, 190.0, dist ) );
           wind *= mix( 0.35, 1.0, smoothstep( 0.0, 2.5, depth ) );
 
           vec2 s = slope( xz / 23.0 + uTime * vec2( 0.011, 0.007 ) ) * 0.050;
@@ -464,6 +465,7 @@ export function createAlpineLakeSurface({ outdoor, heightTexture }: LakeOptions)
           if ( uMirrorMix > 0.5 ) {
             vec2 uv = vUvReflect.xy / vUvReflect.w;
             vec2 px = vec2( s.x * 0.55, s.y * 1.1 ) * mix( 1.4, 0.30, smoothstep( 5.0, 160.0, dist ) );
+            px.y *= mix( 1.0, 0.12, smoothstep( 90.0, 190.0, dist ) );
             // Near the far bank a wide smear would pull sky over the dark shoreline
             float smear = ( 0.010 + 0.022 * smoothstep( 0.0, 90.0, dist ) * ( 1.0 - 0.9 * smoothstep( 90.0, 190.0, dist ) ) ) * wind;
             vec3 m = vec3( 0.0 );
@@ -506,7 +508,7 @@ export function createAlpineLakeSurface({ outdoor, heightTexture }: LakeOptions)
     },
   });
   reflector.rotation.x = -Math.PI / 2;
-  reflector.position.set(0, TERRAIN.lakeY, -248);
+  reflector.position.set(0, TERRAIN.lakeY, -241); // reaches under the terrace, so land, not an edge, ends the lake
   reflector.userData.skipGTAO = true;
   reflector.userData.skipReflector = true;
   reflector.userData.skipLakeReflector = true;

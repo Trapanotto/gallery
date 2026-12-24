@@ -137,7 +137,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   const pRoughTex = textures.get('paving_arm');
   const terraceMat = new THREE.MeshStandardMaterial({ map: pTex, normalMap: pNormTex, roughnessMap: pRoughTex, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 1, metalness: 0 });
   mapInMetres(terraceMat, 4.8);
-  const copingMat = new THREE.MeshStandardMaterial({ color: '#77726a', map: textures.get('concrete_albedo', { srgb: true }), normalMap: textures.get('concrete_normal'), normalScale: new THREE.Vector2(0.4, 0.4), roughness: 0.78, metalness: 0 });
+  const copingMat = new THREE.MeshStandardMaterial({ color: '#77726a', map: textures.get('concrete_albedo', { srgb: true }), normalMap: textures.get('concrete_normal'), normalScale: new THREE.Vector2(0.2, 0.2), roughness: 0.88, metalness: 0 });
   mapInMetres(copingMat, 2.6);
   // Grounded dark-bronze rail & architectural kiosk material (lifted charcoal avoids #050505 crush!)
   const bronzeRailMat = new THREE.MeshStandardMaterial({ color: '#2b2d32', metalness: 0.72, roughness: 0.42, envMapIntensity: 0.78 });
@@ -737,7 +737,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   wCtx.fillText('10:00 — 20:00', 128, 128);
   const welTex = new THREE.CanvasTexture(welCan);
   welTex.colorSpace = THREE.SRGBColorSpace;
-  const welPlaque = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.42), new THREE.MeshStandardMaterial({ map: welTex, roughness: 0.45, metalness: 0.35 }));
+  const welPlaque = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.42), Object.assign(new THREE.MeshStandardMaterial({ map: welTex, roughness: 0.6, metalness: 0 }), { userData: { skipAutoPbr: true } }));
   welPlaque.position.set(-3.35, 1.65, 25.62);
   group.add(welPlaque);
   const facadeLintel = new THREE.Mesh(new THREE.BoxGeometry(24.8, 1.28, 1.68), facadeMat);
@@ -1760,7 +1760,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     const night = currentMoodKey === 'evening';
     const level = !extLampsOn ? 0 : byDay ? 0.1 : night ? 1 : 0.55;
     bollardGlowMat.emissiveIntensity = 0.04 + level * 2.6;
-    for (const l of bollardLights) l.intensity = 0.3 + level * 8;
+    for (const l of bollardLights) l.intensity = byDay ? 0 : level * 8.3;
     for (const l of plazaLights) l.intensity = byDay ? 0 : level * 26;
     lampPoolMat.opacity = byDay ? 0 : level * (night ? 0.30 : 0.10);
   }

@@ -742,7 +742,7 @@ export function createCourtyardFoliage(
       ];
       for (const [rx, ry, rz, s, rotY] of placements) {
         const r = proto.clone(true);
-        r.position.set(rx, ry, rz);
+        r.position.set(rx, ry - 0.12 * s, rz); // bedded in the soil: their undersides curve up
         r.scale.setScalar(s);
         r.rotation.y = rotY;
         group.add(r);

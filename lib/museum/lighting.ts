@@ -393,7 +393,7 @@ export function createLightingSystem(
     lumaPhi: 10,
     depthPhi: 2,
     normalPhi: 3,
-    radius: 3,
+    radius: 5,
     rings: 2,
     samples: 8,
   });

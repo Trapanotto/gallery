@@ -136,7 +136,7 @@ function terrainMaterial(outdoor: OutdoorUniforms): THREE.ShaderMaterial {
         // turned and a much larger copy over it, and let the finest joints go
         float wide = smoothstep( 120.0, 380.0, dist );
         vec3 bend = texture2D( tNoise, vWp.xz * 0.0052 + vWp.y * 0.0031 ).rgb - 0.5;
-        tilt += bend * 46.0;
+        tilt += bend * 11.0; // more than this folds the strata into marbling
         vec3 turned = vec3( tilt.x * 0.80 - tilt.y * 0.60, tilt.x * 0.60 + tilt.y * 0.80, tilt.z * 0.86 + tilt.y * 0.51 );
         vec3 rA = rockAt( tilt / 74.0, w ), rB = rockAt( tilt / 12.0, w ), rC = rockAt( turned / 213.0, w );
         float tone = mix( rA.b * 0.62 + rB.b * 0.38, rC.b * 0.62 + rA.b * 0.30 + rB.b * 0.08, wide );
@@ -145,8 +145,9 @@ function terrainMaterial(outdoor: OutdoorUniforms): THREE.ShaderMaterial {
         vec3 rockN = normalize( N + T * bump.x + B * bump.y );
         vec3 rock = mix( vec3( 0.088, 0.090, 0.094 ), vec3( 0.385, 0.378, 0.362 ), smoothstep( 0.27, 0.74, tone ) );
         // Water runs darker down the fall line; far faces keep to a narrower range
+        float gully = texture2D( tNoise, vec2( dot( vWp.xz, normalize( vec2( -N.z, N.x ) + 1e-4 ) ) * 0.0085, vWp.y * 0.0016 ) ).r;
         float streak = texture2D( tNoise, vec2( dot( vWp.xz, normalize( vec2( -N.z, N.x ) + 1e-4 ) ) * 0.021, vWp.y * 0.0036 ) ).g;
-        rock = mix( rock, mix( vec3( 0.168, 0.170, 0.174 ), vec3( 0.330, 0.324, 0.312 ), smoothstep( 0.30, 0.70, tone * 0.6 + streak * 0.4 ) ), wide );
+        rock = mix( rock, mix( vec3( 0.168, 0.170, 0.174 ), vec3( 0.330, 0.324, 0.312 ), smoothstep( 0.30, 0.70, tone * 0.52 + streak * 0.28 + gully * 0.20 ) ), wide );
         rock = mix( rock, rock * vec3( 1.12, 0.99, 0.84 ), smoothstep( 0.45, 0.75, n1.g ) * 0.55 );
 
         // Meadow up close is a carpet of blades, further away only its colour
@@ -622,6 +623,16 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
     const x = (i % 2 ? 1 : -1) * (28.6 + rand() * 9);
     put(x, 27 + rand() * 30, 0.2 + rand() * 0.5);
   }
+  // The graded bank beside the terrace runs dead straight; stones in loose groups break its waterline
+  for (let i = 0; i < 64; i++) {
+    const group = Math.floor(rand() * 7);
+    const x = (i % 2 ? 1 : -1) * (20.4 + group * 3.4 + (rand() - 0.5) * 2.6 + rand() * rand() * 2);
+    let z = -34;
+    while (z > -56 && field.at(x, z) > TERRAIN.lakeY + 0.02) z -= 0.15;
+    const size = 0.14 + rand() * rand() * 0.8;
+    if (Math.abs(x) < 19.6 + size) continue;
+    put(x, z + (rand() - 0.55) * 2.4, size);
+  }
   const rocks = track(new THREE.InstancedMesh(stone, rockMat, spots.length));
   spots.forEach((m, i) => rocks.setMatrixAt(i, m));
   rocks.receiveShadow = true;
@@ -704,13 +715,15 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
         const stand = Math.sin(x * 0.031 + Math.sin(z * 0.023) * 2.1) * Math.sin(z * 0.037 + Math.sin(x * 0.019) * 1.7);
         if (stand < -0.60 && r() < 0.88) continue;
         // The wood thins out and breaks into groups towards the treeline
-        if (y > 70 && Math.sin(x * 0.083 + z * 0.041) + Math.sin(z * 0.097 - x * 0.036) < (y - 105) / 26) continue;
-        if (y > 118 && r() < (y - 118) / 30) continue;
+        if (y > 70 && Math.sin(x * 0.083 + z * 0.041) + Math.sin(z * 0.097 - x * 0.036) < (y - 98) / 20) continue;
+        // No lone, perfect spruces on the cliffs: they make the mountain look like a model
+        if (y > 118) continue;
+        if (y > 45 && Math.hypot(field.at(x + 4, z) - field.at(x - 4, z), field.at(x, z + 4) - field.at(x, z - 4)) / 8 > 1.25 - (y - 45) * 0.006) continue;
         const pickOf = r() + stand * 0.25;
         const kind = r() < leafy * (stand > 0.3 ? 1.7 : 0.6) ? 4 + (r() < 0.5 ? 1 : 0) : pickOf < 0.26 ? 3 : pickOf < 0.52 ? 0 : pickOf < 0.78 ? 2 : 1;
         const old = r();
         const grown = 0.40 + 0.24 * (stand + 1) + old * old * old * 1.05;
-        add(x, z, kind, grown * (away > 430 ? 1.2 : 1) * THREE.MathUtils.lerp(1, 0.62, THREE.MathUtils.smoothstep(y, 60, 125)));
+        add(x, z, kind, grown * (away > 430 ? 1.2 : 1) * THREE.MathUtils.lerp(1, 0.38, THREE.MathUtils.smoothstep(y, 58, 116)));
       }
     }
     // Closest trees get geometry; the rest keep a random order so any prefix is an even thinning.

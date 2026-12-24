@@ -235,6 +235,11 @@ export async function buildArtworksAndSculptures(
   const backingGeo = new THREE.BoxGeometry(fw + 0.16, fh + 0.16, 0.055);
   const frameGeo = mitredFrame(fw / 2 + 0.05, fh / 2 + 0.05);
   const cableGeo = new THREE.BoxGeometry(0.011, 1.45, 0.011);
+  // Partitions end below the picture rail, so their cables stop at the crown
+  const partitionTop = DIMENSIONS.PARTITION_H - 0.03 - DIMENSIONS.ART_HANG_OFFSET_Y;
+  const cableFoot = fh / 2 + 0.055;
+  const shortCableGeo = new THREE.BoxGeometry(0.011, partitionTop - cableFoot, 0.011);
+  const cableHookGeo = new THREE.BoxGeometry(0.03, 0.045, 0.02);
   const frameShadowGeo = new THREE.PlaneGeometry(fw + 0.26, fh + 0.26);
   const iesGeo = new THREE.PlaneGeometry(fw + 1.15, fh + 2.05);
   const placardProtoGeo = new THREE.PlaneGeometry(0.48, 0.14);
@@ -312,9 +317,15 @@ export async function buildArtworksAndSculptures(
     worldMat.multiplyMatrices(holderMat, localMat);
     (isDark ? backingDarkGeos : backingLightGeos).push(bakeGeo(backingGeo, worldMat));
     for (const cx of [-fw * 0.34, fw * 0.34]) {
-      localMat.makeTranslation(cx, fh / 2 + 0.78, -0.028);
+      const onPartition = /-p(south|north|outer)-/.test(slot.wallId);
+      localMat.makeTranslation(cx, onPartition ? (partitionTop + cableFoot) / 2 : fh / 2 + 0.78, -0.028);
       worldMat.multiplyMatrices(holderMat, localMat);
-      (isDark ? backingDarkGeos : backingLightGeos).push(bakeGeo(cableGeo, worldMat));
+      (isDark ? backingDarkGeos : backingLightGeos).push(bakeGeo(onPartition ? shortCableGeo : cableGeo, worldMat));
+      if (onPartition) {
+        localMat.makeTranslation(cx, partitionTop - 0.02, -0.03);
+        worldMat.multiplyMatrices(holderMat, localMat);
+        frameBronzeGeos.push(bakeGeo(cableHookGeo, worldMat));
+      }
     }
 
     // 2. Soft rabbet shadow decal on wall (zero Z-fighting via offset + polygonOffset)
@@ -730,7 +741,8 @@ export async function buildArtworksAndSculptures(
       if (inFlight >= maxConcurrent) break;
       if (dist > thumbDist) continue;
       if (mp.loadedLevel === 'none') {
-        loadTextureForPainting(mp, dist < Math.min(18, fullResDist) ? 'full' : 'thumb');
+        // The small file first, always: near paintings must not wait as smears for the large one
+        loadTextureForPainting(mp, 'thumb');
       } else if (mp.loadedLevel === 'thumb' && dist < fullResDist && fullCount < maxFullCached) {
         loadTextureForPainting(mp, 'full');
       }

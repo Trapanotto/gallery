@@ -58,7 +58,7 @@ export const DIMENSIONS = {
   // Grand Pantheon Oculus Rotunda
   ROTUNDA_OUTER_R: 16.8,
   ROTUNDA_COLUMN_R: 12.8,
-  ROTUNDA_MEZZ_INNER_R: 12.3,
+  ROTUNDA_MEZZ_INNER_R: 12.05, // clear of the column shafts (axis 12.8, radius up to 0.52)
   ROTUNDA_MEZZ_Z_CUT: -5.2, // South balcony ends cleanly south of the stairs
   ROTUNDA_SPRING_Y: 11.4,
   ROTUNDA_DOME_HEIGHT: 7.4, // Apex ~18.8m

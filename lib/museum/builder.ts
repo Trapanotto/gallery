@@ -150,6 +150,12 @@ function makeSoftDotTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Printed faces stay smooth; the automatic stone relief would pit the lettering. */
+function printed<T extends THREE.Material>(mat: T): T {
+  mat.userData.skipAutoPbr = true;
+  return mat;
+}
+
 function makeFriezeTexture(text: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 1536;
@@ -472,7 +478,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   porticoSoffitMat.map = null; // stretched grain read as timber
   porticoSoffitMat.normalScale.set(0.08, 0.08);
   porticoSoffitMat.roughness = 0.86;
-  addBox(17.8, 1.25, 1.10, 0, 5.05, 16.52, porticoSoffitMat, false, true);
+  addBox(17.8, 1.171, 1.10, 0, 5.0105, 16.52, porticoSoffitMat, false, true); // top just under the balcony floor (5.6)
   // Portico baseboards
   for (const sx of [-8.3, 8.3]) addBox(0.06, 0.16, 9.2, sx, 0.08, 20.6, mats.bronzeDark);
 
@@ -488,12 +494,14 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   group.add(rotFloor);
 
   // Subtle matte-satin brass radial floor compass lines radiating across the Rotunda stone (zero grazing dots!)
+  const outerBrassRingOrder = 1; // after the floor, which would otherwise cover them
   const brassCompassMat = mats.brass.clone();
   brassCompassMat.color.set('#b8975c');
   brassCompassMat.metalness = 0.52;
   brassCompassMat.roughness = 0.64;
   brassCompassMat.clearcoat = 0.0;
   brassCompassMat.envMapIntensity = 0.35;
+  brassCompassMat.depthWrite = false; // flush inlays: biased depth would show as a step to the AO
   brassCompassMat.polygonOffset = true;
   brassCompassMat.roughness = 0.46;
   brassCompassMat.polygonOffsetFactor = -6;
@@ -502,11 +510,13 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   const brassRingGeo = trackGeo(new THREE.RingGeometry(8.6, 8.69, 72));
   brassRingGeo.rotateX(-Math.PI / 2);
   const brassRing = new THREE.Mesh(brassRingGeo, brassCompassMat);
+  brassRing.renderOrder = outerBrassRingOrder;
   brassRing.position.set(0, 0.015, 0);
   group.add(brassRing);
   const outerBrassRingGeo = trackGeo(new THREE.RingGeometry(12.22, 12.30, 72));
   outerBrassRingGeo.rotateX(-Math.PI / 2);
   const outerBrassRing = new THREE.Mesh(outerBrassRingGeo, brassCompassMat);
+  outerBrassRing.renderOrder = outerBrassRingOrder;
   outerBrassRing.position.set(0, 0.015, 0);
   group.add(outerBrassRing);
 
@@ -540,7 +550,11 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
 
     // Upper drum segment (5.6 -> 11.4m) — stays open over West/East portals & North Apse!
     if (!isWingOpening && !isNorthOpening) {
-      pushDrumBox(segArc + 0.06, DIMENSIONS.ROTUNDA_SPRING_Y - DIMENSIONS.MEZZ_Y, 0.65, cx, (DIMENSIONS.MEZZ_Y + DIMENSIONS.ROTUNDA_SPRING_Y) / 2, cz, rotY, mats.travertine, false, true);
+      pushDrumBox(segArc + 0.06, DIMENSIONS.ROTUNDA_SPRING_Y - DIMENSIONS.MEZZ_Y, 0.65, cx, (DIMENSIONS.MEZZ_Y + DIMENSIONS.ROTUNDA_SPRING_Y) / 2, cz, rotY, mats.travertine, true, true);
+      if (cz > DIMENSIONS.ROTUNDA_MEZZ_Z_CUT) {
+        const k = (rSeg - 0.31) / rSeg; // skirting along the balcony, closing the joint to the wall
+        pushDrumBox(segArc, 0.14, 0.06, cx * k, DIMENSIONS.MEZZ_Y + 0.07, cz * k, rotY, mats.bronzeDark, true, true);
+      }
     }
 
     // Architectural arch spandrels above Wing portals (South handled cleanly by wide Entry lintel!)
@@ -937,6 +951,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   const inlayKeyRingGeo = trackGeo(new THREE.RingGeometry(6.775, 6.825, 96));
   inlayKeyRingGeo.rotateX(-Math.PI / 2);
   const inlayKeyRing = new THREE.Mesh(inlayKeyRingGeo, brassCompassMat);
+  inlayKeyRing.renderOrder = outerBrassRingOrder;
   inlayKeyRing.position.y = 0.0112;
   inlayKeyRing.receiveShadow = true;
   group.add(inlayKeyRing);
@@ -2122,7 +2137,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   const steleSteelMat = trackMat(new THREE.MeshStandardMaterial({ color: '#242830', roughness: 0.42, metalness: 0.65, envMapIntensity: 0.72 }));
   addBox(0.96, 0.08, 0.42, -3.75, 0.04, 18.6, mats.valserMonolith, true, true);
   addBox(0.86, 1.92, 0.14, -3.75, 1.04, 18.6, steleSteelMat, true, true);
-  const steleFace = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.76, 0.96)), trackMat(new THREE.MeshStandardMaterial({ map: steleTex, roughness: 0.42, metalness: 0.18 })));
+  const steleFace = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.76, 0.96)), trackMat(printed(new THREE.MeshStandardMaterial({ map: steleTex, roughness: 0.62, metalness: 0 }))));
   steleFace.position.set(-3.75, 1.38, 18.675);
   steleFace.userData.skipReflector = true;
   group.add(steleFace);
@@ -2295,7 +2310,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     [16.3, -Math.PI * 0.5, true, 'Sammlung Oneiric', ['100 Werke in 10 Sälen', 'Nachtgewölbe · Valser Quarzit', 'Spiegelbecken & Pendeluhr', 'EG & Mezzanin']],
   ] as Array<[number, number, boolean, string, string[]]>) {
     const pTex = makePanelTex('Flügel-Einführung', title, sub, dark);
-    const pm = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.86, 1.08)), trackMat(new THREE.MeshStandardMaterial({ map: pTex, roughness: 0.44, metalness: 0.14 })));
+    const pm = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.86, 1.08)), trackMat(printed(new THREE.MeshStandardMaterial({ map: pTex, roughness: 0.6, metalness: 0 }))));
     pm.position.set(px, 1.65, 5.2);
     pm.rotation.y = rotY;
     pm.userData.skipReflector = true;
