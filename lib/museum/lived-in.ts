@@ -9,7 +9,7 @@ import type { MaterialLibrary } from './materials.ts';
  * reading tables, coats, bags, cups, a hang in progress. Each room is drawn in about ten calls,
  * because colour is carried by the vertices and all pieces share a few materials.
  */
-type Surface = 'cloth' | 'matte' | 'gloss' | 'wood' | 'brass' | 'dark' | 'shade' | 'shadow' | 'glow' | 'wear' | 'wear-dark' | 'grime' | 'wallgrime' | 'grille' | `rug${number}` | 'print';
+type Surface = 'cloth' | 'matte' | 'gloss' | 'wood' | 'brass' | 'dark' | 'shade' | 'shadow' | 'glow' | 'wear' | 'wear-dark' | 'grime' | 'wallgrime' | 'grille' | 'tapestry' | `rug${number}` | 'print';
 type Wing = FurnitureSpec['wing'];
 
 const TONES = {
@@ -104,6 +104,37 @@ function rugTexture(index: number) {
     worn.addColorStop(1, 'rgba(236,226,206,0)');
     ctx.fillStyle = worn;
     ctx.fillRect(0, 0, w, h);
+  });
+}
+
+/** Two woven hangings side by side: ridges under a moon, terraces under a sun. */
+function tapestryTexture() {
+  const rand = seeded(33);
+  return canvasTexture(1536, 1024, (ctx) => {
+    const designs = [
+      { sky: ['#c9b999', '#b59f7c'], disc: '#e6dcc4', ink: ['#8f8a78', '#6a7370', '#48575a', '#2f3d42', '#7d4a35'] },
+      { sky: ['#a9694a', '#c08a5c'], disc: '#e2c48e', ink: ['#8a4f3a', '#6d3f36', '#4c343a', '#2d3038', '#a98a5a'] },
+    ];
+    designs.forEach(({ sky, disc, ink }, k) => {
+      const x0 = k * 768;
+      ctx.save(); ctx.beginPath(); ctx.rect(x0, 0, 768, 1024); ctx.clip();
+      const g = ctx.createLinearGradient(0, 0, 0, 1024); g.addColorStop(0, sky[0]); g.addColorStop(1, sky[1]);
+      ctx.fillStyle = g; ctx.fillRect(x0, 0, 768, 1024);
+      ctx.fillStyle = disc; ctx.beginPath(); ctx.arc(x0 + (k ? 250 : 510), 250, 104, 0, 7); ctx.fill();
+      ink.forEach((c, i) => {
+        ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x0, 1024);
+        for (let x = 0; x <= 768; x += 12) ctx.lineTo(x0 + x, Math.round((400 + i * 125 - (110 - i * 14) * Math.sin(x * 0.0062 + i * 1.9 + k) - 34 * Math.sin(x * 0.019 + i * 2.7)) / 6) * 6);
+        ctx.lineTo(x0 + 768, 1024); ctx.fill();
+      });
+      ctx.strokeStyle = ink[3]; ctx.lineWidth = 26; ctx.strokeRect(x0 + 13, 13, 742, 998);
+      ctx.strokeStyle = disc; ctx.lineWidth = 4; ctx.strokeRect(x0 + 34, 34, 700, 956);
+      ctx.restore();
+    });
+    // Weft: every thread takes the dye a little differently
+    for (let y = 0; y < 1024; y += 3) for (let x = 0; x < 1536; x += 48) {
+      ctx.fillStyle = rand() < 0.5 ? `rgba(0,0,0,${rand() * 0.15})` : `rgba(255,244,220,${rand() * 0.11})`;
+      ctx.fillRect(x + rand() * 30, y, 30 + rand() * 60, 3);
+    }
   });
 }
 
@@ -655,6 +686,21 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
       box(0.03, 0.11, 0.15, -0.07, 1.5, 0.42, 'matte', '#ece7dc', 0.01);
       box(0.004, 0.045, 0.09, -0.053, 1.505, 0.42, 'gloss', '#3a4a42');
     },
+    tapestry: (f) => {
+      const w = 2.9, h = 3.5;
+      const g = new THREE.PlaneGeometry(w, h, 40, 8).translate(0, h / 2, 0.12);
+      const p = g.attributes.position, uv = g.attributes.uv as THREE.BufferAttribute;
+      for (let i = 0; i < p.count; i++) {
+        const down = 1 - p.getY(i) / h;
+        p.setZ(i, p.getZ(i) + 0.016 * Math.sin(p.getX(i) * 5.2 + (f.variant ?? 0)) * (0.3 + down) + 0.03 * down);
+        uv.setX(i, (uv.getX(i) + (f.variant ?? 0)) / 2);
+      }
+      g.computeVertexNormals();
+      put(g, 'tapestry', '#ffffff', true);
+      bar([-w / 2 - 0.12, h + 0.01, 0.12], [w / 2 + 0.12, h + 0.01, 0.12], 0.019, 'wood');
+      for (const s of [-1, 1]) { bar([s * w * 0.36, h + 0.01, 0.12], [s * w * 0.36, h + 0.01, -0.2], 0.012, 'brass'); put(new THREE.SphereGeometry(0.03, 14, 10).translate(s * (w / 2 + 0.12), h + 0.01, 0.12), 'brass'); }
+      for (let i = 0; i < 58; i++) { const x = -w / 2 + 0.025 + (i * (w - 0.05)) / 57; bar([x, 0.01, 0.15], [x + (rand() - 0.5) * 0.03, -0.13 - rand() * 0.03, 0.15], 0.006, 'cloth', '#b9ab94'); }
+    },
     'exit-sign': () => {
       box(0.05, 0.22, 0.5, 0, 0, 0, 'matte', '#e4e0d6', 0.01);
       for (const s of [-1, 1]) {
@@ -821,6 +867,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     grime: decal(edgeTex(false), 1),
     wallgrime: decal(edgeTex(true), 1),
     grille: track(new THREE.MeshStandardMaterial({ map: grilleTex, roughness: 0.5, metalness: 0.4 })),
+    tapestry: track(new THREE.MeshStandardMaterial({ map: track(tapestryTexture()), normalMap: pile, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1, envMapIntensity: 0.4, side: THREE.DoubleSide })),
     brass: mats.brass,
     dark: mats.bronzeDark,
     shade: track(new THREE.MeshStandardMaterial({ color: '#e8d6b4', emissive: '#ffc887', emissiveIntensity: 0.85, roughness: 0.9, side: THREE.DoubleSide })),

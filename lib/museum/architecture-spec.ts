@@ -237,7 +237,7 @@ export const BENCHES: BenchSpec[] = [
 
 export interface FurnitureSpec {
   kind: 'sofa' | 'club' | 'rug' | 'low-table' | 'side-table' | 'floor-lamp' | 'reading-table' | 'guard' | 'coat-rail' | 'umbrella-stand'
-    | 'doormat' | 'easel' | 'stool' | 'crate' | 'ladder' | 'trolley' | 'pier-things' | 'extinguisher' | 'exit-sign' | 'tree' | 'plant' | 'cafe';
+    | 'doormat' | 'easel' | 'stool' | 'crate' | 'ladder' | 'trolley' | 'pier-things' | 'extinguisher' | 'exit-sign' | 'tree' | 'plant' | 'cafe' | 'tapestry';
   x: number;
   y: number;
   z: number;
@@ -260,15 +260,16 @@ export const FURNITURE: FurnitureSpec[] = (() => {
     sofa: [2.35, 0.95], club: [0.95, 0.95], rug: [4.4, 3.2], 'low-table': [1.0, 1.0], 'side-table': [0.42, 0.42], 'floor-lamp': [0.3, 0.3],
     'reading-table': [4.1, 2.5], guard: [0.6, 0.55], 'coat-rail': [1.75, 0.55], 'umbrella-stand': [0.32, 0.32], doormat: [3.6, 1.7],
     easel: [0.7, 0.8], stool: [0.36, 0.36], crate: [1.8, 1.0], ladder: [0.6, 0.95], trolley: [0.85, 0.5], 'pier-things': [0.5, 0.3],
-    extinguisher: [0.2, 0.2], 'exit-sign': [0.1, 0.5], tree: [1.0, 1.0], plant: [0.55, 0.55], cafe: [1.5, 1.5],
+    extinguisher: [0.2, 0.2], 'exit-sign': [0.1, 0.5], tree: [1.0, 1.0], plant: [0.55, 0.55], cafe: [1.5, 1.5], tapestry: [3, 0.1],
   };
-  const open = new Set<FurnitureSpec['kind']>(['rug', 'doormat', 'pier-things', 'extinguisher', 'exit-sign']);
+  const open = new Set<FurnitureSpec['kind']>(['rug', 'doormat', 'pier-things', 'extinguisher', 'exit-sign', 'tapestry']);
   const add = (kind: FurnitureSpec['kind'], x: number, y: number, z: number, rot: number, wing: FurnitureSpec['wing'], more: Partial<FurnitureSpec> = {}) =>
     list.push({ kind, x, y, z, rot, wing, w: size[kind][0], d: size[kind][1], open: open.has(kind), ...more });
   const turn = Math.PI / 2;
 
   // Entrance: mat, coats, wet umbrellas
   add('doormat', 0, 0.012, 23.6, 0, 'shared');
+  add('rug', 0, 0, 19.7, turn, 'shared', { variant: 2, w: 5.4, d: 3.0 });
   add('coat-rail', -5.3, 0, 24.1, 0, 'shared');
   add('umbrella-stand', -3.9, 0, 24.2, 0, 'shared');
   for (const s of [-1, 1]) {
@@ -286,6 +287,22 @@ export const FURNITURE: FurnitureSpec[] = (() => {
     add('floor-lamp', s * 7.3, 0, -16.2, 0, 'shared');
     add('tree', s * 8.9, 0, -33.8, s * 2, 'shared');
     add('plant', s * 9.2, 0, -12.7, s, 'shared');
+  }
+  // Woven hangings on the bare curve of the rotunda, below and above the balcony
+  const wallR = 16.36;
+  for (const [a, y, v] of [[0.88, 1.0, 0], [-0.88, 1.0, 1], [0.62, 6.9, 1], [-0.62, 6.9, 0]]) {
+    add('tapestry', Math.sin(a) * wallR, y, Math.cos(a) * wallR, a + Math.PI, 'shared', { variant: v });
+  }
+  // The balcony has a place to sit as well
+  for (const s of [-1, 1]) {
+    const spot = (a: number, r: number): [number, number] => [Math.sin(a * s) * r, Math.cos(a * s) * r];
+    const [rx, rz] = spot(0.3, 14.9);
+    add('rug', rx, 5.6, rz, s * 0.3, 'shared', { variant: s < 0 ? 0 : 1, w: 3.6, d: 2.2 });
+    const [ax, az] = spot(0.38, 15.3), [bx, bz] = spot(0.22, 15.35), [tx, tz] = spot(0.3, 15.35), [px, pz] = spot(0.46, 15.7);
+    add('club', ax, 5.62, az, s * 0.38 + Math.PI + s * 0.3, 'shared', { tone: s < 0 ? 'rust' : 'moss', variant: 1 });
+    add('club', bx, 5.62, bz, s * 0.22 + Math.PI - s * 0.3, 'shared', { tone: 'sand', variant: 0 });
+    add('side-table', tx, 5.62, tz, 0, 'shared');
+    add('plant', px, 5.6, pz, s * 2, 'shared');
   }
   // Café tables on the lake terrace
   add('cafe', -13.2, 0, -40.2, 0.3, 'outdoor', { variant: 0 });

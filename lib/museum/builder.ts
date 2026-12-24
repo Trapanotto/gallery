@@ -2188,7 +2188,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   const monTex = new THREE.CanvasTexture(monCan);
   monTex.colorSpace = THREE.SRGBColorSpace;
   disposables.push(monTex);
-  addBox(0.06, 0.18, 0.06, recX + 0.72, 1.18, recZ - 0.12, mats.bronzeDark);
+  addBox(0.05, 0.14, 0.04, recX + 0.73, 1.16, recZ - 0.13, mats.bronzeDark);
+  addBox(0.2, 0.014, 0.14, recX + 0.73, 1.097, recZ - 0.13, mats.bronzeDark);
   const monScreen = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.28, 0.025)), trackMat(new THREE.MeshStandardMaterial({ map: monTex, emissive: '#e8d9be', emissiveMap: monTex, emissiveIntensity: 0.42, roughness: 0.25 })));
   monScreen.position.set(recX + 0.72, 1.33, recZ - 0.10);
   monScreen.rotation.y = -0.35;
