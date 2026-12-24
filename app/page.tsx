@@ -547,6 +547,7 @@ export default function Museum() {
     let env: ReturnType<typeof createAlpineEnvironment> | null = null;
     let arch: ReturnType<typeof buildMuseumArchitecture> | null = null;
     let artworksSys: Awaited<ReturnType<typeof buildArtworksAndSculptures>> | null = null;
+    let copiesTimer = 0;
     let lighting: ReturnType<typeof createLightingSystem> | null = null;
     let shadersReady = false;
     let depot: Depot | null = null;
@@ -714,6 +715,10 @@ export default function Museum() {
         scene.add(artworksSys.group);
         setOrderedArt(artworksSys.paintings.map((p) => p.art));
         env.pavilion.setCollection(artworksSys.paintings.map((p) => p.art));
+        // Nobody sees the easels upstairs in the first seconds; the entrance comes first
+        copiesTimer = window.setTimeout(() => {
+          if (!disposed) arch?.paintCopies(artworksSys!.paintings.map((p) => ({ position: p.slot.position, src: p.art.thumb ?? p.art.src })));
+        }, 9000);
         artworksSys.pickables.push(env.pavilion.picture);
         const liftHit = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.5, 2.1), new THREE.MeshBasicMaterial({ visible: false }));
         liftHit.position.set(LIFT_ABOVE.x - 0.1, 1.25, LIFT_ABOVE.z - 0.15);
@@ -1552,6 +1557,7 @@ export default function Museum() {
 
     return () => {
       disposed = true;
+      window.clearTimeout(copiesTimer);
       cancelAnimationFrame(rafId);
       window.clearInterval(diagnosisTimer);
       diagnosis?.remove();

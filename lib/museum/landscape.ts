@@ -389,9 +389,15 @@ const GRASS_FRAGMENT = `${SHADOW_FRAGMENT_PARS}${OUTDOOR_GLSL}
 
 const ROCK_VERTEX = `${SHADOW_VERTEX_PARS}
   varying vec3 vWp, vN, vLp;
+  #ifdef PEBBLE
+    varying float vOwn;
+  #endif
   void main() {
     vec4 worldPosition = instanceMatrix * vec4( position, 1.0 );
     vWp = worldPosition.xyz; vLp = position;
+    #ifdef PEBBLE
+      vOwn = fract( sin( dot( instanceMatrix[3].xz, vec2( 12.99, 78.23 ) ) ) * 437.58 );
+    #endif
     vN = normalize( mat3( instanceMatrix ) * normal );
     vec3 transformedNormal = mat3( viewMatrix ) * vN;
     #include <shadowmap_vertex>
@@ -400,6 +406,9 @@ const ROCK_VERTEX = `${SHADOW_VERTEX_PARS}
 const ROCK_FRAGMENT = `${SHADOW_FRAGMENT_PARS}${OUTDOOR_GLSL}
   uniform sampler2D tRock;
   varying vec3 vWp, vN, vLp;
+  #ifdef PEBBLE
+    varying float vOwn;
+  #endif
   void main() {
     vec3 N = normalize( vN ), w = pow( abs( N ), vec3( 4.0 ) ); w /= w.x + w.y + w.z;
     vec3 p = vWp / 3.4;
@@ -411,6 +420,11 @@ const ROCK_FRAGMENT = `${SHADOW_FRAGMENT_PARS}${OUTDOOR_GLSL}
     albedo *= vec3( 1.10, 1.04, 0.94 ); // the sky already makes the shaded sides blue
     float moss = smoothstep( 0.45, 0.8, n.y ) * smoothstep( 0.48, 0.66, fine.r ) * smoothstep( -1.3, -0.8, vWp.y );
     albedo = mix( albedo, vec3( 0.060, 0.080, 0.022 ), moss * 0.8 );
+    #ifdef PEBBLE
+      // The lake brings limestone, granite, a little red radiolarite
+      vec3 own = vOwn < 0.45 ? vec3( 0.40, 0.385, 0.35 ) : vOwn < 0.72 ? vec3( 0.27, 0.27, 0.265 ) : vOwn < 0.88 ? vec3( 0.42, 0.35, 0.27 ) : vOwn < 0.95 ? vec3( 0.29, 0.19, 0.155 ) : vec3( 0.58, 0.56, 0.52 );
+      albedo = own * ( 0.78 + 0.3 * fine.g + 0.2 * r.b ) * ( 0.62 + 0.38 * smoothstep( -0.5, 0.3, vLp.y ) );
+    #endif
     albedo *= mix( 0.38, 1.0, smoothstep( -1.58, -1.38, vWp.y + ( fine.b - 0.5 ) * 0.12 ) );
     albedo = mix( albedo, vec3( 0.80, 0.83, 0.87 ), uSnow * smoothstep( 0.55, 0.8, n.y ) );
     float vis = smoothstep( 0.05, 0.9, dot( texture2D( tLight, terrainUv( vWp.xz ) ).rgb, uMood ) ) * getShadowMask();
@@ -782,6 +796,34 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
     set.forEach((m, i) => rocks.setMatrixAt(i, m));
     rocks.receiveShadow = true;
     plain(rocks).frustumCulled = true;
+  }
+
+  {
+    // Loose pebbles, thickest where the waves sort them; three sizes, none of them alike
+    const pebble = track(boulder(1));
+    const pebbleMat = track(outdoorMaterial(outdoor, { tRock: rockMat.uniforms.tRock }, { shadows: true, defines: { PEBBLE: '' }, vertexShader: ROCK_VERTEX, fragmentShader: ROCK_FRAGMENT }));
+    const at: THREE.Matrix4[] = [];
+    const want = compact ? 1300 : 4200;
+    for (let tries = 0; at.length < want && tries < want * 40; tries++) {
+      const island = tries % 4 === 3;
+      let x: number, z: number;
+      if (island) { const a = rand() * 6.283; [x, z] = toWorld(Math.sin(a) * (8.4 + rand() * 4), Math.cos(a) * (8.4 + rand() * 4.4)); }
+      else { x = (rand() < 0.5 ? -1 : 1) * (18.4 + rand() * rand() * 44); z = -30 - rand() * 26; }
+      const y = island ? ISLAND.floorY + islandHeight(...toLocal(x, z)) : field.at(x, z), off = Math.abs(y + 1.5);
+      if (y < -1.86 || y > -1.14 || rand() < off * 3.4) continue;
+      if (Math.sin(x * 0.9 + z * 0.4) + Math.sin(x * 2.3 - z * 1.7) * 0.6 < -0.9 + rand() * 1.1) continue; // they lie in drifts
+      const s = 0.018 + rand() * 0.032 + (rand() < 0.14 ? rand() * 0.09 : 0);
+      o.position.set(x, y + s * 0.05, z);
+      o.rotation.set((rand() - 0.5) * 0.5, rand() * 6.28, (rand() - 0.5) * 0.5);
+      o.scale.set(s * (0.9 + rand() * 0.8), s * (0.45 + rand() * 0.3), s * (0.9 + rand() * 0.5));
+      o.updateMatrix();
+      at.push(o.matrix.clone());
+    }
+    const drift = track(new THREE.InstancedMesh(pebble, pebbleMat, at.length));
+    at.forEach((m, i) => drift.setMatrixAt(i, m));
+    drift.receiveShadow = true;
+    drift.userData.skipLakeReflector = true;
+    plain(drift).frustumCulled = true;
   }
 
   // Bare, shaded earth where trunks and boulders meet the meadow

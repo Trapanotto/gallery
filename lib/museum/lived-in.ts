@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sortedBySize } from './small-things.ts';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { CATEGORIES, FURNITURE, PARTITION_WALLS, type FurnitureSpec } from './architecture-spec.ts';
+import { assetUrl } from '../assets.ts';
 import type { MaterialLibrary } from './materials.ts';
 
 /**
@@ -10,7 +11,7 @@ import type { MaterialLibrary } from './materials.ts';
  * reading tables, coats, bags, cups, a hang in progress. Each room is drawn in about ten calls,
  * because colour is carried by the vertices and all pieces share a few materials.
  */
-type Surface = 'cloth' | 'matte' | 'gloss' | 'wood' | 'brass' | 'dark' | 'shade' | 'shadow' | 'glow' | 'wear' | 'wear-dark' | 'grime' | 'wallgrime' | 'grille' | 'tapestry' | `rug${number}` | 'print' | 'guide' | 'lift';
+type Surface = 'cloth' | 'matte' | 'gloss' | 'wood' | 'brass' | 'dark' | 'shade' | 'shadow' | 'glow' | 'wear' | 'wear-dark' | 'grime' | 'wallgrime' | 'grille' | 'tapestry' | `rug${number}` | 'print' | 'guide' | 'lift' | 'copy';
 type Wing = FurnitureSpec['wing'];
 
 const TONES = {
@@ -257,6 +258,42 @@ function printTexture() {
   });
 }
 
+/** A copy in progress: charcoal outlines on a toned ground, colour as far as the painter came. */
+function paintCopy(ctx: CanvasRenderingContext2D, img: CanvasImageSource, x0: number, size: number, stage: number) {
+  const small = document.createElement('canvas'); small.width = small.height = size;
+  const s = small.getContext('2d', { willReadFrequently: true })!;
+  s.drawImage(img, 0, 0, size, size);
+  const src = s.getImageData(0, 0, size, size).data, out = ctx.createImageData(size, size), o = out.data;
+  const rand = seeded(91 + stage * 7), light = new Float32Array(size * size);
+  for (let i = 0; i < size * size; i++) light[i] = (src[i * 4] * 0.3 + src[i * 4 + 1] * 0.59 + src[i * 4 + 2] * 0.11) / 255;
+  const ground = [[214, 196, 164], [201, 178, 143], [222, 211, 190]][stage % 3];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = y * size + x, l = Math.max(x - 2, 0), r = Math.min(x + 2, size - 1), u = Math.max(y - 2, 0), d = Math.min(y + 2, size - 1);
+    const edge = Math.hypot(light[y * size + r] - light[y * size + l], light[d * size + x] - light[u * size + x]);
+    const grain = 0.82 + rand() * 0.36, line = Math.min(0.78, Math.max(0, edge - 0.09) * 2.6) * grain, tone = (1 - light[i]) * 0.2 * grain;
+    for (let c = 0; c < 3; c++) o[i * 4 + c] = ground[c] * (1 - line) * (1 - tone) + 30 * line;
+    o[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(out, x0, 0);
+  // Colour goes on in strokes: large ones everywhere it has been, small ones where it is finished
+  const front = (u: number, v: number) => (stage === 0 ? 0.62 - v : stage === 1 ? 0.95 - v * 0.6 - u * 0.62 : 0.3 - Math.hypot(u - 0.52, v - 0.44)) + 0.05 * Math.sin(u * 13 + v * 7) + 0.03 * Math.sin(u * 31 - v * 19);
+  ctx.save(); ctx.beginPath(); ctx.rect(x0, 0, size, size); ctx.clip(); ctx.lineCap = 'round';
+  for (const [n, w, need, alpha] of [[2600, 0.032, -0.02, 0.6], [5200, 0.014, 0.05, 0.8], [15000, 0.0065, 0.12, 0.9]]) {
+    for (let k = 0; k < n; k++) {
+      const u = rand(), v = rand();
+      if (front(u, v) < need + rand() * 0.07) continue;
+      const px = Math.min(size - 3, Math.floor(u * size)) + 1, py = Math.min(size - 3, Math.floor(v * size)) + 1, i = py * size + px;
+      const gx = light[i + 1] - light[i - 1], gy = light[Math.min(i + size, size * size - 1)] - light[Math.max(i - size, 0)];
+      const a = Math.hypot(gx, gy) > 0.02 ? Math.atan2(gx, -gy) : 0.5 + Math.sin(u * 5 + v * 3) * 0.6, len = w * size * (0.9 + rand());
+      const j = 0.93 + rand() * 0.14;
+      ctx.strokeStyle = `rgba(${src[i * 4] * j | 0},${src[i * 4 + 1] * j | 0},${src[i * 4 + 2] * j | 0},${alpha})`;
+      ctx.lineWidth = w * size * (0.6 + rand() * 0.5);
+      ctx.beginPath(); ctx.moveTo(x0 + px - Math.cos(a) * len / 2, py - Math.sin(a) * len / 2); ctx.lineTo(x0 + px + Math.cos(a) * len / 2, py + Math.sin(a) * len / 2); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 /** The plan of the house by the entrance: both floors, the names of the rooms, where one stands. */
 function guideTexture() {
   return canvasTexture(1448, 936, (ctx) => {
@@ -326,6 +363,8 @@ export interface LivedIn {
   oneiric: THREE.Group;
   outdoor: THREE.Group;
   sanctuary: THREE.Group;
+  /** Gives the easels the paintings they look at; the copies are as far as their painters got. */
+  paintCopies: (hung: Array<{ position: readonly number[]; src: string }>) => void;
   dispose: () => void;
 }
 
@@ -425,6 +464,8 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     }
   };
 
+  const PAINTS = ['#f1ede2', '#d9a11f', '#b9532a', '#8d1f22', '#1f3f93', '#2f86a8', '#2c6a4a', '#3f2c22'];
+  const copies: THREE.Matrix4[] = [];
   // ── Small things ────────────────────────────────────────────────────────────
   const COVERS = ['#26343f', '#7a3c2f', '#c9bda4', '#4d5a45', '#9c7a3e', '#33303a'];
   const books = (n: number) => {
@@ -641,14 +682,50 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     for (const [x, z, r, jacket] of seats) at(x, 0, z, () => chair(jacket), (z > 0 ? Math.PI : 0) + r);
     at(-1.86, 0, 0.8, () => toteBag('#9c8f72'), 1.9);
   };
-  const easel = (region: 'sketch' | 'sketch2') => {
-    shadow(1.1, 1.1);
+  const easel = (stage: number) => {
+    // A drop cloth, never quite square to the easel
+    at(0.05, 0, 0.42, () => {
+      const g = new THREE.PlaneGeometry(1.9, 1.75, 26, 24).rotateX(-Math.PI / 2), p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setXYZ(i, x + 0.03 * Math.sin(z * 5 + stage), 0.007 + 0.006 * Math.max(0, Math.sin(x * 7 + z * 3 + stage * 2)) * Math.max(0, Math.sin(z * 5 - x * 2)), z + 0.035 * Math.sin(x * 4 + stage * 1.7)); }
+      g.computeVertexNormals();
+      put(g, 'cloth', '#b9b0a0');
+      for (let k = 0; k < 34; k++) put(new THREE.CircleGeometry(0.004 + rand() * rand() * 0.022, 9).rotateX(-Math.PI / 2).translate((rand() - 0.5) * 1.1, 0.0145, (rand() - 0.6) * 0.9), 'matte', PAINTS[k % PAINTS.length]);
+    }, 0.12 - stage * 0.11);
+    shadow(1.1, 1.1, 0.016);
     for (const s of [-1, 1]) bar([s * 0.3, 0, 0.22], [s * 0.05, 1.72, -0.08], 0.014, 'wood');
     bar([0, 0, -0.5], [0, 1.6, -0.09], 0.014, 'wood');
     at(0, 0, 0.1, () => {
       box(0.62, 0.025, 0.06, 0, 0.8, 0.03, 'wood');
-      at(0, 1.16, -0.03, () => { box(0.56, 0.72, 0.012, 0, 0, 0, 'matte', '#8b6f4c'); print(region, new THREE.PlaneGeometry(0.5, 0.64).translate(0, 0, 0.008)); }, 0, -0.17);
+      at(0, 1.135, -0.03, () => {
+        box(0.64, 0.64, 0.02, 0, 0, 0, 'cloth', '#ddd2bb', 0.004);
+        for (const e of [-1, 1]) { box(0.035, 0.64, 0.016, e * 0.302, 0, -0.016, 'wood'); box(0.64, 0.035, 0.016, 0, e * 0.302, -0.016, 'wood'); }
+        const g = new THREE.PlaneGeometry(0.638, 0.638).translate(0, 0, 0.0108), uv = g.attributes.uv as THREE.BufferAttribute;
+        for (let i = 0; i < uv.count; i++) uv.setX(i, (uv.getX(i) * 0.992 + 0.004 + stage) / 3);
+        put(g, 'copy', '#ffffff', true);
+        copies[stage] = new THREE.Matrix4().copy(stack[stack.length - 1]);
+      }, 0, -0.17);
+      // Brushes and a rag on the ledge
+      for (let k = 0; k < 3; k++) { const x = -0.24 + k * 0.06; bar([x, 0.82, 0.045], [x + 0.19, 0.818, 0.05 + k * 0.004], 0.0035, 'gloss', ['#8c2f22', '#23333c', '#c08a3a'][k]); box(0.022, 0.008, 0.008, x + 0.2, 0.819, 0.05 + k * 0.004, 'matte', PAINTS[(k + stage) % PAINTS.length], 0.003); }
+      at(0.24, 0.812, 0.062, () => drape(0.13, 0.13, 0.03, ['#d8cdb8', '#a7b3b2', '#cdb9a0'][stage], 0.3, stage * 2));
     });
+  };
+  /** Everything a painter unpacks: a case of tubes, a palette, jars. */
+  const paintBox = (n: number) => {
+    box(0.42, 0.055, 0.3, 0, 0.0275, 0, 'wood', undefined, 0.004);
+    box(0.39, 0.004, 0.27, 0, 0.0565, 0, 'dark');
+    at(0, 0.055, -0.15, () => box(0.42, 0.3, 0.02, 0, 0.15, 0, 'wood', undefined, 0.004), 0, -0.24);
+    for (let i = 0; i < 9; i++) at(-0.165 + i * 0.041, 0.064, 0.05 + (rand() - 0.5) * 0.03, () => { box(0.022, 0.014, 0.085, 0, 0, 0, 'gloss', '#d9d6cc', 0.005); box(0.0225, 0.0145, 0.03, 0, 0.0002, 0.006, 'matte', PAINTS[(i + n) % PAINTS.length], 0.005); rod(0.006, 0.014, 0, -0.006, 0.05, 'dark'); }, (rand() - 0.5) * 0.5);
+    for (let i = 0; i < 5; i++) bar([-0.17 + i * 0.012, 0.064, -0.09 + i * 0.016], [0.1 + i * 0.02, 0.064, -0.1 + i * 0.016], 0.0035, 'gloss', ['#8c2f22', '#c08a3a', '#23333c'][i % 3]);
+  };
+  const palette = (n: number) => {
+    put(new THREE.CylinderGeometry(0.17, 0.17, 0.006, 40).scale(1.25, 1, 0.85).translate(0, 0.003, 0), 'gloss', '#9c6b3c');
+    PAINTS.forEach((c, i) => { const a = 2.5 + i * 0.52; put(new THREE.SphereGeometry(0.018 + rand() * 0.008, 12, 6).scale(1.1, 0.35, 0.9).translate(Math.cos(a) * 0.165, 0.008, Math.sin(a) * 0.108), 'gloss', c); });
+    for (let i = 0; i < 6; i++) put(new THREE.CircleGeometry(0.02 + rand() * 0.025, 12).rotateX(-Math.PI / 2).scale(1.5, 1, 0.7).translate((rand() - 0.4) * 0.16, 0.0066 + i * 0.0002, (rand() - 0.5) * 0.09), 'gloss', PAINTS[(i * 3 + n) % PAINTS.length]);
+  };
+  const brushJar = (n: number, tint: string) => {
+    put(new THREE.CylinderGeometry(0.042, 0.038, 0.11, 24, 1, true).translate(0, 0.055, 0), 'gloss', tint);
+    put(new THREE.CircleGeometry(0.04, 20).rotateX(-Math.PI / 2).translate(0, 0.07, 0), 'gloss', '#7d776a');
+    for (let i = 0; i < n; i++) { const a = rand() * 6.28, h = 0.2 + rand() * 0.09, x = Math.cos(a) * 0.05, z = Math.sin(a) * 0.05; bar([x * -0.4, 0.05, z * -0.4], [x, h, z], 0.0032, 'gloss', ['#8c2f22', '#c08a3a', '#23333c', '#4d5a45'][i % 4]); bar([x, h, z], [x * 1.15, h + 0.03, z * 1.15], 0.006, 'matte', i % 3 ? '#8a6a45' : PAINTS[i % PAINTS.length]); }
   };
   const stool = (color: string) => {
     shadow(0.65, 0.65);
@@ -711,8 +788,14 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
       box(f.w, 0.014, f.d, 0, 0.007, 0, 'cloth', '#2b2a28');
       for (const s of [-1, 1]) { box(f.w + 0.04, 0.018, 0.02, 0, 0.009, s * f.d / 2, 'brass'); box(0.02, 0.018, f.d, s * f.w / 2, 0.009, 0, 'brass'); }
     },
-    easel: (f) => easel((f.variant ?? 0) % 2 ? 'sketch2' : 'sketch'),
-    stool: (f) => { stool(['#8a4f35', '#4d5a45', '#b7a68c'][(f.variant ?? 0) % 3]); if ((f.variant ?? 0) === 1) at(0.36, 0, 0.1, () => toteBag('#6d7059'), 0.7); },
+    easel: (f) => {
+      const v = f.variant ?? 0;
+      easel(v);
+      if (v === 0) { at(0.72, 0.01, 0.25, () => paintBox(0), -0.5); at(-0.55, 0.012, 0.5, () => brushJar(7, '#9fb0ae'), 0); at(-0.66, 0.012, 0.36, () => rod(0.034, 0.13, 0, 0.065, 0, 'gloss', '#6a3f1a', 0.034, 20)); }
+      if (v === 1) { at(-0.7, 0.01, 0.35, () => paintBox(4), 0.6); at(0.6, 0.012, 0.42, () => palette(1), 0.4); at(0.62, 0.012, 0.1, () => brushJar(5, '#b98a5a')); }
+      if (v === 2) { at(0.62, 0.012, 0.35, () => toteBag('#8f6a3a'), 0.5); at(-0.6, 0.012, 0.3, () => brushJar(4, '#c9d3d1')); at(-0.62, 0.012, 0.55, openBook, 0.4); }
+    },
+    stool: (f) => { stool(['#8a4f35', '#4d5a45', '#b7a68c'][(f.variant ?? 0) % 3]); if (f.wing === 'helvetia' && f.variant === 0) at(0, 0.474, 0, () => palette(0), 0.8); if ((f.variant ?? 0) === 1) at(0.36, 0, 0.1, () => toteBag('#6d7059'), 0.7); },
     crate: () => {
       const w = 1.75, h = 1.7, d = 0.34;
       shadow(w + 0.9, d + 1.0);
@@ -1209,7 +1292,10 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
   grilleTex.repeat.set(16, 16);
   const cloth = track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, normalMap: weave, normalScale: new THREE.Vector2(0.32, 0.32), envMapIntensity: 0.55 }));
   const sheet = track(printTexture());
+  // Until the originals have arrived the canvases show their ground
+  const cell = 384, copyTex = track(canvasTexture(cell * 3, cell, (ctx) => { ['#d6c4a4', '#c9b28f', '#ded3be'].forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(i * cell, 0, cell, cell); }); }));
   const materials: Record<string, THREE.Material> = {
+    copy: track(new THREE.MeshStandardMaterial({ map: copyTex, roughness: 0.6, envMapIntensity: 0.5 })),
     cloth,
     matte: track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, envMapIntensity: 0.6 })),
     gloss: track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, envMapIntensity: 0.9 })),
@@ -1260,5 +1346,27 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     else mesh.userData.inFloorMirror = true;
     groups[wing].add(mesh);
   }
-  return { ...groups, dispose: () => disposables.forEach((d) => d.dispose()) };
+  let gone = false;
+  const paintCopies: LivedIn['paintCopies'] = (hung) => {
+    const taken = new Set<string>(), eye = new THREE.Vector3(), out = new THREE.Vector3();
+    copies.forEach((m, i) => {
+      eye.setFromMatrixPosition(m); out.set(0, 0, -1).transformDirection(m);
+      let best: string | null = null, score = Infinity;
+      for (const { position: [x, y, z], src } of hung) {
+        const dx = x - eye.x, dz = z - eye.z, d = Math.hypot(dx, dz), ahead = (dx * out.x + dz * out.z) / d;
+        if (Math.abs(y - eye.y) > 2 || ahead < 0.55 || taken.has(src) || d * (2.2 - ahead) >= score) continue;
+        best = src; score = d * (2.2 - ahead);
+      }
+      if (!best) return;
+      taken.add(best);
+      const img = new Image();
+      img.onload = () => {
+        if (gone) return;
+        paintCopy((copyTex.image as HTMLCanvasElement).getContext('2d')!, img, i * cell, cell, i);
+        copyTex.needsUpdate = true;
+      };
+      img.src = assetUrl(best);
+    });
+  };
+  return { ...groups, paintCopies, dispose: () => { gone = true; disposables.forEach((d) => d.dispose()); } };
 }

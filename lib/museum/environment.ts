@@ -840,21 +840,37 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   }
   // Lake and valley sides: the same stone, with tall bronze-framed blind windows
   const cladding = new Map<THREE.Material, THREE.BufferGeometry[]>();
-  // Drawn linen behind the panes: the sky lies on the glass by day, lamplight comes through at night
+  // Behind the panes, six ways of leaving a window: linen drawn, half drawn, a blind let down, a glimpse of the room
   const linen = document.createElement('canvas');
-  linen.width = 64; linen.height = 256;
+  linen.width = 768; linen.height = 512;
   const lin = linen.getContext('2d')!;
-  const fall = lin.createLinearGradient(0, 0, 0, 256);
-  for (const [at, v] of [[0, 255], [0.35, 205], [0.8, 135], [1, 95]]) fall.addColorStop(at, `rgb(${v},${v},${v})`);
-  lin.fillStyle = fall;
-  lin.fillRect(0, 0, 64, 256);
-  for (let i = 0; i < 64; i++) {
-    lin.fillStyle = `rgba(0,0,0,${0.16 + 0.16 * Math.sin(i * 0.9 + Math.sin(i * 0.31) * 2)})`;
-    lin.fillRect(i, 0, 1, 256);
+  for (let v = 0; v < 6; v++) {
+    const x0 = v * 128;
+    lin.save(); lin.beginPath(); lin.rect(x0, 0, 128, 512); lin.clip();
+    const room = lin.createLinearGradient(0, 0, 0, 512);
+    for (const [at, c] of [[0, '#e6d6b8'], [0.1, '#a99a80'], [0.4, '#6d6252'], [0.75, '#3d362d'], [1, '#241f1a']] as Array<[number, string]>) room.addColorStop(at, c);
+    lin.fillStyle = room; lin.fillRect(x0, 0, 128, 512);
+    lin.fillStyle = '#fff3d6'; lin.fillRect(x0 + 8 + v * 3, 26 + (v % 3) * 9, 104, 5); // the light slot in the ceiling
+    if (v % 2) { lin.fillStyle = '#4b3d28'; lin.fillRect(x0 + 34, 214, 62, 74); lin.fillStyle = ['#7d8a86', '#9a6a4a', '#5f7487'][(v - 1) / 2]; lin.fillRect(x0 + 38, 218, 54, 66); }
+    const curtain = (from: number, to: number, seed: number) => {
+      for (let x = from; x < to; x++) {
+        const u = x / 128, fold = Math.sin(x * 0.34 + Math.sin(x * 0.11 + seed) * 2.4) * 0.5 + Math.sin(x * 0.83 + seed * 3) * 0.22;
+        const g = lin.createLinearGradient(0, 0, 0, 512), l = 0.74 + fold * 0.2 - 0.04 * u;
+        for (const [at, k] of [[0, 1], [0.35, 0.86], [0.8, 0.6], [1, 0.44]]) g.addColorStop(at, `rgb(${246 * l * k | 0},${236 * l * k | 0},${214 * l * k | 0})`);
+        lin.fillStyle = g; lin.fillRect(x0 + x, 0, 1, 512 - Math.round(3 + 2 * Math.sin(x * 0.4 + seed)));
+      }
+    };
+    if (v === 0) curtain(0, 128, 1.3);
+    if (v === 1) { curtain(0, 40, 2.6); curtain(96, 128, 0.7); }
+    if (v === 2) { curtain(0, 60, 4.1); curtain(66, 128, 5.2); }
+    if (v === 3 || v === 5) { const h = v === 3 ? 300 : 170, g = lin.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#e9ddc4'); g.addColorStop(1, '#a4977e'); lin.fillStyle = g; lin.fillRect(x0, 0, 128, h); lin.fillStyle = '#5d5342'; lin.fillRect(x0, h, 128, 5); }
+    if (v === 4) curtain(0, 74, 3.3);
+    lin.restore();
   }
   const linenTex = new THREE.CanvasTexture(linen);
   linenTex.colorSpace = THREE.SRGBColorSpace;
-  const blindMat = new THREE.MeshStandardMaterial({ color: '#11161b', roughness: 0.12, metalness: 0.55, envMapIntensity: 1.1, emissiveMap: linenTex });
+  const blindMat = new THREE.MeshStandardMaterial({ color: '#46525b', roughness: 0.06, metalness: 1, envMapIntensity: 1.15, emissiveMap: linenTex });
+  let blindCount = 0;
   const clad = (w: number, x: number, z: number, turn: number, windows: number, withWall = true) => {
     const wall = new THREE.Object3D();
     const box = (bw: number, bh: number, bd: number, bx: number, by: number, bz: number, mat: THREE.Material) => {
@@ -872,6 +888,9 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     for (let i = 0; i < windows; i++) {
       const bx = ((i + 0.5) / windows - 0.5) * w;
       box(1.5, 6.5, 0.10, bx, 5.6, 0.20, blindMat);
+      const pane = cladding.get(blindMat)!.at(-1)!.attributes.uv, kind = [0, 2, 1, 3, 0, 4, 2, 5][blindCount++ * 3 % 8];
+      for (let q = 0; q < pane.count; q++) pane.setX(q, (kind + 0.01 + pane.getX(q) * 0.98) / 6);
+      box(1.5, 0.05, 0.10, bx, 6.9, 0.25, bronzeRailMat);
       for (const s of [-1, 1]) box(0.10, 6.7, 0.34, bx + s * 0.8, 5.6, 0.22, bronzeRailMat);
       box(1.7, 0.10, 0.34, bx, 8.95, 0.22, bronzeRailMat);
       box(1.9, 0.14, 0.44, bx, 2.27, 0.24, copingMat);
@@ -1669,8 +1688,8 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     vlPoints.visible = mood === 'evening';
     vlMat.opacity = mood === 'evening' ? 0.92 : 0.0;
     birdInst.visible = mood !== 'evening';
-    blindMat.emissive.set(mood === 'evening' ? '#ffb45e' : mood === 'golden' ? '#a08a86' : '#7f9db4');
-    blindMat.emissiveIntensity = mood === 'evening' ? 0.75 : 0.32;
+    blindMat.emissive.set(mood === 'evening' ? '#ffb45e' : mood === 'golden' ? '#a89484' : '#a3aaae');
+    blindMat.emissiveIntensity = mood === 'evening' ? 0.85 : 0.3;
 
     lake.forceNextRender?.();
     return { sunDir, sunColor, skyHorizon, skyZenith };

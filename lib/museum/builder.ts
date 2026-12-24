@@ -35,6 +35,8 @@ export interface BuiltArchitecture {
   foliage: FoliageSystem;
   /** Stands on the terrace; the environment takes it over, weather and all. */
   outdoorFurniture: THREE.Group;
+  /** Shows on the easels upstairs what their painters were copying. */
+  paintCopies: (hung: Array<{ position: readonly number[]; src: string }>) => void;
   sanctuary: SanctuarySystem;
   interactables: InteractiveTarget[];
   setCallbacks: (cbs: { onSfx?: (k: SoundEffectKind) => void; onToggleLights?: (zone: 'rotunda' | 'helvetia' | 'oneiric') => boolean; onOpenCatalog?: (id: string) => void }) => void;
@@ -652,7 +654,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     group.add(inst);
   };
   const columnStone = trackMat(mats.travertineSmooth.clone());
-  columnStone.color.set('#d0bf9f');
+  columnStone.color.set('#dcd4c4'); // paler than the walls behind them
   columnStone.map = null; // honed limestone drums; the flutes carry the relief
   columnStone.normalScale.set(0.14, 0.14);
   makeColInst(colBaseGeo, columnStone, 0.17, true, true);
@@ -1241,6 +1243,11 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   balShape.closePath();
   const balSlabGeo = trackGeo(new THREE.ExtrudeGeometry(balShape, { depth: 0.54, bevelEnabled: false }));
   balSlabGeo.rotateX(-Math.PI / 2);
+  {
+    // Extruded shapes are mapped in metres: bring them to the slab size of the walls
+    const uv = balSlabGeo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / SLABS, uv.getY(i) / SLABS);
+  }
   const balSlab = new THREE.Mesh(balSlabGeo, mats.travertineDark);
   balSlab.position.y = DIMENSIONS.MEZZ_Y - 0.54;
   balSlab.receiveShadow = true;
@@ -2783,6 +2790,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   return {
     group,
     outdoorFurniture: livedIn.outdoor,
+    paintCopies: livedIn.paintCopies,
     pools,
     floorReflectors,
     foliage,
