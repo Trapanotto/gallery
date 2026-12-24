@@ -48,6 +48,18 @@ export interface BuiltArchitecture {
 /**
  * Generates a true 3D 24-flute concave classical limestone column shaft with subtle entasis!
  */
+/** Round door pulls on standoffs, one on each side of a leaf that lies in the x–y plane. */
+function makePullBars(length = 1.1): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (const side of [-1, 1]) {
+    parts.push(new THREE.CylinderGeometry(0.015, 0.015, length, 14).translate(0, 0, side * 0.115));
+    for (const y of [-0.38, 0.38]) parts.push(new THREE.CylinderGeometry(0.009, 0.009, 0.07, 10).rotateX(Math.PI / 2).translate(0, y * length, side * 0.08));
+  }
+  const merged = mergeGeometries(parts)!;
+  parts.forEach((p) => p.dispose());
+  return merged;
+}
+
 function createFlutedColumnGeometry(topR: number, botR: number, height: number, flutes = 24): THREE.BufferGeometry {
   const segR = flutes * 4;
   const segH = 8;
@@ -274,7 +286,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     return mesh;
   };
 
-  const addContactShadow = (x: number, y: number, z: number, sx: number, sz: number) => {
+  const addContactShadow = (x: number, y: number, z: number, sx: number, sz: number, opacity = 0.72) => {
     const geo = trackGeo(new THREE.PlaneGeometry(sx, sz));
     geo.rotateX(-Math.PI / 2);
     const mat = trackMat(
@@ -282,7 +294,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         map: mats.contactShadowTex,
         transparent: true,
         depthWrite: false,
-        opacity: 0.72,
+        opacity,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
@@ -483,8 +495,9 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   brassCompassMat.clearcoat = 0.0;
   brassCompassMat.envMapIntensity = 0.35;
   brassCompassMat.polygonOffset = true;
-  brassCompassMat.polygonOffsetFactor = -3;
-  brassCompassMat.polygonOffsetUnits = -3;
+  brassCompassMat.roughness = 0.46;
+  brassCompassMat.polygonOffsetFactor = -6;
+  brassCompassMat.polygonOffsetUnits = -6;
   trackMat(brassCompassMat);
   const brassRingGeo = trackGeo(new THREE.RingGeometry(8.6, 8.69, 72));
   brassRingGeo.rotateX(-Math.PI / 2);
@@ -637,7 +650,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       return new THREE.Vector3(Math.cos(u) * rad, y, Math.sin(u) * rad);
     };
     const shell = { pos: [] as number[], uv: [] as number[] };
-    const wells = { pos: [] as number[], uv: [] as number[] };
+    const wells = { pos: [] as number[], uv: [] as number[], col: [] as number[] };
     type P = [number, number, number];
     const quad = (into: typeof shell, a: P, b: P, c: P, d: P) => {
       for (const [u, t, z] of [a, b, c, a, c, d]) {
@@ -646,13 +659,16 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         into.uv.push(u * 2.6, (t + z * 0.12) * 5.2);
       }
     };
-    const patch = (into: typeof shell, a: P, b: P, c: P, d: P, n: number) => {
+    // a–b is the outer edge of a face, c–d the inner; shade darkens the inner corners of each step
+    const patch = (into: typeof shell, a: P, b: P, c: P, d: P, n: number, shade: [number, number] = [1, 1]) => {
+      if (into === wells) for (let i = 0; i < n; i++) for (const s of [shade[0], shade[0], shade[1], shade[0], shade[1], shade[1]]) wells.col.push(s, s * 0.985, s * 0.96);
       const mix = (p: P, q: P, f: number): P => [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, p[2] + (q[2] - p[2]) * f];
       for (let i = 0; i < n; i++) quad(into, mix(a, b, i / n), mix(a, b, (i + 1) / n), mix(d, c, (i + 1) / n), mix(d, c, i / n));
     };
     const bay = (Math.PI * 2) / domeMeridians;
     const edges = Array.from({ length: rings + 1 }, (_, i) => T0 + (T1 - T0) * (1 - Math.pow(1 - i / rings, 1.18)));
-    const steps: Array<[number, number]> = [[0.13, 0], [0.13, 0.13], [0.21, 0.13], [0.21, 0.24], [0.29, 0.24], [0.29, 0.34]]; // [inset, depth]
+    const steps: Array<[number, number]> = [[0.13, 0], [0.135, 0.17], [0.21, 0.17], [0.215, 0.32], [0.29, 0.32], [0.295, 0.45], [0.38, 0.45]]; // [inset, depth]
+    const shades: Array<[number, number]> = [[1, 1], [0.95, 0.42], [0.42, 0.86], [0.80, 0.34], [0.34, 0.74], [0.68, 0.28], [0.28, 0.62]];
     const rosettes: THREE.Matrix4[] = [];
     for (let m = 0; m < domeMeridians; m++) {
       const u0 = m * bay, u1 = u0 + bay;
@@ -666,13 +682,13 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
           return [[u0 + du, t0 + lo, depth], [u1 - du, t0 + lo, depth], [u1 - du, t1 - hi, depth], [u0 + du, t1 - hi, depth]];
         };
         let outer: [P, P, P, P] = [[u0, t0, 0], [u1, t0, 0], [u1, t1, 0], [u0, t1, 0]];
-        for (const step of steps) {
+        for (const [si, step] of steps.entries()) {
           const inner = corner(step);
           const into = step === steps[0] ? shell : wells;
-          for (let e = 0; e < 4; e++) patch(into, outer[e], outer[(e + 1) % 4], inner[(e + 1) % 4], inner[e], 4);
+          for (let e = 0; e < 4; e++) patch(into, outer[e], outer[(e + 1) % 4], inner[(e + 1) % 4], inner[e], 4, shades[si]);
           outer = inner;
         }
-        patch(wells, outer[0], outer[1], outer[2], outer[3], 4);
+        patch(wells, outer[0], outer[1], outer[2], outer[3], 4, [0.62, 0.62]);
         const [c0, c1, c2, c3] = outer.map((c) => at(...c));
         const inward = c1.clone().sub(c0).cross(c3.clone().sub(c0)).normalize();
         const p = c0.clone().add(c1).add(c2).add(c3).multiplyScalar(0.25);
@@ -682,10 +698,13 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         rosettes.push(new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), inward), new THREE.Vector3(size, size, 1)));
       }
     }
-    for (const [part, mat] of [[shell, mats.travertine], [wells, mats.travertineDark]] as const) {
+    const wellStone = trackMat(mats.travertine.clone());
+    wellStone.vertexColors = true;
+    for (const [part, mat] of [[shell, mats.travertine], [wells, wellStone]] as const) {
       const g = trackGeo(new THREE.BufferGeometry());
       g.setAttribute('position', new THREE.Float32BufferAttribute(part.pos, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(part.uv, 2));
+      if (part === wells) g.setAttribute('color', new THREE.Float32BufferAttribute(wells.col, 3));
       g.computeVertexNormals();
       const mesh = new THREE.Mesh(g, mat);
       mesh.receiveShadow = true;
@@ -894,18 +913,30 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   curbBrass.position.y = 0.283;
   group.add(curbBrass);
   // Recessed slotted dark-bronze perimeter overflow drain grate ring (inspired by Afterlight pool coping detail!)
-  const drainRingGeo = trackGeo(new THREE.RingGeometry(DIMENSIONS.ROTUNDA_POOL_CURB_R - 0.04, DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.38, 96));
+  const drainRingGeo = trackGeo(new THREE.RingGeometry(DIMENSIONS.ROTUNDA_POOL_CURB_R - 0.04, DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.14, 128));
   drainRingGeo.rotateX(-Math.PI / 2);
-  const drainRingMat = trackMat(new THREE.MeshStandardMaterial({ color: '#6e675b', metalness: 0, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+  const drainRingMat = trackMat(new THREE.MeshStandardMaterial({ color: '#0f0e0d', metalness: 0, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
   const drainRing = new THREE.Mesh(drainRingGeo, drainRingMat);
   drainRing.position.y = 0.008;
   drainRing.receiveShadow = true;
   group.add(drainRing);
+  const slats = 420;
+  const slatInst = new THREE.InstancedMesh(trackGeo(new THREE.BoxGeometry(0.125, 0.006, 0.026)), mats.bronzeDark, slats);
+  const slatAt = new THREE.Object3D();
+  for (let i = 0; i < slats; i++) {
+    const a = (i / slats) * Math.PI * 2;
+    slatAt.position.set(Math.cos(a) * (DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.07), 0.012, Math.sin(a) * (DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.07));
+    slatAt.rotation.set(0, -a, 0);
+    slatAt.updateMatrix();
+    slatInst.setMatrixAt(i, slatAt.matrix);
+  }
+  slatInst.receiveShadow = true;
+  group.add(slatInst);
   // Rotunda Palladian Stone & Brass Floor Inlays (16 warm honed-stone keystones linked by a delicate brass ring + 16 brass compass diamonds!)
   const inlayStoneMat = trackMat(new THREE.MeshStandardMaterial({ color: '#8f8577', roughness: 0.78, metalness: 0.02, envMapIntensity: 0.25 }));
   const inlayKeyRingGeo = trackGeo(new THREE.RingGeometry(6.775, 6.825, 96));
   inlayKeyRingGeo.rotateX(-Math.PI / 2);
-  const inlayKeyRing = new THREE.Mesh(inlayKeyRingGeo, mats.brass);
+  const inlayKeyRing = new THREE.Mesh(inlayKeyRingGeo, brassCompassMat);
   inlayKeyRing.position.y = 0.0112;
   inlayKeyRing.receiveShadow = true;
   group.add(inlayKeyRing);
@@ -1224,8 +1255,9 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   ndPaneL.userData.skipGTAO = true;
   const ndFrameL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.10, 4.35, 0.10)), mats.bronzeDark);
   ndFrameL.position.set(3.1, 2.175, 0);
-  const ndHandleL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 0.95, 0.14)), mats.brass);
-  ndHandleL.position.set(2.96, 1.35, 0);
+  const pullGeo = trackGeo(makePullBars());
+  const ndHandleL = new THREE.Mesh(pullGeo, mats.brass);
+  ndHandleL.position.set(3.1, 1.35, 0);
   northDoorL.add(ndPaneL, ndFrameL, ndHandleL);
   group.add(northDoorL);
   const northDoorR = new THREE.Group();
@@ -1235,8 +1267,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   ndPaneR.userData.skipGTAO = true;
   const ndFrameR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.10, 4.35, 0.10)), mats.bronzeDark);
   ndFrameR.position.set(-3.1, 2.175, 0);
-  const ndHandleR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 0.95, 0.14)), mats.brass);
-  ndHandleR.position.set(-2.96, 1.35, 0);
+  const ndHandleR = new THREE.Mesh(pullGeo, mats.brass);
+  ndHandleR.position.set(-3.1, 1.35, 0);
   northDoorR.add(ndPaneR, ndFrameR, ndHandleR);
   group.add(northDoorR);
   let northOpen = false;
@@ -1249,13 +1281,20 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     addBox(4.8, DIMENSIONS.APSE_HEIGHT, 1.2, sx, DIMENSIONS.APSE_HEIGHT / 2, DIMENSIONS.APSE_Z_MIN, mats.travertineDark, true, true);
   }
   // Refined Swiss gunmetal-bronze frame material for crisp North window & courtyard mullions (zero crushed pure black!)
-  const anodizedFrameMat = trackMat(new THREE.MeshStandardMaterial({ color: '#3c424a', metalness: 0.62, roughness: 0.36, envMapIntensity: 1.05 }));
+  const anodizedFrameMat = trackMat(new THREE.MeshStandardMaterial({ color: '#3c424a', metalness: 0.62, roughness: 0.42, envMapIntensity: 1.05 }));
+  anodizedFrameMat.userData.skipAutoPbr = true; // smooth anodising: an added grain reads as timber in low sun
   // Vertical mullions (depth 0.26) & Horizontal transoms (depth 0.21 -> ZERO intersection Z-fighting!)
-  for (const mx of [-9.6, -6.4, -3.2, 3.2, 6.4, 9.6]) {
+  // Jambs against the piers and a floor track close the frame
+  for (const sx of [-1, 1]) {
+    addBox(0.12, 13.2, 0.30, sx * 9.34, 6.6, DIMENSIONS.APSE_Z_MIN, anodizedFrameMat, true, false);
+    addBox(6.2, 0.10, 0.30, sx * 6.3, 0.05, DIMENSIONS.APSE_Z_MIN, anodizedFrameMat, true, false);
+  }
+  addBox(6.4, 0.012, 0.16, 0, 0.004, DIMENSIONS.APSE_Z_MIN, anodizedFrameMat, false, false);
+  for (const mx of [-6.4, -3.2, 3.2, 6.4]) {
     addBox(0.14, 13.2, 0.26, mx, 6.6, DIMENSIONS.APSE_Z_MIN, anodizedFrameMat, true, false);
   }
   for (const my of [4.4, 8.8, 13.1]) {
-    addBox(20.4, 0.16, 0.21, 0, my, DIMENSIONS.APSE_Z_MIN, anodizedFrameMat, true, false);
+    addBox(18.68, 0.16, 0.21, 0, my, DIMENSIONS.APSE_Z_MIN, anodizedFrameMat, true, false);
   }
 
   // Twin Monumental Straight-Run Stone Staircases built as SINGLE clean extruded stepped profiles (56 -> 2 draw calls, ZERO Z-fighting!)
@@ -1909,8 +1948,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   ctDoorPane.userData.skipGTAO = true;
   const ctDoorFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.10, 3.56, 0.12)), mats.bronzeDark);
   ctDoorFrame.position.set(2.3, 1.78, 0);
-  const ctHandle = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 0.72, 0.16)), mats.brass);
-  ctHandle.position.set(2.14, 1.25, 0);
+  const ctHandle = new THREE.Mesh(pullGeo, mats.brass);
+  ctHandle.position.set(2.26, 1.25, 0);
   courtyardDoorPivot.add(ctDoorPane, ctDoorFrame, ctHandle);
   group.add(courtyardDoorPivot);
   let courtyardOpen = true;
@@ -2209,7 +2248,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     tBase.userData.skipReflector = tLeg.userData.skipReflector = tTop.userData.skipReflector = tRim.userData.skipReflector = true;
     targetGrp.add(tBase, tLeg, tTop, tRim);
     addCatalogStack(tx + 0.14, 0.405, tz - 0.06, 0.4);
-    addContactShadow(tx, 0, tz, 1.5, 1.5);
+    addContactShadow(tx, 0, tz, 2.3, 2.3, 1);
+    addContactShadow(tx, 0.001, tz, 1.2, 1.2, 1);
   }
 
   // 5. Recessed Ceiling Track Downlights, Brass Sprinkler Rosettes & Flush Brass Floor Data Boxes (instanced + skipReflector!)
@@ -2340,16 +2380,20 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     })
     .catch(() => {});
 
+  const groundChair = (x: number, z: number) => {
+    addContactShadow(x, 0, z, 1.9, 1.9, 1);
+    addContactShadow(x, 0.001, z, 1.15, 1.15, 1);
+  };
   loadPHModel('mid_century_lounge_chair', { targetHeight: 0.84, castShadow: true })
     .then((proto) => {
       for (const [cx, cz, ry] of [[-7.6, 13.0, Math.PI * 0.78], [7.6, 13.0, -Math.PI * 0.78]]) {
-        const ch = proto.clone(true); ch.position.set(cx, 0, cz); ch.rotation.y = ry; group.add(ch);
+        const ch = proto.clone(true); ch.position.set(cx, 0, cz); ch.rotation.y = ry; group.add(ch); groundChair(cx, cz);
       }
       for (const [cx, cz, ry] of [[-27.2, -9.8, 0.35], [-27.2, -2.2, Math.PI - 0.35]]) {
-        const ch = proto.clone(true); ch.position.set(cx, 0, cz); ch.rotation.y = ry; helvetiaPropsGroup.add(ch);
+        const ch = proto.clone(true); ch.position.set(cx, 0, cz); ch.rotation.y = ry; helvetiaPropsGroup.add(ch); groundChair(cx, cz);
       }
       for (const [cx, cz, ry] of [[27.2, -9.8, -0.35], [27.2, -2.2, Math.PI + 0.35]]) {
-        const ch = proto.clone(true); ch.position.set(cx, 0, cz); ch.rotation.y = ry; oneiricPropsGroup.add(ch);
+        const ch = proto.clone(true); ch.position.set(cx, 0, cz); ch.rotation.y = ry; oneiricPropsGroup.add(ch); groundChair(cx, cz);
       }
     })
     .catch(() => {});

@@ -123,8 +123,8 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     field,
     compact,
     // Dwarf spruces in the stone planters on the terrace and the plaza
-    potted: [-10.8, 10.8].flatMap((x) => [[x - 0.52, 0.55, -46.8, 0.17], [x + 0.55, 0.55, -46.8, 0.13]])
-      .concat([-15.2, 15.2].flatMap((x) => [[x - 0.5, 0.0, 42.5, 0.24], [x + 0.5, 0.0, 42.5, 0.19]])) as Array<[number, number, number, number]>,
+    potted: [-10.8, 10.8].flatMap((x) => [[x - 0.52, 0.60, -46.8, 0.98], [x + 0.55, 0.60, -46.8, 0.76]])
+      .concat([-15.2, 15.2].flatMap((x) => [[x - 0.5, 0.02, 42.5, 1.16], [x + 0.5, 0.02, 42.5, 0.92]])) as Array<[number, number, number, number]>,
   });
   group.add(landscape.group);
   const weather = (root: THREE.Object3D) => weatherExterior(root, landscape.uniforms.uSnow as THREE.IUniform<number>, landscape.uniforms.tNoise.value as THREE.Texture);
@@ -1538,11 +1538,25 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     onInteract: () => {
       extLampsOn = !extLampsOn;
       extSconceGlowMat.emissiveIntensity = extLampsOn ? 1.4 : 0.02;
-      bollardGlowMat.emissiveIntensity = extLampsOn ? 1.5 : 0.05;
+      applyLamps();
       onEnvSfx?.('switch');
     },
   });
 
+  // Light the lamps throw on the paving
+  const poolCan = document.createElement('canvas');
+  poolCan.width = poolCan.height = 256;
+  const poolCtx = poolCan.getContext('2d')!;
+  const poolGrad = poolCtx.createRadialGradient(128, 128, 0, 128, 128, 128);
+  for (const [at, v] of [[0, 1], [0.12, 0.86], [0.28, 0.5], [0.5, 0.2], [0.75, 0.05], [1, 0]]) poolGrad.addColorStop(at, `rgba(${v * 255},${v * 255},${v * 255},1)`);
+  poolCtx.fillStyle = poolGrad;
+  poolCtx.fillRect(0, 0, 256, 256);
+  const lampPoolMat = new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(poolCan), color: '#ffab5c', transparent: true, opacity: 0, depthWrite: false,
+    blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  });
+  const lampPoolGeo = new THREE.PlaneGeometry(9, 9).rotateX(-Math.PI / 2);
+  const plazaLights: THREE.PointLight[] = [];
   // Sleek Swiss-Modern Dark-Bronze Architectural Light Columns flanking South Plaza (clear of fountain sightline!)
   for (const [lx, lz] of [[-12.6, 32.0], [13.8, 32.5], [-17.5, 42.5], [17.5, 42.5]]) {
     const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.20, 0.34), copingMat);
@@ -1555,15 +1569,39 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     const cap = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 0.28), bronzeRailMat);
     cap.position.set(lx, 2.90, lz);
     group.add(plinth, shaft, diffuser, cap);
+    const pool = new THREE.Mesh(lampPoolGeo, lampPoolMat);
+    pool.position.set(lx, -0.585, lz);
+    pool.userData.skipGTAO = true;
+    group.add(pool);
+    if (lz < 40) {
+      const light = new THREE.PointLight('#ffb566', 0, 11, 1.8);
+      light.position.set(lx, 2.55, lz);
+      plazaLights.push(light);
+    }
   }
 
   moveRange(southMarkB, southOutdoorGroup);
   // Twin dark-stone architectural terrace planters with 3D dwarf alpine pines flanking the vista
   const planterGeo = new THREE.BoxGeometry(2.4, 0.65, 1.4);
+  const potSoilMat = new THREE.MeshStandardMaterial({ color: '#241b13', roughness: 1 });
+  // Raised stone rim with earth between, instead of a solid block
+  const fillPlanter = (x: number, top: number, z: number) => {
+    const soil = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.03, 1.22), potSoilMat);
+    soil.position.set(x, top + 0.012, z);
+    soil.receiveShadow = true;
+    group.add(soil);
+    for (const [w, d, dx, dz] of [[2.4, 0.1, 0, 0.65], [2.4, 0.1, 0, -0.65], [0.1, 1.2, 1.15, 0], [0.1, 1.2, -1.15, 0]]) {
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(w, 0.09, d), copingMat);
+      rim.position.set(x + dx, top + 0.045, z + dz);
+      rim.castShadow = rim.receiveShadow = true;
+      group.add(rim);
+    }
+  };
   for (const sx of [-10.8, 10.8]) {
     const planter = new THREE.Mesh(planterGeo, copingMat);
     planter.position.set(sx, 0.28, -46.8);
     group.add(planter);
+    fillPlanter(sx, 0.605, -46.8);
   }
 
   const dummy = new THREE.Object3D();
@@ -1651,6 +1689,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     const planter = new THREE.Mesh(planterGeo, copingMat);
     planter.position.set(sx, -0.30, 42.5);
     group.add(planter);
+    fillPlanter(sx, 0.025, 42.5);
   }
 
   // Outdoor Weather Particles (1,600 fine delicate depth-varied snowflakes / fireflies!)
@@ -1709,10 +1748,22 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   southOutdoorGroup.traverse((o) => { o.userData.skipLakeReflector = true; });
   southOutdoorGroup.userData.skipLakeReflector = true;
   group.add(northPierGroup, southOutdoorGroup, extDomeGroup);
+  // Lights stay out of the groups that get hidden: a changing light count rebuilds every shader
+  group.add(...plazaLights);
 
   let weatherMode: WeatherMode = 'clear';
   let currentMoodKey: LightingMood = 'morning';
   let allowPlazaButterflies = true;
+
+  function applyLamps(): void {
+    const byDay = currentMoodKey === 'morning' && weatherMode === 'clear';
+    const night = currentMoodKey === 'evening';
+    const level = !extLampsOn ? 0 : byDay ? 0.1 : night ? 1 : 0.55;
+    bollardGlowMat.emissiveIntensity = 0.04 + level * 2.6;
+    for (const l of bollardLights) l.intensity = 0.3 + level * 8;
+    for (const l of plazaLights) l.intensity = byDay ? 0 : level * 26;
+    lampPoolMat.opacity = byDay ? 0 : level * (night ? 0.30 : 0.10);
+  }
 
   const applyWeatherVisuals = () => {
     const isSnow = weatherMode === 'snow';
@@ -1720,9 +1771,8 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     snowTrimGroup.visible = isSnow;
     plazaBfInst.visible = allowPlazaButterflies && weatherMode === 'clear' && currentMoodKey !== 'evening';
     landscape.setWeather(weatherMode);
-    const lampsByDay = currentMoodKey === 'morning' && weatherMode === 'clear';
-    bollardGlowMat.emissiveIntensity = lampsByDay ? 0.12 : 1.5;
-    for (const l of bollardLights) l.intensity = lampsByDay ? 0.7 : 6;
+    applyLamps();
+    terraceMat.color.set(currentMoodKey === 'evening' ? '#a7a7ac' : '#ffffff'); // moonlit paving stays below the sky
     boatSnowGroup.visible = isSnow && !boatUndocked;
     if (isSnow) {
       const snow = getPierSnow();

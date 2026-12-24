@@ -6,7 +6,7 @@ import {
   applyOutdoorMood, createOutdoorUniforms, outdoorMaterial, type OutdoorUniforms,
 } from './outdoor-shading.ts';
 import { textures } from './texture-stream.ts';
-import { FAR_VIEWS, TREE_KINDS, seeded } from './tree-geometry.ts';
+import { FAR_VIEWS, TREE_KINDS, buildSpruce, seeded } from './tree-geometry.ts';
 
 const { size: SIZE, x0: X0, z0: Z0, lakeY: LAKE_Y } = TERRAIN;
 const HEIGHT_PX = 512;
@@ -132,12 +132,21 @@ function terrainMaterial(outdoor: OutdoorUniforms): THREE.ShaderMaterial {
         // Rock: large broken faces, fine joints up close
         vec3 w = pow( abs( N ), vec3( 5.0 ) ); w /= w.x + w.y + w.z;
         vec3 tilt = vec3( vWp.x, vWp.y * 1.15 + vWp.x * 0.16 + vWp.z * 0.07, vWp.z );
-        vec3 rA = rockAt( tilt / 74.0, w ), rB = rockAt( tilt / 12.0, w );
-        float tone = rA.b * 0.62 + rB.b * 0.38;
-        vec2 bump = ( rA.rg - 0.5 ) * 1.6 + ( rB.rg - 0.5 ) * 1.25;
+        // Seen across the lake one scale would repeat like cloth: bend the lookup, lay a
+        // turned and a much larger copy over it, and let the finest joints go
+        float wide = smoothstep( 120.0, 380.0, dist );
+        vec3 bend = texture2D( tNoise, vWp.xz * 0.0052 + vWp.y * 0.0031 ).rgb - 0.5;
+        tilt += bend * 46.0;
+        vec3 turned = vec3( tilt.x * 0.80 - tilt.y * 0.60, tilt.x * 0.60 + tilt.y * 0.80, tilt.z * 0.86 + tilt.y * 0.51 );
+        vec3 rA = rockAt( tilt / 74.0, w ), rB = rockAt( tilt / 12.0, w ), rC = rockAt( turned / 213.0, w );
+        float tone = mix( rA.b * 0.62 + rB.b * 0.38, rC.b * 0.62 + rA.b * 0.30 + rB.b * 0.08, wide );
+        vec2 bump = ( rA.rg - 0.5 ) * mix( 1.6, 1.05, wide ) + ( rB.rg - 0.5 ) * mix( 1.25, 0.25, wide ) + ( rC.rg - 0.5 ) * 1.5 * wide;
         vec3 T = normalize( cross( vec3( 0.0, 1.0, 0.0 ), N ) + vec3( 1e-4, 0.0, 0.0 ) ), B = cross( N, T );
         vec3 rockN = normalize( N + T * bump.x + B * bump.y );
         vec3 rock = mix( vec3( 0.088, 0.090, 0.094 ), vec3( 0.385, 0.378, 0.362 ), smoothstep( 0.27, 0.74, tone ) );
+        // Water runs darker down the fall line; far faces keep to a narrower range
+        float streak = texture2D( tNoise, vec2( dot( vWp.xz, normalize( vec2( -N.z, N.x ) + 1e-4 ) ) * 0.021, vWp.y * 0.0036 ) ).g;
+        rock = mix( rock, mix( vec3( 0.168, 0.170, 0.174 ), vec3( 0.330, 0.324, 0.312 ), smoothstep( 0.30, 0.70, tone * 0.6 + streak * 0.4 ) ), wide );
         rock = mix( rock, rock * vec3( 1.12, 0.99, 0.84 ), smoothstep( 0.45, 0.75, n1.g ) * 0.55 );
 
         // Meadow up close is a carpet of blades, further away only its colour
@@ -178,7 +187,7 @@ function terrainMaterial(outdoor: OutdoorUniforms): THREE.ShaderMaterial {
         vis = smoothstep( 0.02, 0.98, vis );
         if ( dist < 220.0 ) vis *= getShadowMask();
         float ao = mix( 0.35, 1.0, cover.b * cover.b ) * mix( 1.0, 0.45, litter );
-        ao *= mix( 1.0, 0.55 + 0.75 * tone, rocky * ( 1.0 - snow ) );
+        ao *= mix( 1.0, 0.55 + 0.75 * tone, rocky * ( 1.0 - snow ) * ( 1.0 - wide ) );
         vec3 col = albedo * ( uSun * vis * max( dot( n, uSunDir ), 0.0 ) * mix( 1.0, 0.6, litter ) + skyAmbient( n ) * ao * 1.3 );
         col += albedo * uSun * vis * 0.05 * ( 1.0 - rocky );
         gl_FragColor = vec4( aerial( col, vWp ), 1.0 );
@@ -226,11 +235,13 @@ const FAR_FRAGMENT = /* glsl */ `
     float lod = log2( max( length( gx ), length( gy ) ) * 1536.0 );
     // No two crowns share an outline: boughs are missing here and there
     float torn = ( texture2D( tNoise, vec2( vUv.x * 0.55, y * 1.5 ) + vTint.xy * 13.0 ).r - 0.5 ) * smoothstep( 0.10, 0.42, abs( vUv.x - 0.5 ) * 2.0 + 0.08 );
-    if ( d.b - max( torn, 0.0 ) * ( vUv.y > 3.5 ? 0.6 : 1.5 ) < mix( 0.46, 0.27, clamp( lod * 0.4, 0.0, 1.0 ) ) ) discard;
+    if ( d.b - max( torn, 0.0 ) * ( vUv.y > 3.5 ? 0.25 : 1.5 ) < mix( 0.46, 0.27, clamp( lod * 0.4, 0.0, 1.0 ) ) ) discard;
     vec3 albedo = mix( textureGrad( tFar, a, gx, gy ).rgb, textureGrad( tFar, b, gx, gy ).rgb, vBlend );
     vec3 nv = vec3( d.rg * 2.0 - 1.0, 0.0 ); nv.z = sqrt( max( 0.0, 1.0 - dot( nv.xy, nv.xy ) ) );
     vec3 n = normalize( vRight * nv.x + vec3( 0.0, nv.y, 0.0 ) + vTo * nv.z );
     albedo *= vTint.x * mix( vec3( 1.0 ), vec3( 1.22, 1.02, 0.72 ), vTint.y );
+    // Conifers: less teal, darker skirts, no two quite the same green
+    if ( vUv.y < 3.5 ) albedo = mix( vec3( dot( albedo, vec3( 0.3, 0.6, 0.1 ) ) ), albedo, 0.80 ) * mix( vec3( 1.16, 0.98, 0.78 ), vec3( 0.96, 0.95, 0.92 ), vTint.y * 2.2 );
     // Broadleaf crowns towards olive, so they sit in the forest instead of glowing in front of it
     if ( vUv.y > 3.5 ) albedo = mix( vec3( dot( albedo, vec3( 0.3, 0.6, 0.1 ) ) ), albedo, 0.70 ) * vec3( 0.86, 0.76, 0.80 );
     if ( uSnow > 0.0 ) {
@@ -472,6 +483,7 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
   const nearCap = compact ? 26 : 70;
   const trees = TREE_KINDS.map((k) => k.build());
   trees.forEach((t) => { track(t.foliage); track(t.wood); });
+  let potMaterials: { leaf: THREE.Material; wood: THREE.Material; depth: THREE.Material } | undefined;
   const near = TREE_KINDS.map((kind, i) => {
     const px = kind.card === 'spruce' ? 1024 : 512;
     const leafMaps = {
@@ -501,10 +513,32 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
       plain(mesh);
       return mesh;
     };
+    if (i === 1) potMaterials = { leaf, wood, depth };
     const foliage = make(trees[i].foliage, leaf);
     foliage.customDepthMaterial = depth;
     return [foliage, make(trees[i].wood, wood)];
   });
+
+  // Planter spruces are grown at their real size: many short sprays, not a shrunken forest tree
+  if (potMaterials) {
+    const dwarf = buildSpruce({ seed: 301, height: 2.0, radius: 0.60, whorl: compact ? 0.13 : 0.085, bare: 0.17, dense: true });
+    const o = new THREE.Object3D();
+    const tint = new THREE.Color();
+    for (const [g, m] of [[track(dwarf.foliage), potMaterials.leaf], [track(dwarf.wood), potMaterials.wood]] as const) {
+      const mesh = track(new THREE.InstancedMesh(g, m, potted.length));
+      potted.forEach(([x, y, z, s], i) => {
+        o.position.set(x, y, z);
+        o.rotation.set(0, x + z, 0);
+        o.scale.set(s, s * (i % 2 ? 0.94 : 1.05), s);
+        o.updateMatrix();
+        mesh.setMatrixAt(i, o.matrix);
+        mesh.setColorAt(i, tint.setRGB(0.96 + (i % 3) * 0.05, 0.90 + (i % 2) * 0.05, 0.74));
+      });
+      mesh.castShadow = mesh.receiveShadow = true;
+      if (m === potMaterials.leaf) mesh.customDepthMaterial = potMaterials.depth;
+      plain(mesh);
+    }
+  }
 
   const quad = new THREE.InstancedBufferGeometry();
   quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
@@ -668,11 +702,14 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
         const leafy = y < 26 ? 0.34 * (1 - y / 26) : 0;
         // Stands of similar age, broken by clearings and old giants
         const stand = Math.sin(x * 0.031 + Math.sin(z * 0.023) * 2.1) * Math.sin(z * 0.037 + Math.sin(x * 0.019) * 1.7);
-        if (stand < -0.72 && r() < 0.8) continue;
+        if (stand < -0.60 && r() < 0.88) continue;
+        // The wood thins out and breaks into groups towards the treeline
+        if (y > 70 && Math.sin(x * 0.083 + z * 0.041) + Math.sin(z * 0.097 - x * 0.036) < (y - 105) / 26) continue;
         if (y > 118 && r() < (y - 118) / 30) continue;
         const pickOf = r() + stand * 0.25;
         const kind = r() < leafy * (stand > 0.3 ? 1.7 : 0.6) ? 4 + (r() < 0.5 ? 1 : 0) : pickOf < 0.26 ? 3 : pickOf < 0.52 ? 0 : pickOf < 0.78 ? 2 : 1;
-        const grown = 0.50 + 0.22 * (stand + 1) + r() * r() * 0.75;
+        const old = r();
+        const grown = 0.40 + 0.24 * (stand + 1) + old * old * old * 1.05;
         add(x, z, kind, grown * (away > 430 ? 1.2 : 1) * THREE.MathUtils.lerp(1, 0.62, THREE.MathUtils.smoothstep(y, 60, 125)));
       }
     }
@@ -681,8 +718,7 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
     const feet: Array<[number, number, number]> = spots.map((m) => [m.elements[12], m.elements[14], Math.hypot(m.elements[0], m.elements[2]) * 1.35]);
     const color = new THREE.Color();
     TREE_KINDS.forEach((_, kind) => {
-      const pots = kind === 1 ? potted : [];
-      const pick = list.filter((t) => t.kind === kind && t.d < (compact ? 24 : 40)).sort((a, b) => a.d - b.d).slice(0, nearCap - pots.length);
+      const pick = list.filter((t) => t.kind === kind && t.d < (compact ? 24 : 40)).sort((a, b) => a.d - b.d).slice(0, nearCap);
       const [foliage, wood] = near[kind];
       const place = (i: number, x: number, y: number, z: number, s: number, rot: number, shade: number, warm: number) => {
         o.position.set(x, y, z);
@@ -693,9 +729,8 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
         for (const m of [foliage, wood]) { m.setMatrixAt(i, o.matrix); m.setColorAt(i, color); }
       };
       pick.forEach((t, i) => { taken.add(t); feet.push([t.x, t.z, (kind < 4 ? 1.9 : 1.15) * t.s]); place(i, t.x, t.y, t.z, t.s, t.rot, t.shade, t.warm); });
-      pots.forEach(([x, y, z, s], i) => place(pick.length + i, x, y, z, s, x + z, 1, 0.1));
       for (const m of [foliage, wood]) {
-        m.count = pick.length + pots.length;
+        m.count = pick.length;
         m.instanceMatrix.needsUpdate = true;
         m.instanceColor!.needsUpdate = true;
       }

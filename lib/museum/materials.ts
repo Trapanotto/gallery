@@ -365,14 +365,12 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
       color: '#3a3835',
       emissive: '#100f0e',
       emissiveIntensity: 0.45,
-      normalMap: brushedMetalNorm,
-      normalScale: new THREE.Vector2(0.07, 0.07),
-      roughnessMap: brushedMetalRough,
       metalness: 0.84,
-      roughness: 0.34,
+      roughness: 0.44,
       envMapIntensity: 1.0,
     }),
   );
+  bronzeDark.userData.skipAutoPbr = true; // blackened and waxed: a grain map read as timber
   const brass = track(
     new THREE.MeshPhysicalMaterial({
       color: '#cfa660',

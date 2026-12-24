@@ -313,7 +313,7 @@ export function createLightingSystem(
   // Subtle warm-neutral uplight fills under Oneiric GF perimeter + rebalanced lateral partition flank bounce (secondary lights toggle on Mid/Mobile!)
   const secondaryFillLights: THREE.PointLight[] = [];
   for (const [ox, oz] of [[24, 5], [48, 5], [24, -17], [48, -17]]) {
-    secondaryFillLights.push(addPoint('#d4c6b2', 11, 24, ox, 4.4, oz, 1.5));
+    secondaryFillLights.push(addPoint('#d4c6b2', 7.5, 24, ox, 2.7, oz, 1.5));
   }
   secondaryFillLights.push(addPoint('#d8cbb8', 9, 18, 27.2, 3.0, -4.5, 1.6));
   secondaryFillLights.push(addPoint('#d8cbb8', 5, 18, 43.2, 3.0, -7.5, 1.6));
@@ -350,7 +350,7 @@ export function createLightingSystem(
   makeArea('#ffebd0', 1.4, 9.0, 4.5, 0, 0.05, 20.6, 0, 5.6, 20.6); // Warm limestone soffit bounce in Entry Portico
   const wcMirrorArea = makeArea('#ffdfb2', 2.4, 2.2, 2.4, 11.8, 2.55, 24.3, 11.8, 1.6, 20.5);
   // Soft wide backlit architectural niche RectAreaLight (zero fuzzy point-light orb in WC mirror!)
-  makeArea('#ffdfb0', 2.4, 1.7, 3.4, 11.8, 2.4, 17.42, 11.8, 2.4, 17.0);
+  makeArea('#ffdfb0', 0.7, 1.7, 3.4, 11.8, 2.4, 17.42, 11.8, 2.4, 17.0);
   const vaultArea = makeArea('#ffd794', 2.6, 5.2, 5.2, -13.2, 5.1, 20.9, -13.2, 1.0, 20.9);
   // Soft wide grazing wall-washers in Secret Vault (eliminates bare white-blue glare orbs!)
   makeArea('#d6dfec', 2.6, 5.6, 4.0, -13.2, 2.8, 22.8, -13.2, 2.8, 25.0);
@@ -452,6 +452,49 @@ export function createLightingSystem(
   let currentMood: LightingMood = 'morning';
   let moodBaseExposure = 0.96;
 
+  const showFillLights = (on: boolean) => { for (const l of secondaryFillLights) l.visible = on; };
+
+  /** Starts every scene program for the lights now visible and waits, off the main thread, until all are linked. */
+  const compileScene = async (onProgress?: (fraction: number) => void, afterStart?: () => void) => {
+    // Programs are keyed by output target (tone mapping, colour space), so
+    // compile against the HDR target the scene is actually drawn into.
+    const previousTarget = renderer.getRenderTarget();
+    renderer.setRenderTarget(scenePass.sceneRT);
+    renderer.compile(scene, camera);
+    renderer.setRenderTarget(previousTarget);
+    afterStart?.();
+    const programs = (renderer.info.programs ?? []) as unknown as Array<{ isReady?: () => boolean }>;
+    const pending = new Set(programs.filter((p) => p.isReady));
+    const total = Math.max(1, pending.size);
+    const deadline = performance.now() + 45000;
+    while (pending.size > 0 && performance.now() < deadline) {
+      for (const p of pending) if (p.isReady!()) pending.delete(p);
+      onProgress?.(1 - pending.size / total);
+      if (pending.size > 0) await new Promise((r) => setTimeout(r, 16));
+    }
+    return pending.size === 0;
+  };
+
+  // The number of lights is part of every program. Flipping it on the spot would rebuild
+  // them all inside one frame (half a minute on some machines), so the picture keeps its
+  // present lights until the other set of programs is ready.
+  let sceneCompiled = false;
+  let fillLightsWanted = true;
+  const compiledFor = new Set<boolean>();
+  const switchFillLights = async (on: boolean) => {
+    fillLightsWanted = on;
+    const now = secondaryFillLights[0].visible;
+    if (now === on) return;
+    if (sceneCompiled && !compiledFor.has(on)) {
+      showFillLights(on);
+      const ready = await compileScene(undefined, () => showFillLights(now));
+      if (!ready) return;
+      compiledFor.add(on);
+      if (fillLightsWanted !== on) return;
+    }
+    showFillLights(on);
+  };
+
   const setQuality = (preset: QualityPreset) => {
     currentPreset = preset;
     const profile = TIER_PROFILES[preset];
@@ -486,9 +529,7 @@ export function createLightingSystem(
     gradePass.uniforms.uSharpness.value = profile.casSharpness;
     gradePass.uniforms.uCA.value = preset === 'ultra' ? 0.00035 : 0.0;
 
-    for (let i = 0; i < secondaryFillLights.length; i++) {
-      secondaryFillLights[i].visible = profile.secondaryLights;
-    }
+    void switchFillLights(profile.secondaryLights);
 
     arch.setQualityTier?.(preset);
     env.setQualityTier?.(preset);
@@ -782,21 +823,10 @@ export function createLightingSystem(
     },
     precompile: async (onProgress) => {
       await environmentReady;
-      // Programs are keyed by output target (tone mapping, colour space), so
-      // compile against the HDR target the scene is actually drawn into.
-      const previousTarget = renderer.getRenderTarget();
-      renderer.setRenderTarget(scenePass.sceneRT);
-      renderer.compile(scene, camera);
-      renderer.setRenderTarget(previousTarget);
-      const programs = (renderer.info.programs ?? []) as unknown as Array<{ isReady?: () => boolean }>;
-      const pending = new Set(programs.filter((p) => p.isReady));
-      const total = Math.max(1, pending.size);
-      const deadline = performance.now() + 45000;
-      while (pending.size > 0 && performance.now() < deadline) {
-        for (const p of pending) if (p.isReady!()) pending.delete(p);
-        onProgress?.(1 - pending.size / total);
-        if (pending.size > 0) await new Promise((r) => setTimeout(r, 16));
-      }
+      const lit = secondaryFillLights[0].visible;
+      await compileScene(onProgress);
+      compiledFor.add(lit);
+      sceneCompiled = true;
       onProgress?.(1);
     },
     dispose: () => {

@@ -104,10 +104,10 @@ class Builder {
   }
 }
 
-export interface SpruceOptions { seed: number; height: number; radius: number; whorl: number; bare: number; /** 0 = plantation tree, 1 = storm-worn with gaps */ ragged?: number }
+export interface SpruceOptions { seed: number; height: number; radius: number; whorl: number; bare: number; /** 0 = plantation tree, 1 = storm-worn with gaps */ ragged?: number; /** second-order sprays on short branches too, for trees seen up close */ dense?: boolean }
 
 /** Norway spruce: whorled branches that sag, then lift at the tip, on a straight leader. */
-export function buildSpruce({ seed, height, radius, whorl, bare, ragged = 0 }: SpruceOptions): TreeGeometry {
+export function buildSpruce({ seed, height, radius, whorl, bare, ragged = 0, dense = false }: SpruceOptions): TreeGeometry {
   const rand = seeded(seed);
   const leaves = new Builder();
   const wood = new Builder();
@@ -119,7 +119,7 @@ export function buildSpruce({ seed, height, radius, whorl, bare, ragged = 0 }: S
   let turn = rand() * 6.28;
   while (y < height * 0.985) {
     const t = (y - bare) / (height - bare);
-    const count = t > 0.93 ? 4 : t > 0.8 ? 5 : 6 + (rand() < 0.5 ? 1 : 0);
+    const count = (t > 0.93 ? 4 : t > 0.8 ? 5 : 6 + (rand() < 0.5 ? 1 : 0)) * (dense ? 2 : 1);
     // Convex flank, slightly thinner at the shaded base
     const reach = radius * Math.pow(1 - t, 0.82) * (0.80 + 0.20 * THREE.MathUtils.smoothstep(t, 0, 0.16)) + 0.10;
     for (let k = 0; k < count; k++) {
@@ -139,9 +139,9 @@ export function buildSpruce({ seed, height, radius, whorl, bare, ragged = 0 }: S
       const center = axis(y0 - len * 0.5);
       const shade = 0.55 + 0.45 * Math.pow(t, 0.6);
       const ao = (f: number) => (0.30 + 0.70 * Math.pow(f, 0.8)) * shade;
-      leaves.card(path, side, len * 0.40 + 0.05, 0.30 + rand() * 0.25, center, ao, 0.25 + t * 0.75);
+      leaves.card(path, side, dense ? len * 0.17 + 0.012 : len * 0.40 + 0.05, 0.30 + rand() * 0.25, center, ao, 0.25 + t * 0.75);
       // Second-order sprays hang beside the main one and close the gaps.
-      if (t < 0.9 && len > 0.5) {
+      if (t < 0.9 && len > (dense ? 0.14 : 0.5)) {
         for (const s of rand() < 0.65 ? [-1, 1] : [rand() < 0.5 ? -1 : 1]) {
           const from = 0.30 + rand() * 0.22;
           const a2 = ang + s * (0.42 + rand() * 0.28);
@@ -152,7 +152,7 @@ export function buildSpruce({ seed, height, radius, whorl, bare, ragged = 0 }: S
             const f = i / 3;
             return start.clone().addScaledVector(d2, f * l2).setY(start.y + (rise * 0.7 - 0.16) * l2 * f - 0.10 * l2 * f * f);
           });
-          leaves.card(p2, new THREE.Vector3(-d2.z, s * (0.35 + rand() * 0.4), d2.x).normalize(), l2 * 0.38, 0.35, center, (f) => ao(0.35 + f * 0.6), 0.25 + t * 0.75);
+          leaves.card(p2, new THREE.Vector3(-d2.z, s * (0.35 + rand() * 0.4), d2.x).normalize(), l2 * (dense ? 0.19 : 0.38), 0.35, center, (f) => ao(0.35 + f * 0.6), 0.25 + t * 0.75);
         }
       }
       if (len > 0.7) wood.tube([path[0], path[1], path[2]], 0.012 + len * 0.010, 0.006, 4, 1);

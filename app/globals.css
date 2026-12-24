@@ -1480,13 +1480,33 @@ body,
   .kh-search-backdrop {
     padding: 8px;
   }
+  /* Plan left, places right: both visible without scrolling */
+  .kh-minimap-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    column-gap: 14px;
+    align-items: start;
+  }
+  .kh-minimap-card .kh-minimap-header {
+    grid-column: 1 / -1;
+    margin-bottom: 10px;
+  }
+  .kh-minimap-card .kh-minimap-header .kh-kicker,
+  .kh-minimap-card .kh-minimap-tip {
+    display: none;
+  }
+  .kh-minimap-card .kh-minimap-header h2 {
+    font-size: 22px;
+  }
   .kh-minimap-card .kh-map-svg {
     display: block;
-    max-width: 480px;
-    margin: 0 auto;
+    width: 100%;
+    max-height: calc(100dvh - 118px);
   }
   .kh-minimap-places {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-top: 0;
   }
   /* Painting left, text right */
   .kh-lightbox {

@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronUp,
   CloudFog,
+  CloudSun,
   Compass,
   Download,
   Map as MapIcon,
@@ -1525,7 +1526,7 @@ export default function Museum() {
               <span>{mood === 'morning' ? 'Morgen' : mood === 'golden' ? 'Abendlicht' : 'Vernissage'}</span>
             </button>
             <button className="kh-tool-btn" onClick={cycleWeather} title="Wetter wechseln (G)">
-              {weather === 'clear' ? <Sun size={13} /> : weather === 'mist' ? <CloudFog size={14} /> : mood === 'evening' ? <Sparkles size={13} /> : <Snowflake size={13} />}
+              {weather === 'clear' ? <CloudSun size={14} /> : weather === 'mist' ? <CloudFog size={14} /> : mood === 'evening' ? <Sparkles size={13} /> : <Snowflake size={13} />}
               <span>{weather === 'clear' ? 'Klar' : weather === 'mist' ? 'Nebel' : mood === 'evening' ? 'Glühwürmchen' : 'Schnee'}</span>
             </button>
             <button className="kh-tool-btn" onClick={cycleQuality} title="Grafikqualität wechseln (Ultra / High-End / Mittel / Mobil)">
@@ -2062,7 +2063,7 @@ export default function Museum() {
                       }}
                     >
                       <circle cx={mapX(lm.pos[0])} cy={mapY(lm.pos[2])} r="5.5" fill="#a8844c" stroke="#fff" strokeWidth="1.4" />
-                      <text x={lx} y={ly} textAnchor="middle" className="kh-map-pin-label" fill={lm.pos[0] > 18 ? '#f1e7d5' : '#222624'}>
+                      <text x={lx} y={ly} textAnchor="middle" className="kh-map-pin-label" fill={lm.pos[0] > 18 || lm.id === 'wc-temple' ? '#f1e7d5' : '#222624'}>
                         {labelText}
                       </text>
                     </g>

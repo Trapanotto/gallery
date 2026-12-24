@@ -454,7 +454,7 @@ export function createAlpineLakeSurface({ outdoor, heightTexture }: LakeOptions)
 
           // Waves steeper than the view ray are hidden; this widens the grazing mirror
           float nv = max( dot( n, V ), 0.0 );
-          float rough = length( s ) + 0.03 * wind;
+          float rough = ( length( s ) + 0.03 * wind ) * mix( 1.0, 0.25, smoothstep( 60.0, 200.0, dist ) );
           float F = 0.02 + 0.98 * pow( 1.0 - nv, 5.0 ) / ( 1.0 + 9.0 * rough );
 
           vec3 R = reflect( -V, n ); R.y = abs( R.y );
@@ -463,8 +463,9 @@ export function createAlpineLakeSurface({ outdoor, heightTexture }: LakeOptions)
           vec3 refl = mix( hills, sky, smoothstep( 0.12, 0.42, R.y ) );
           if ( uMirrorMix > 0.5 ) {
             vec2 uv = vUvReflect.xy / vUvReflect.w;
-            vec2 px = vec2( s.x * 0.55, s.y * 1.1 ) * mix( 1.4, 0.55, smoothstep( 5.0, 160.0, dist ) );
-            float smear = ( 0.010 + 0.022 * smoothstep( 0.0, 90.0, dist ) ) * wind;
+            vec2 px = vec2( s.x * 0.55, s.y * 1.1 ) * mix( 1.4, 0.30, smoothstep( 5.0, 160.0, dist ) );
+            // Near the far bank a wide smear would pull sky over the dark shoreline
+            float smear = ( 0.010 + 0.022 * smoothstep( 0.0, 90.0, dist ) * ( 1.0 - 0.9 * smoothstep( 90.0, 190.0, dist ) ) ) * wind;
             vec3 m = vec3( 0.0 );
             for ( int i = 0; i < 4; i ++ ) {
               vec2 q = uv + px + vec2( 0.0, ( float( i ) - 1.5 ) * smear );

@@ -84,9 +84,7 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
 
   const ceramicMat = track(
     new THREE.MeshPhysicalMaterial({
-      color: '#f8fafc',
-      emissive: '#e6ecf2',
-      emissiveIntensity: 0.05,
+      color: '#a9a7a2',
       roughness: 0.14,
       metalness: 0.02,
       clearcoat: 0.45,
@@ -164,6 +162,16 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   // Floor & Ceiling (clean matte Swiss slate — zero UV smearing or light leaks!)
   addBox(9.0, 0.3, 8.0, 13.0, -0.15, 20.9, wcFloorMat, false, true);
   addBox(9.4, 0.36, 8.4, 13.0, H + 0.16, 20.9, wcWallWide, true, true); // closed roof: no sun inside
+
+  // Unseen core in the middle of walls and roof: closes the joints against sun and moon
+  const shade = track(new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }));
+  for (const sx of [13.0, -13.1]) {
+    const core = new THREE.Mesh(track(new THREE.BoxGeometry(8.95, H + 0.4, 7.85)), shade);
+    core.position.set(sx, H / 2, 20.92);
+    core.castShadow = true;
+    core.userData.skipGTAO = true;
+    group.add(core);
+  }
 
   // Outer enclosure walls — true horizontal Valser Quartzite strata + recessed brass dado reveals!
   addBox(9.0, H, 0.45, 13.0, H / 2, 17.0, wcWallWide, true, true); // North
@@ -353,6 +361,45 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   bowlBase.position.set(0, 0, 0.14);
   bowlBase.castShadow = true;
   bowlBase.receiveShadow = true;
+  // Closed pan running back to the service wall, so the bowl is no free-standing bucket
+  const pan = (() => {
+    const levels = [[0, 0.166, 0.345], [0.02, 0.172, 0.352], [0.14, 0.184, 0.374], [0.28, 0.217, 0.426], [0.38, 0.238, 0.456], [0.43, 0.241, 0.460], [0.452, 0.234, 0.453]];
+    const outline = (w: number, front: number): Array<[number, number]> => {
+      const o: Array<[number, number]> = [[-w, -0.2]];
+      for (let i = 0; i <= 36; i++) {
+        const a = Math.PI - (i / 36) * Math.PI;
+        o.push([Math.cos(a) * w, 0.14 + Math.sin(a) * (front - 0.14)]);
+      }
+      o.push([w, -0.2]);
+      return o;
+    };
+    const pos: number[] = [];
+    const idx: number[] = [];
+    const rows = levels.map(([y, w, front]) => outline(w, front).map(([x, z]) => [x, y, z]));
+    const n = rows[0].length;
+    rows.forEach((row) => row.forEach((p) => pos.push(...p)));
+    for (let r = 0; r < rows.length - 1; r++) for (let i = 0; i < n - 1; i++) {
+      const k = r * n + i;
+      idx.push(k, k + 1, k + n, k + 1, k + n + 1, k + n);
+    }
+    const side = new THREE.BufferGeometry();
+    side.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    side.setIndex(idx);
+    side.computeVertexNormals();
+    const deck = new THREE.Shape(outline(0.234, 0.453).map(([x, z]) => new THREE.Vector2(x, -z)));
+    const hole = new THREE.Path();
+    hole.absellipse(0, -0.14, 0.196, 0.26, 0, Math.PI * 2, true, 0);
+    deck.holes.push(hole);
+    return [side, new THREE.ShapeGeometry(deck, 40).rotateX(-Math.PI / 2).translate(0, 0.452, 0)];
+  })();
+  const panMat = track(ceramicMat.clone());
+  panMat.side = THREE.DoubleSide;
+  panMat.userData.skipAutoPbr = true;
+  for (const g of pan) {
+    const m = new THREE.Mesh(track(g), panMat);
+    m.castShadow = true;
+    throne.add(m);
+  }
   const bowlRim = new THREE.Mesh(track(new THREE.TorusGeometry(0.220, 0.030, 18, 64)), ceramicMat);
   bowlRim.rotation.x = Math.PI / 2;
   bowlRim.scale.set(0.92, 1.22, 1.0);
