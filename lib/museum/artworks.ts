@@ -103,7 +103,7 @@ export function loadArtManifest(): Promise<ArtItem[]> {
 }
 
 /** Picture frame with mitred corners: a bevelled moulding swept round the opening, grain along each bar. */
-function mitredFrame(halfW: number, halfH: number): THREE.BufferGeometry {
+export function mitredFrame(halfW: number, halfH: number): THREE.BufferGeometry {
   // [distance from the opening, height] from the rebate over the front to the wall
   const profile = [[0, -0.045], [0, 0.030], [0.012, 0.040], [0.016, 0.052], [0.050, 0.052], [0.060, 0.044], [0.060, -0.052]];
   const corners = [[1, 1], [-1, 1], [-1, -1], [1, -1]];

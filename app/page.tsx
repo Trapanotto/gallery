@@ -13,6 +13,7 @@ import {
   CloudSun,
   Compass,
   Download,
+  Frame,
   Map as MapIcon,
   Play,
   Search,
@@ -48,6 +49,10 @@ import { GuestBook } from '@/components/guest-book';
 import { readGuestBook } from '@/lib/museum/guest-book';
 import type { Depot } from '@/lib/museum/depot';
 import { LIFT, LIFT_ABOVE, depotAt, isBelow } from '@/lib/museum/depot-spec';
+import type { Cabinet } from '@/lib/museum/cabinet';
+import { cabinetAt } from '@/lib/museum/cabinet-spec';
+import { WALL_COLOURS, cabinetFromLink, emptyCabinet, readCabinet, saveCabinet, toggleWork, type CabinetState } from '@/lib/museum/cabinet-store';
+import { CabinetPanel } from '@/components/cabinet-panel';
 import { ISLAND, PAVILION_BENCHES } from '@/lib/museum/pavilion-spec';
 import { buildMuseumArchitecture } from '@/lib/museum/builder';
 import { buildArtworksAndSculptures, loadArtManifest, type ArtItem } from '@/lib/museum/artworks';
@@ -273,6 +278,12 @@ export default function Museum() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [lift, setLift] = useState<{ shut: boolean; down: boolean } | null>(null);
   const [guestOpen, setGuestOpen] = useState(false);
+  const [cabinetOpen, setCabinetOpen] = useState(false);
+  const [shareSeen, setShareSeen] = useState(false);
+  const [cabinet, setCabinet] = useState<CabinetState>(emptyCabinet);
+  /** A hang that came with a link; it never replaces one's own unasked. */
+  const [guestCabinet, setGuestCabinet] = useState<CabinetState | null>(null);
+  const cabinetRef = useRef<{ own: CabinetState; guest: CabinetState | null }>({ own: emptyCabinet(), guest: null });
   const guestBookRef = useRef<(entries: ReturnType<typeof readGuestBook>) => void>(() => {});
   const [catalogSpread, setCatalogSpread] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -372,6 +383,9 @@ export default function Museum() {
     openArtById?: (id: string) => void;
     openCatalogById?: (id: string) => void;
     closeCatalog?: () => void;
+    showCabinet?: () => void;
+    openCabinet?: () => void;
+    visitCabinet?: () => void;
     turnCatalog?: (dir: number) => void;
     capturePhoto?: () => void;
     renderNow?: () => void;
@@ -380,6 +394,20 @@ export default function Museum() {
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 4200);
+  }, []);
+
+  const applyCabinet = useCallback((own: CabinetState, guest: CabinetState | null = null) => {
+    const saved = saveCabinet(own);
+    cabinetRef.current = { own: saved, guest };
+    setCabinet(saved);
+    setGuestCabinet(guest);
+    actionsRef.current.showCabinet?.();
+  }, []);
+  useEffect(() => {
+    const own = readCabinet(), guest = cabinetFromLink(window.location.search);
+    cabinetRef.current = { own, guest };
+    setCabinet(own);
+    setGuestCabinet(guest);
   }, []);
 
   const applyWeather = useCallback((nextW: WeatherMode) => {
@@ -551,6 +579,7 @@ export default function Museum() {
     let lighting: ReturnType<typeof createLightingSystem> | null = null;
     let shadersReady = false;
     let depot: Depot | null = null;
+    let cabinetRoom: Cabinet | null = null;
     let liftBusy = false;
 
     /** Upstairs or downstairs: never both are drawn. */
@@ -558,11 +587,12 @@ export default function Museum() {
       const { x, y, z } = camera.position, below = isBelow(y);
       for (const g of [arch?.group, env?.group, artworksSys?.group]) if (g) g.visible = !below;
       if (depot) depot.group.visible = below;
+      if (cabinetRoom) cabinetRoom.group.visible = below;
       if (below) return;
       arch?.updateVisibility(x, z, y);
       env?.updateVisibility(x, z, y);
     };
-    const takeLift = async (down: boolean) => {
+    const takeLift = async (down: boolean, toCabinet = false) => {
       if (liftBusy || !lighting || !artworksSys || !env) return;
       liftBusy = true;
       const st = stateRef.current, pause = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
@@ -576,19 +606,34 @@ export default function Museum() {
         await pause(860);
         if (down && !depot) {
           // Fetched only by those who go there
-          const { createDepot } = await import('@/lib/museum/depot');
+          const [{ createDepot }, { createCabinet }] = await Promise.all([import('@/lib/museum/depot'), import('@/lib/museum/cabinet')]);
           if (disposed) return;
           depot = createDepot({
             noise: env.noise, collection: artworksSys.paintings.map((a) => a.art), compact: st.quality === 'mobile' || st.quality === 'standard',
             onSfx: (k) => audio.triggerEffect(k), onNote: (t) => showToast(t), onLift: () => { void takeLift(false); },
           });
-          scene.add(depot.group);
-          artworksSys.pickables.push(...depot.studies);
+          cabinetRoom = createCabinet({
+            noise: env.noise, collection: artworksSys.paintings.map((a) => a.art), compact: st.quality === 'mobile' || st.quality === 'standard',
+            onEdit: () => actionsRef.current.openCabinet?.(),
+            onColour: () => {
+              const { own, guest } = cabinetRef.current, next = ((guest ?? own).colour + 1) % WALL_COLOURS.length;
+              if (guest) applyCabinet(own, { ...guest, colour: next }); else applyCabinet({ ...own, colour: next });
+              audio.triggerEffect('page');
+              showToast(`Wandstoff: ${WALL_COLOURS[next].name}`);
+            },
+          });
+          actionsRef.current.showCabinet = () => cabinetRoom?.show(cabinetRef.current.guest ?? cabinetRef.current.own, !!cabinetRef.current.guest);
+          actionsRef.current.showCabinet();
+          scene.add(depot.group, cabinetRoom.group);
+          artworksSys.pickables.push(...depot.studies, ...cabinetRoom.pictures);
           lighting.refreshGtaoCache();
-          await Promise.all([lighting.prepareModel(depot.group), depot.ready]);
+          await Promise.all([lighting.prepareModel(depot.group), lighting.prepareModel(cabinetRoom.group), depot.ready, cabinetRoom.ready]);
           if (disposed) return;
         }
-        if (down) {
+        if (down && toCabinet) {
+          const [x, y, z] = cabinetAt(6.5, 5.9), [ax, , az] = cabinetAt(3.1, 0.6);
+          actionsRef.current.teleport?.([x, y, z], [ax, y + 1.5, az]);
+        } else if (down) {
           const [x, y, z] = depotAt(20.9, LIFT.z), [ax, ay, az] = depotAt(8, LIFT.z - 0.4);
           actionsRef.current.teleport?.([x, y, z], [ax, ay + 1.5, az]);
         } else {
@@ -796,6 +841,7 @@ export default function Museum() {
             ...(env?.interactables ?? []),
             ...(artworksSys?.interactables ?? []),
             ...(depot?.interactables ?? []),
+            ...(cabinetRoom?.interactables ?? []),
           ];
           const hit = all.find((x) => x.id === id);
           if (hit) hit.onInteract();
@@ -885,6 +931,23 @@ export default function Museum() {
           stateRef.current.catalogOpen = false;
           setCatalogSpread(null);
           setGuestOpen(false);
+          setCabinetOpen(false);
+        };
+        actionsRef.current.openCabinet = () => {
+          stateRef.current.catalogOpen = true;
+          stateRef.current.keys.clear();
+          if (document.pointerLockElement) document.exitPointerLock?.();
+          setCabinetOpen(true);
+          audio.triggerEffect('page');
+        };
+        actionsRef.current.visitCabinet = () => {
+          actionsRef.current.closeCatalog?.();
+          stateRef.current.tour = false;
+          setTourActive(false);
+          if (isBelow(camera.position.y)) {
+            const [x, y, z] = cabinetAt(6.5, 5.9), [ax, , az] = cabinetAt(3.1, 0.6);
+            actionsRef.current.teleport?.([x, y, z], [ax, y + 1.5, az]);
+          } else void takeLift(true, true);
         };
 
         actionsRef.current.turnCatalog = (dir: number) => {
@@ -1432,6 +1495,7 @@ export default function Museum() {
       env?.update(st.simTime);
       arch?.update(dt, st.simTime, currentSunDir, currentSunCol, camera.position);
       depot?.update(dt);
+      cabinetRoom?.update(dt);
       showSurroundings();
 
       // Gentle adaptive FPS guard (only when user hasn't manually pinned a tier!)
@@ -1481,6 +1545,7 @@ export default function Museum() {
           ...(env?.interactables ?? []),
           ...(artworksSys?.interactables ?? []),
           ...(depot?.interactables ?? []),
+          ...(cabinetRoom?.interactables ?? []),
         ];
         if (!st.inBoat && !st.telescope && allInteractables.length > 0) {
           const iMeshes = allInteractables.map((it) => it.mesh);
@@ -1579,6 +1644,7 @@ export default function Museum() {
       arch?.dispose();
       env?.dispose();
       depot?.dispose();
+      cabinetRoom?.dispose();
       mats?.dispose();
       renderer.dispose();
       renderer.domElement.remove();
@@ -1681,6 +1747,9 @@ export default function Museum() {
             >
               {audioOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
             </button>
+            <button className={`kh-tool-btn${cabinetOpen ? ' is-active' : ''}`} onClick={() => actionsRef.current.openCabinet?.()} title="Mein Kabinett einrichten" aria-label="Mein Kabinett einrichten">
+              <Frame size={14} />
+            </button>
             <button className="kh-tool-btn" onClick={() => togglePhotoMode(true)} title="Foto-Modus mit DoF (P)">
               <Camera size={14} />
             </button>
@@ -1774,7 +1843,7 @@ export default function Museum() {
                 }}
                 title="Grossen Grundriss öffnen (M)"
               >
-                <span className="kh-corner-floor">{zone.id === 'depot' || zone.id === 'studio' ? 'UG · −9 m' : activeFloor === 0 ? 'EG · 0 m' : 'OG · +5.6 m'}</span>
+                <span className="kh-corner-floor">{zone.id === 'depot' || zone.id === 'studio' || zone.id === 'cabinet' ? 'UG · −9 m' : activeFloor === 0 ? 'EG · 0 m' : 'OG · +5.6 m'}</span>
                 <span className="kh-corner-expand">Grundriss ↗</span>
               </button>
               <button
@@ -1915,7 +1984,25 @@ export default function Museum() {
 
       {lift && (
         <div className={`kh-lift${lift.shut ? ' is-shut' : ''}`} role="status">
-          <div className="kh-lift-sign">{lift.down ? '↓ Schaulager' : '↑ Eingangshalle'}</div>
+          <div className="kh-lift-sign">{lift.down ? '↓ Untergeschoss' : '↑ Eingangshalle'}</div>
+        </div>
+      )}
+      {entered && cabinetOpen && (
+        <CabinetPanel
+          own={cabinet} guest={guestCabinet} collection={orderedArt}
+          onChange={(own) => applyCabinet(own, guestCabinet)}
+          onKeep={() => { if (guestCabinet) applyCabinet(guestCabinet); }}
+          onDropGuest={() => applyCabinet(cabinet)}
+          onVisit={() => actionsRef.current.visitCabinet?.()}
+          onClose={() => actionsRef.current.closeCatalog?.()}
+          onNote={showToast}
+        />
+      )}
+      {entered && guestCabinet && !cabinetOpen && !selectedArt && !photoMode && zone.id !== 'cabinet' && !lift && !shareSeen && (
+        <div className="kh-share-card" role="status">
+          <p>Jemand hat für Sie gehängt: <strong>{guestCabinet.title || 'Ein geteiltes Kabinett'}</strong></p>
+          <button onClick={() => { setShareSeen(true); actionsRef.current.visitCabinet?.(); }}>Anschauen</button>
+          <button className="is-quiet" onClick={() => setShareSeen(true)}>Später</button>
         </div>
       )}
       {entered && guestOpen && <GuestBook onClose={() => actionsRef.current.closeCatalog?.()} onSigned={(all) => guestBookRef.current(all)} />}
@@ -2298,6 +2385,18 @@ export default function Museum() {
             </span>
             <h2>{selectedArt.title}</h2>
             {selectedCat && <p>{selectedCat.description}</p>}
+            <button
+              className={`kh-lb-keep${cabinet.works.includes(selectedArt.id) ? ' is-on' : ''}`}
+              aria-pressed={cabinet.works.includes(selectedArt.id)}
+              onClick={() => {
+                const { state, done } = toggleWork(cabinet, selectedArt.id);
+                if (done !== 'full') applyCabinet(state, guestCabinet);
+                const left = state.works.filter((w) => !w).length;
+                showToast(done === 'full' ? 'Alle acht Plätze im Kabinett sind belegt.' : done === 'taken' ? 'Aus dem Kabinett genommen.' : left ? `Hängt in Ihrem Kabinett, noch ${left} ${left === 1 ? 'Platz' : 'Plätze'} frei.` : 'Hängt in Ihrem Kabinett, alle Plätze sind belegt.');
+              }}
+            >
+              <Frame size={15} /> {cabinet.works.includes(selectedArt.id) ? 'Hängt in Ihrem Kabinett' : 'Ins Kabinett hängen'}
+            </button>
           </div>
         </div>
       )}

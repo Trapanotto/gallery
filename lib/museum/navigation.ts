@@ -9,6 +9,7 @@ import {
   CATEGORIES,
   type WingId,
 } from './architecture-spec.ts';
+import { inCabinet } from './cabinet-spec.ts';
 import { DEPOT, PARTITION, depotFloor, isBelow } from './depot-spec.ts';
 import { ISLAND, pavilionFloor, toLocal } from './pavilion-spec.ts';
 
@@ -486,6 +487,7 @@ export function getCurrentZone(x: number, y: number, z: number): ZoneInfo {
   }
 
   if (isBelow(y)) {
+    if (inCabinet(x, z)) return { id: 'cabinet', wing: 'vault', title: 'Kabinett', subtitle: 'Untergeschoss · Bilder nach eigener Wahl', floor: 0 };
     return x < DEPOT.x + PARTITION
       ? { id: 'studio', wing: 'vault', title: 'Restaurierungsatelier', subtitle: 'Untergeschoss · Schaulager', floor: 0 }
       : { id: 'depot', wing: 'vault', title: 'Schaulager', subtitle: 'Untergeschoss · Studien und Kisten', floor: 0 };

@@ -1,3 +1,5 @@
+import { CABINET, DOOR, cabinetFloor } from './cabinet-spec.ts';
+
 /**
  * The open storage under the entrance hall and the conservation studio at its far end.
  * Own frame: x from the studio (0) to the lift (22), y up from the floor, z across. No three.js
@@ -24,6 +26,8 @@ export const LIFT = { z: 5.8, w: 1.3, h: 2.25 } as const;
 export const LIFT_ABOVE = { x: 8.32, y: 0, z: 23.4 } as const;
 export const PARTITION = 7.3;
 const OPENING = [3.95, 6.45] as const;
+/** The way into the cabinet, in the north wall. */
+export const CABINET_DOOR = [CABINET.x + DOOR.x0 - DEPOT.x, CABINET.x + DOOR.x1 - DEPOT.x] as const;
 
 const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 
@@ -40,7 +44,9 @@ export const DEPOT_BRUSHES: DepotBrush[] = (() => {
   box(-0.3, W + 0.3, H, H + 0.3, -0.3, D + 0.3, S.concrete, 0xd8d6d0, 6);
   box(-0.3, 0, 0, H, -0.3, D + 0.3, S.wall, 0xf2efe8, 12);
   box(W, W + 0.3, 0, H, -0.3, D + 0.3, S.concrete, 0xffffff, 10);
-  box(0, W, 0, H, -0.3, 0, S.concrete, 0xffffff, 6);
+  box(0, CABINET_DOOR[0], 0, H, -0.3, 0, S.concrete, 0xffffff, 6);
+  box(CABINET_DOOR[1], W, 0, H, -0.3, 0, S.concrete, 0xffffff, 12);
+  box(CABINET_DOOR[0], CABINET_DOOR[1], DOOR.h, H, -0.3, 0, S.concrete, 0xffffff, 10);
   box(0, W, 0, H, D, D + 0.3, S.concrete, 0xffffff, 6);
   for (const x of [PARTITION, 14.9]) {
     box(x - 0.2, x + 0.2, 0, H, 7.0, 7.4, S.concrete, 0xffffff, 10);
@@ -148,7 +154,8 @@ export const DEPOT_BRUSHES: DepotBrush[] = (() => {
 export function depotFloor(wx: number, wz: number, pad = 0, pulled = -1): number | null {
   const x = wx - DEPOT.x, z = wz - DEPOT.z;
   const hit = (x0: number, x1: number, z0: number, z1: number) => x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad;
-  if (x < pad || x > DEPOT.w - pad || z < pad || z > DEPOT.d - pad) return null;
+  if (z < pad) return cabinetFloor(wx, wz, pad);
+  if (x < pad || x > DEPOT.w - pad || z > DEPOT.d - pad) return null;
   if (hit(PARTITION - 0.04, PARTITION + 0.04, 0, OPENING[0]) || hit(PARTITION - 0.04, PARTITION + 0.04, OPENING[1], DEPOT.d)) return null;
   if (hit(RACK.x(0) - 0.35, RACK.x(RACK.count - 1) + 0.35, 0, 3.75)) return null;
   if (pulled >= 0 && hit(RACK.x(pulled) - 0.08, RACK.x(pulled) + 0.08, 3.5, RACK.z1 + RACK.out)) return null;

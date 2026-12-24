@@ -1596,3 +1596,36 @@ body,
 @media (prefers-reduced-motion: reduce) {
   .kh-lift::before, .kh-lift::after { transition-duration: 0.01s; }
 }
+
+/* Cabinet: plan of the hang, and the card that announces a shared one */
+.kh-cabinet-places { list-style: none; margin: 14px 0 12px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.kh-cabinet-places li { aspect-ratio: 1; padding: 9px; transition: box-shadow 0.18s ease; }
+.kh-cabinet-places li.is-picked { box-shadow: 0 0 0 3px #b8985c; }
+.kh-cabinet-places button { width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
+.kh-cabinet-places button:disabled { cursor: default; }
+.kh-cabinet-places button:focus-visible { outline: 2px solid #f0dcae; outline-offset: 3px; }
+.kh-cabinet-places img { width: 100%; height: 100%; object-fit: cover; box-shadow: 0 0 0 3px #2a1c12, 0 5px 9px rgba(0, 0, 0, 0.45); }
+.kh-cabinet-places span { width: 100%; height: 100%; display: grid; place-items: center; border: 1px dashed rgba(244, 239, 229, 0.55); color: rgba(244, 239, 229, 0.85); font-size: 15px; }
+.kh-cabinet-cloth { border: 0; margin: 0 0 18px; padding: 0; display: flex; align-items: center; gap: 10px; font-size: 14px; color: #5b5040; }
+.kh-cabinet-cloth legend { margin-bottom: 6px; padding: 0; }
+.kh-cabinet-cloth button { width: 34px; height: 34px; border: 0; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); }
+.kh-cabinet-cloth button[aria-pressed='true'] { box-shadow: 0 0 0 2px #f4efe5, 0 0 0 4px #8a6a34; }
+.kh-cabinet-cloth button:focus-visible { outline: 2px solid #b8985c; outline-offset: 5px; }
+.kh-guest .kh-catalog-nav-btn.is-quiet { background: transparent; border-color: #a8977a; color: #3a332a; }
+.kh-cabinet .kh-catalog-nav-btn { margin-bottom: 10px; }
+.kh-cabinet-link { width: 100%; padding: 8px 10px; border: 1px solid #c9bba0; background: #fffdf8; font-size: 13px; color: #2b2723; }
+.kh-lb-keep { margin-top: 14px; display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border: 1px solid rgba(203, 176, 125, 0.6); background: transparent; color: #f3eee5; font-size: 14px; cursor: pointer; }
+.kh-lb-keep:hover { background: rgba(203, 176, 125, 0.16); }
+.kh-lb-keep.is-on { background: #cbb07d; border-color: #cbb07d; color: #1c1813; }
+.kh-lb-keep:focus-visible { outline: 2px solid #f0dcae; outline-offset: 2px; }
+.kh-share-card { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 32px); padding: 12px 14px 12px 18px; background: rgba(24, 22, 19, 0.92); color: #f3eee5; font-size: 15px; }
+.kh-share-card p { margin: 0; }
+.kh-share-card strong { font-family: var(--kh-serif); font-weight: 600; }
+.kh-share-card button { flex: none; padding: 8px 14px; border: 1px solid #cbb07d; background: #cbb07d; color: #1c1813; font-size: 14px; cursor: pointer; }
+.kh-share-card button.is-quiet { background: transparent; color: #f3eee5; border-color: rgba(243, 238, 229, 0.35); }
+@media (max-width: 640px) { .kh-share-card { flex-wrap: wrap; bottom: 190px; width: calc(100vw - 32px); } .kh-share-card p { flex-basis: 100%; } }
+/* Nine tools share the width of a phone evenly instead of running off its edge */
+@media (max-width: 460px) and (orientation: portrait) {
+  .kh-toolbar { left: 8px; right: 8px; gap: 3px; }
+  .kh-toolbar .kh-tool-btn { flex: 1 1 0; min-width: 0; padding: 11px 0; justify-content: center; }
+}

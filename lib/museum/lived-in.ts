@@ -302,7 +302,7 @@ function guideTexture() {
     ctx.fillStyle = '#f0e8d8'; ctx.font = '600 54px Georgia, serif'; ctx.fillText('Orientierung', 60, 92);
     ctx.fillStyle = '#c4a46a'; ctx.fillRect(60, 116, 1328, 2);
     ctx.fillStyle = '#c9c0ae'; ctx.font = '21px Arial, sans-serif';
-    ctx.fillText('Untergeschoss: Schaulager und Atelier, Lift beim Eingang', 470, 62);
+    ctx.fillText('Untergeschoss: Kabinett, Schaulager und Atelier, Lift beim Eingang', 470, 62);
     ctx.fillText('Seepavillon: mit dem Ruderboot ab Steg', 470, 92);
     const px = (x: number) => 724 + x * 8.6;
     for (const floor of [0, 1]) {
@@ -342,8 +342,8 @@ function guideTexture() {
 function liftTexture() {
   return canvasTexture(1024, 256, (ctx) => {
     ctx.fillStyle = '#1c2126'; ctx.fillRect(0, 0, 1024, 256);
-    ctx.fillStyle = '#f0e8d8'; ctx.font = '600 92px Georgia, serif'; ctx.fillText('Schaulager', 60, 122);
-    ctx.fillStyle = '#c4a46a'; ctx.font = '40px Arial, sans-serif'; ctx.fillText('Untergeschoss · mit Restaurierungsatelier', 62, 196);
+    ctx.fillStyle = '#f0e8d8'; ctx.font = '600 92px Georgia, serif'; ctx.fillText('Untergeschoss', 60, 122);
+    ctx.fillStyle = '#c4a46a'; ctx.font = '40px Arial, sans-serif'; ctx.fillText('Kabinett · Schaulager · Atelier', 62, 196);
     ctx.lineWidth = 9; ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = '#c4a46a';
     ctx.beginPath(); ctx.moveTo(916, 60); ctx.lineTo(916, 186); ctx.moveTo(872, 144); ctx.lineTo(916, 190); ctx.lineTo(960, 144); ctx.stroke();
   });
