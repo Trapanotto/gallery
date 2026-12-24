@@ -105,6 +105,15 @@ function createFlutedColumnGeometry(topR: number, botR: number, height: number, 
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
+  // First and last column of vertices coincide: share their normal, or a seam runs up the shaft
+  const nor = geo.attributes.normal;
+  const n = new THREE.Vector3(), m = new THREE.Vector3();
+  for (let iy = 0; iy <= segH; iy++) {
+    const a = iy * stride, b = a + segR;
+    n.fromBufferAttribute(nor, a).add(m.fromBufferAttribute(nor, b)).normalize();
+    nor.setXYZ(a, n.x, n.y, n.z);
+    nor.setXYZ(b, n.x, n.y, n.z);
+  }
   return geo;
 }
 
@@ -131,10 +140,14 @@ function makeEngravedSignTexture(
   ctx.fillStyle = dark ? '#f4efe6' : '#0a0b0a';
   ctx.font = '600 58px "Cormorant Garamond", Georgia, serif';
   ctx.fillText(title, 18, 142, 990);
+  // Hairlines this fine fade away across a room
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = ctx.fillStyle;
+  ctx.strokeText(title, 18, 142, 990);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 }
@@ -590,8 +603,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   const colScotiaGeo = trackGeo(new THREE.CylinderGeometry(0.55, 0.59, 0.14, 36));
   const colPlinthGeo = trackGeo(new THREE.TorusGeometry(0.54, 0.045, 10, 36));
   colPlinthGeo.rotateX(Math.PI / 2);
-  const colCapGeo = trackGeo(new THREE.BoxGeometry(1.42, 0.28, 1.42));
-  const colEchinusGeo = trackGeo(new THREE.CylinderGeometry(0.64, 0.46, 0.20, 36));
+  const colCapGeo = trackGeo(new THREE.BoxGeometry(1.2, 0.28, 1.36));
+  const colEchinusGeo = trackGeo(new THREE.CylinderGeometry(0.595, 0.46, 0.20, 36));
   const colRingGeo = trackGeo(new THREE.TorusGeometry(0.48, 0.042, 10, 36));
   colRingGeo.rotateX(Math.PI / 2);
 
@@ -621,7 +634,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     group.add(inst);
   };
   const columnStone = trackMat(mats.travertineSmooth.clone());
-  columnStone.color.set('#c4b8a4');
+  columnStone.color.set('#d0bf9f');
   columnStone.map = null; // honed limestone drums; the flutes carry the relief
   columnStone.normalScale.set(0.14, 0.14);
   makeColInst(colBaseGeo, columnStone, 0.17, true, true);
@@ -989,7 +1002,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   inlayKeyRing.receiveShadow = true;
   group.add(inlayKeyRing);
   const inlayValserGeo = trackGeo(new THREE.BoxGeometry(0.42, 0.010, 0.22));
-  const inlayBrassGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.011, 0.24));
+  const inlayBrassGeo = trackGeo(new THREE.BoxGeometry(0.13, 0.009, 0.13));
   const inlayDiamondGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.004, 0.24));
   const inlayValserInst = new THREE.InstancedMesh(inlayValserGeo, inlayStoneMat, 16);
   const inlayBrassInst = new THREE.InstancedMesh(inlayBrassGeo, mats.brass, 16);
@@ -1843,6 +1856,11 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
           addContactShadow(aCX, 0, aCZ, aW + 2.6, aD + 2.6);
         }
         const railY = yL + 1.06;
+        for (let i = 0; i <= 7; i++) {
+          const px = aX0 + (i / 7) * aW, pz = aZ0 + (i / 7) * aD;
+          for (const z of [aZ0, aZ1]) addBox(0.04, 1.04, 0.04, px, yL + 0.52, z, mats.bronzeDark, true, false);
+          if (i > 0 && i < 7) for (const x of [aX0, aX1]) addBox(0.04, 1.04, 0.04, x, yL + 0.52, pz, mats.bronzeDark, true, false);
+        }
         addBox(aW + 0.2, 0.055, 0.08, aCX, railY, aZ0, mats.brass);
         addBox(aW + 0.2, 0.055, 0.08, aCX, railY, aZ1, mats.brass);
         addBox(0.08, 0.055, aD + 0.2, aX0, railY, aCZ, mats.brass);
@@ -2063,8 +2081,9 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         }),
       );
       oneiricAccentMaterials.push(aMat);
-      const bar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.8, 0.035, 0.03)), aMat);
-      bar.position.set(cat.labelPos[0] + nx * 0.04, cat.labelPos[1] - 0.30, cat.labelPos[2] + nz * 0.04);
+      const bar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.9, 0.022, 0.02)), aMat);
+      const inset = -1.9 + 0.067 + 0.45; // flush with the lettering
+      bar.position.set(cat.labelPos[0] + nx * 0.04 + nz * inset, cat.labelPos[1] - 0.36, cat.labelPos[2] + nz * 0.04 - nx * inset);
       bar.rotation.y = sign.rotation.y;
       bar.userData.skipReflector = true;
       group.add(bar);

@@ -259,7 +259,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   const basaltFloor = track(
     new THREE.MeshPhysicalMaterial({
       ...pbr('basalt_tile', 6, 7),
-      color: '#8790a0',
+      color: '#b2bbcb',
       normalScale: new THREE.Vector2(0.14, 0.14),
       roughness: 0.94,
       metalness: 0.02,

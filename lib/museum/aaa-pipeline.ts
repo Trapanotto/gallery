@@ -365,6 +365,7 @@ const AtmosphereContactShader = {
     uCameraFar: { value: 900.0 },
     uSunDirWorld: { value: new THREE.Vector3(0.58, 0.42, -0.70).normalize() },
     uSunDirView: { value: new THREE.Vector3(0.0, 0.6, -0.8).normalize() },
+    uFrame: { value: 0 },
     uContactStrength: { value: 0.32 },
     uResolution: { value: new THREE.Vector2(1280, 720) },
   },
@@ -384,6 +385,7 @@ const AtmosphereContactShader = {
     uniform float uCameraFar;
     uniform vec3 uSunDirView;
     uniform float uContactStrength;
+    uniform float uFrame;
     uniform vec2 uResolution;
     varying vec2 vUv;
 
@@ -413,14 +415,15 @@ const AtmosphereContactShader = {
       // Ceilings, soffits and walls turned from the sun would only find themselves
       float facing = smoothstep(0.10, 0.34, dot(faceN, normalize(uSunDirView)));
 
+      float occ = 0.0;
       // 1. Screen-Space Ray-Marched Contact Shadows (crisp grounding under benches, plinths, frames & props!)
       if (uContactStrength > 0.001 && linDepth < 26.0 && facing > 0.0) {
         vec3 rayDir = normalize(uSunDirView);
         float stepLen = 0.065;
-        float occ = 0.0;
         // Micro-offset along view ray breaks self-shadow acne on grazing stone floors
-        // (a different start per pixel keeps six steps from drawing six combs)
-        float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        // (a different start per pixel keeps six steps from drawing six combs; it moves with every
+        // frame, so that the temporal pass averages it away instead of keeping it as a dotted weave)
+        float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * uFrame, vec2(0.06711056, 0.00583715))));
         vec3 samplePos = vPos + rayDir * (0.035 + (dither - 0.5) * stepLen);
         for (int i = 0; i < 6; i++) {
           samplePos += rayDir * stepLen;
@@ -434,6 +437,12 @@ const AtmosphereContactShader = {
             occ = max(occ, 1.0 - float(i) / 6.0);
           }
         }
+      }
+      // Share it within each block of 2 x 2 pixels
+      vec2 side = 0.5 - mod(floor(gl_FragCoord.xy), 2.0);
+      occ += dFdx(occ) * side.x;
+      occ = clamp(occ + dFdy(occ) * side.y, 0.0, 1.0);
+      if (occ > 0.0) {
         float distFade = (1.0 - smoothstep(18.0, 26.0, linDepth)) * smoothstep(0.9, 2.4, linDepth);
         float edgeFade = smoothstep(0.0, 0.06, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)));
         col *= 1.0 - occ * uContactStrength * distFade * edgeFade * facing;
@@ -489,6 +498,7 @@ export class AtmosphereContactPass extends Pass {
     this.uniforms.tDepth.value = this.scenePass.depthTexture;
     (this.uniforms.uInvProj.value as THREE.Matrix4).copy(this._invProj);
     (this.uniforms.uProj.value as THREE.Matrix4).copy(cam.projectionMatrix);
+    this.uniforms.uFrame.value = this.scenePass.jitterIndex;
     this.uniforms.uCameraNear.value = cam.near;
     this.uniforms.uCameraFar.value = cam.far;
     (this.uniforms.uSunDirView.value as THREE.Vector3).copy(this._sunDirView);

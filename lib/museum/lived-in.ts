@@ -296,6 +296,42 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     put(geo, 'print', '#ffffff', true);
   };
   const shadow = (w: number, d: number, y = 0.02) => flat(w, d, 0, y, 0, 'shadow');
+  /** The tight dark spot right where a leg meets the floor. */
+  const foot = (x: number, z: number, r = 0.07, y = 0.024) => { flat(r * 2, r * 2, x, y, z, 'shadow'); flat(r * 1.2, r * 1.2, x, y + 0.001, z, 'shadow'); };
+  /** Cloth over a rail along x: `front` and `back` say how far it hangs down on either side. */
+  const drape = (width: number, front: number, back: number, color: string, flare = 0.1, seed = 0) => {
+    const r = 0.028, total = front + back + Math.PI * r;
+    const g = new THREE.PlaneGeometry(1, 1, 44, 40);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const u = p.getX(i) * 2;
+      const hem = 1 - 0.06 * Math.abs(Math.sin(u * 2.3 + seed)) - 0.12 * u * u;
+      const s = (p.getY(i) + 0.5) * total;
+      const over = s - front;
+      const down = over < 0 ? -over * hem : over > Math.PI * r ? (over - Math.PI * r) * hem : 0;
+      const t = THREE.MathUtils.clamp(over / r, 0, Math.PI);
+      const side = Math.cos(t);
+      const fold = Math.min(1, down * 3.2) * (0.02 * Math.sin(u * 7.5 + seed) + 0.012 * Math.sin(u * 15 + seed * 2.1 + down * 3));
+      p.setXYZ(i, (u * width * (1 + flare * down)) / 2, Math.sin(t) * r - down - 0.05 * Math.abs(u) ** 3, side * (r + 0.012 * down) + fold + side * 0.01);
+    }
+    g.computeVertexNormals();
+    const inside = g.clone();
+    const idx = inside.index!;
+    for (let i = 0; i < idx.count; i += 3) { const a = idx.getX(i); idx.setX(i, idx.getX(i + 1)); idx.setX(i + 1, a); }
+    inside.computeVertexNormals();
+    put(g, 'cloth', color);
+    put(inside, 'cloth', color);
+  };
+  /** A jacket left over the back of a chair: collar at the top, one sleeve hanging free. */
+  const jacketOver = (color: string, lining: string) => {
+    drape(0.52, 0.17, 0.52, color, 0.16, rand() * 6);
+    at(0, 0.004, 0.004, () => drape(0.2, 0.06, 0.05, lining, 0.3, 1));
+    for (const s of [-1, 1]) {
+      const path = [[s * 0.225, -0.01, -0.03], [s * 0.275, -0.09, -0.055], [s * 0.285, -0.28, -0.06], [s * (s > 0 ? 0.3 : 0.255), -0.5, s > 0 ? -0.05 : -0.075]];
+      const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path.map((v) => new THREE.Vector3(v[0], v[1], v[2]))), 16, 0.043, 12);
+      put(g.scale(1, 1, 0.8), 'cloth', color);
+    }
+  };
 
   // ── Small things ────────────────────────────────────────────────────────────
   const COVERS = ['#26343f', '#7a3c2f', '#c9bda4', '#4d5a45', '#9c7a3e', '#33303a'];
@@ -436,6 +472,8 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     shadow(width + 0.7, 1.55);
     shadow(width + 0.15, 1.05, 0.022);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) rod(0.018, 0.15, sx * (width / 2 - 0.1), 0.075, sz * 0.34, 'wood', tone.frame, 0.028);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) foot(sx * (width / 2 - 0.1), sz * 0.34, 0.09, 0.026);
+    shadow(width * 0.98, 0.86, 0.025);
     box(width - 0.04, 0.15, 0.84, 0, 0.215, 0, 'cloth', tone.seat, 0.04);
     box(width - 0.06, 0.5, 0.17, 0, 0.5, -0.36, 'cloth', tone.seat, 0.07);
     for (const s of [-1, 1]) box(0.19, 0.44, 0.88, s * (width / 2 - 0.095), 0.4, 0, 'cloth', tone.seat, 0.075);
@@ -483,7 +521,8 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
       bar([s * 0.18, 0.45, -0.18], [s * 0.19, 0.84, -0.26], 0.015, 'wood');
     }
     at(0, 0.76, -0.245, () => box(0.42, 0.15, 0.02, 0, 0, 0, 'wood', undefined, 0.009), 0, -0.2);
-    if (jacket) at(0, 0.98, -0.25, () => coat(jacket, 0.56, '#2a2623', false), 0.08, -0.06);
+    if (jacket) at(0, 0.845, -0.262, () => jacketOver(jacket, '#2a2623'), 0, 0.12);
+    for (const s of [-1, 1]) { foot(s * 0.19, 0.19); foot(s * 0.2, -0.23); }
   };
   const readingTable = (f: FurnitureSpec) => {
     const L = 4.0, D = 1.15;
@@ -491,7 +530,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     box(L, 0.05, D, 0, 0.735, 0, 'wood', undefined, 0.012);
     box(L - 0.4, 0.09, 0.05, 0, 0.665, D / 2 - 0.14, 'wood');
     box(L - 0.4, 0.09, 0.05, 0, 0.665, -D / 2 + 0.14, 'wood');
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(0.075, 0.71, 0.075, sx * (L / 2 - 0.18), 0.355, sz * (D / 2 - 0.14), 'wood');
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { box(0.075, 0.71, 0.075, sx * (L / 2 - 0.18), 0.355, sz * (D / 2 - 0.14), 'wood'); foot(sx * (L / 2 - 0.18), sz * (D / 2 - 0.14), 0.13); }
     for (const x of [-1.05, 1.05]) at(x, 0.76, 0, () => {
       rod(0.085, 0.02, 0, 0.01, 0, 'brass', undefined, 0.08, 24);
       rod(0.008, 0.34, 0, 0.18, 0, 'brass');
@@ -912,6 +951,8 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     shadow: track(new THREE.MeshBasicMaterial({ map: mats.contactShadowTex, transparent: true, depthWrite: false, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })),
     glow: track(new THREE.MeshBasicMaterial({ map: track(radialTexture([[0, 'rgba(255,205,140,0.5)'], [0.45, 'rgba(255,190,120,0.17)'], [1, 'rgba(255,180,100,0)']])), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })),
   };
+  // Card, paper and cloth are not stone: keep the automatic micro relief off them
+  for (const [k, m] of Object.entries(materials)) if (!['wood', 'brass', 'dark'].includes(k)) m.userData.skipAutoPbr = true;
   RUGS.forEach((_, i) => {
     materials[`rug${i}`] = track(new THREE.MeshStandardMaterial({ map: track(rugTexture(i)), normalMap: pile, normalScale: new THREE.Vector2(0.7, 0.7), roughness: 1, envMapIntensity: 0.35 }));
   });

@@ -397,6 +397,27 @@ export function createLightingSystem(
     rings: 2,
     samples: 8,
   });
+  // The raw AO repeats a 5 x 5 noise tile. Averaging exactly one tile removes it without a trace, where the
+  // stock eight scattered taps leave a dotted weave; only the plane is compared, so it reads less as well.
+  gtaoPass.pdMaterial.fragmentShader = gtaoPass.pdMaterial.fragmentShader.replace(/void main\(\) \{[\s\S]*$/, /* glsl */`void main() {
+			float depth = getDepth(vUv);
+			if (depth == 1.) { discard; return; }
+			vec3 viewNormal = getViewNormal(vUv);
+			vec3 viewPos = getViewPosition(vUv, depth);
+			float reach = 0.02 - 0.006 * viewPos.z;
+			vec3 denoised = vec3(0.);
+			float totalWeight = 0.;
+			for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
+				vec2 sampleUv = vUv + vec2(float(x), float(y)) / resolution;
+				float off = abs(dot(viewPos - getViewPosition(sampleUv, getDepth(sampleUv)), viewNormal));
+				float w = max(1. - off / reach, x == 0 && y == 0 ? 1. : 0.);
+				denoised += w * textureLod(tDiffuse, sampleUv, 0.).rgb;
+				totalWeight += w;
+			}
+			denoised /= totalWeight;
+			gl_FragColor = FRAGMENT_OUTPUT;
+		}`);
+  gtaoPass.pdMaterial.needsUpdate = true;
   let skipGtaoCache: THREE.Object3D[] = [];
   const refreshGtaoCache = () => {
     skipGtaoCache = [];
