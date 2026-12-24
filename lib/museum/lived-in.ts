@@ -235,6 +235,7 @@ export interface LivedIn {
   helvetia: THREE.Group;
   oneiric: THREE.Group;
   outdoor: THREE.Group;
+  sanctuary: THREE.Group;
   dispose: () => void;
 }
 
@@ -687,7 +688,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
       box(0.004, 0.045, 0.09, -0.053, 1.505, 0.42, 'gloss', '#3a4a42');
     },
     tapestry: (f) => {
-      const w = 2.9, h = 3.5;
+      const w = f.w, h = w * 1.207;
       const g = new THREE.PlaneGeometry(w, h, 40, 8).translate(0, h / 2, 0.12);
       const p = g.attributes.position, uv = g.attributes.uv as THREE.BufferAttribute;
       for (let i = 0; i < p.count; i++) {
@@ -700,6 +701,42 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
       bar([-w / 2 - 0.12, h + 0.01, 0.12], [w / 2 + 0.12, h + 0.01, 0.12], 0.019, 'wood');
       for (const s of [-1, 1]) { bar([s * w * 0.36, h + 0.01, 0.12], [s * w * 0.36, h + 0.01, -0.2], 0.012, 'brass'); put(new THREE.SphereGeometry(0.03, 14, 10).translate(s * (w / 2 + 0.12), h + 0.01, 0.12), 'brass'); }
       for (let i = 0; i < 58; i++) { const x = -w / 2 + 0.025 + (i * (w - 0.05)) / 57; bar([x, 0.01, 0.15], [x + (rand() - 0.5) * 0.03, -0.13 - rand() * 0.03, 0.15], 0.006, 'cloth', '#b9ab94'); }
+    },
+    basket: () => {
+      shadow(0.75, 0.75);
+      const wall = new THREE.LatheGeometry(Array.from({ length: 25 }, (_, i) => new THREE.Vector2(0.17 + 0.03 * Math.sin((i / 24) * 2.4) + (i % 2) * 0.006, i * 0.018)), 40);
+      put(wall, 'matte', '#a5865a');
+      put(new THREE.TorusGeometry(0.192, 0.014, 8, 40).rotateX(Math.PI / 2).translate(0, 0.435, 0), 'matte', '#8a6d45');
+      for (const [x, z, r, c] of [[-0.05, 0.03, 0.3, '#e6dfd0'], [0.07, -0.04, 1.4, '#d9d0bd'], [0.02, 0.08, 2.3, '#efe9dc']] as Array<[number, number, number, string]>) at(x, 0.41, z, () => box(0.22, 0.1, 0.16, 0, 0, 0, 'cloth', c, 0.045), r, 0.2, 0.15);
+    },
+    archive: (f) => {
+      const w = 2.1, h = 2.15, d = 0.4;
+      shadow(w + 0.5, d + 0.8);
+      for (const sx of [-1, 0, 1]) for (const sz of [-1, 1]) box(0.035, h, 0.035, sx * (w / 2 - 0.018), h / 2, sz * (d / 2 - 0.018), 'dark');
+      for (let k = 0; k < 5; k++) {
+        const y = 0.12 + k * 0.49;
+        box(w, 0.025, d, 0, y, 0, 'wood');
+        if (k === 4) continue;
+        let x = -w / 2 + 0.07;
+        while (x < w / 2 - 0.2) {
+          if (Math.abs(x + 0.08) < 0.1) { x += 0.17; continue; }
+          const kind = rand();
+          if (kind < 0.5) { // archive box, label to the front
+            const bw = 0.13 + rand() * 0.03, bh = 0.31 + rand() * 0.02;
+            box(bw, bh, 0.29, x + bw / 2, y + 0.013 + bh / 2, 0.02, 'matte', ['#8c8069', '#6f7468', '#a3977e', '#5d5548'][Math.floor(rand() * 4)], 0.004);
+            box(0.06, 0.08, 0.003, x + bw / 2, y + 0.23, 0.167, 'matte', '#efe8d8');
+            rod(0.009, 0.004, x + bw / 2, y + 0.08, 0.166, 'brass');
+            x += bw + 0.008;
+          } else if (kind < 0.72) { // a run of bound volumes
+            for (let b = 0; b < 5; b++) { const bw = 0.025 + rand() * 0.025, bh = 0.23 + rand() * 0.1; box(bw, bh, 0.2, x + bw / 2, y + 0.013 + bh / 2, 0.03, 'matte', COVERS[Math.floor(rand() * COVERS.length)], 0.003); x += bw + 0.002; }
+          } else if (kind < 0.86) { // rolled plans
+            for (let r = 0; r < 5; r++) put(new THREE.CylinderGeometry(0.026, 0.026, 0.36, 14).rotateX(Math.PI / 2).translate(x + 0.04 + (r % 3) * 0.054 + (r > 2 ? 0.027 : 0), y + 0.04 + (r > 2 ? 0.046 : 0), 0), 'matte', r % 2 ? '#dcd2bb' : '#cbbf9f');
+            x += 0.21;
+          } else { at(x + 0.12, y + 0.013, 0.02, () => ((f.variant ?? 0) % 2 ? bowl('#7d5a34') : books(4)), 0.2); x += 0.32; }
+        }
+      }
+      at(-0.55, h - 0.02, 0, () => box(0.5, 0.26, 0.32, 0, 0.13, 0, 'matte', '#8b6a40', 0.006));
+      at(0.45, h - 0.02, 0.02, () => vase('#5d4634'));
     },
     'exit-sign': () => {
       box(0.05, 0.22, 0.5, 0, 0, 0, 'matte', '#e4e0d6', 0.01);
@@ -879,7 +916,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     materials[`rug${i}`] = track(new THREE.MeshStandardMaterial({ map: track(rugTexture(i)), normalMap: pile, normalScale: new THREE.Vector2(0.7, 0.7), roughness: 1, envMapIntensity: 0.35 }));
   });
 
-  const groups: Record<Wing, THREE.Group> = { shared: new THREE.Group(), helvetia: new THREE.Group(), oneiric: new THREE.Group(), outdoor: new THREE.Group() };
+  const groups: Record<Wing, THREE.Group> = { shared: new THREE.Group(), helvetia: new THREE.Group(), oneiric: new THREE.Group(), outdoor: new THREE.Group(), sanctuary: new THREE.Group() };
   // Snow settles on these, so they must not be the ones used indoors
   const outside = new Map<Surface, THREE.Material>();
   for (const [key, geos] of buckets) {

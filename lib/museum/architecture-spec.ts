@@ -237,7 +237,7 @@ export const BENCHES: BenchSpec[] = [
 
 export interface FurnitureSpec {
   kind: 'sofa' | 'club' | 'rug' | 'low-table' | 'side-table' | 'floor-lamp' | 'reading-table' | 'guard' | 'coat-rail' | 'umbrella-stand'
-    | 'doormat' | 'easel' | 'stool' | 'crate' | 'ladder' | 'trolley' | 'pier-things' | 'extinguisher' | 'exit-sign' | 'tree' | 'plant' | 'cafe' | 'tapestry';
+    | 'doormat' | 'easel' | 'stool' | 'crate' | 'ladder' | 'trolley' | 'pier-things' | 'extinguisher' | 'exit-sign' | 'tree' | 'plant' | 'cafe' | 'tapestry' | 'archive' | 'basket';
   x: number;
   y: number;
   z: number;
@@ -246,7 +246,7 @@ export interface FurnitureSpec {
   /** Footprint in its own frame. */
   w: number;
   d: number;
-  wing: 'shared' | 'helvetia' | 'oneiric' | 'outdoor';
+  wing: 'shared' | 'helvetia' | 'oneiric' | 'outdoor' | 'sanctuary';
   tone?: 'sand' | 'moss' | 'rust' | 'petrol' | 'plum';
   variant?: number;
   /** Can be walked over or under. */
@@ -260,7 +260,7 @@ export const FURNITURE: FurnitureSpec[] = (() => {
     sofa: [2.35, 0.95], club: [0.95, 0.95], rug: [4.4, 3.2], 'low-table': [1.0, 1.0], 'side-table': [0.42, 0.42], 'floor-lamp': [0.3, 0.3],
     'reading-table': [4.1, 2.5], guard: [0.6, 0.55], 'coat-rail': [1.75, 0.55], 'umbrella-stand': [0.32, 0.32], doormat: [3.6, 1.7],
     easel: [0.7, 0.8], stool: [0.36, 0.36], crate: [1.8, 1.0], ladder: [0.6, 0.95], trolley: [0.85, 0.5], 'pier-things': [0.5, 0.3],
-    extinguisher: [0.2, 0.2], 'exit-sign': [0.1, 0.5], tree: [1.0, 1.0], plant: [0.55, 0.55], cafe: [1.5, 1.5], tapestry: [3, 0.1],
+    extinguisher: [0.2, 0.2], 'exit-sign': [0.1, 0.5], tree: [1.0, 1.0], plant: [0.55, 0.55], cafe: [1.5, 1.5], tapestry: [2.9, 0.1], archive: [2.1, 0.45], basket: [0.42, 0.42],
   };
   const open = new Set<FurnitureSpec['kind']>(['rug', 'doormat', 'pier-things', 'extinguisher', 'exit-sign', 'tapestry']);
   const add = (kind: FurnitureSpec['kind'], x: number, y: number, z: number, rot: number, wing: FurnitureSpec['wing'], more: Partial<FurnitureSpec> = {}) =>
@@ -304,6 +304,18 @@ export const FURNITURE: FurnitureSpec[] = (() => {
     add('side-table', tx, 5.62, tz, 0, 'shared');
     add('plant', px, 5.6, pz, s * 2, 'shared');
   }
+  // Washroom: a hanging in the niche, a mat at the basin, a stool and a basket for the towels
+  add('tapestry', 11.8, 1.35, 17.25, 0, 'sanctuary', { variant: 0, w: 1.56 });
+  add('rug', 11.8, 0, 23.1, 0, 'sanctuary', { variant: 2, w: 1.9, d: 1.0 });
+  add('basket', 13.3, 0, 24.2, 0, 'sanctuary');
+  add('stool', 9.6, 0, 24.0, 0, 'sanctuary', { variant: 1 });
+  // Treasury: the archive on its shelves and somewhere to read
+  add('archive', -15.7, 0, 17.6, 0, 'sanctuary', { variant: 0 });
+  add('archive', -10.5, 0, 17.6, 0, 'sanctuary', { variant: 1 });
+  add('rug', -15.9, 0, 23.2, 0, 'sanctuary', { variant: 1, w: 2.2, d: 1.7 });
+  add('club', -16.3, 0.02, 23.6, 2.4, 'sanctuary', { tone: 'petrol', variant: 1 });
+  add('side-table', -15.45, 0.02, 23.85, 0, 'sanctuary');
+  add('floor-lamp', -16.95, 0, 22.75, 0, 'sanctuary');
   // Café tables on the lake terrace
   add('cafe', -13.2, 0, -40.2, 0.3, 'outdoor', { variant: 0 });
   add('cafe', -14.9, 0, -43.6, 1.4, 'outdoor', { variant: 1 });

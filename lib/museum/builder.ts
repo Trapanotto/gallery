@@ -2632,6 +2632,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   helvetiaPropsGroup.add(livedIn.helvetia);
   oneiricPropsGroup.add(livedIn.oneiric);
   group.add(livedIn.shared);
+  sanctuary.group.add(livedIn.sanctuary);
 
   // Olive trees in tubs: one tree, turned differently each time
   const tubTree = buildSculpturalTree({ species: 'olive', height: 5.2, seed: 317, barkMaterial: mats.barkOlive, sprigTexture: createBotanicalSprigTexture('olive') });
