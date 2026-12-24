@@ -35,6 +35,12 @@ const PRIORITY: Array<[RegExp, number]> = [
 ];
 const defaultPriority = (path: string) => PRIORITY.find(([re]) => re.test(path))?.[1] ?? 2;
 
+/** A request or decode that never answers must not keep its place in the queue for good. */
+const within = <T>(ms: number, job: Promise<T>, what: string): Promise<T> => new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error(`${what} timed out`)), ms);
+  job.then(resolve, reject).finally(() => clearTimeout(timer));
+});
+
 const decode = async (url: string, flipY: boolean): Promise<ImageBitmap> => {
   const res = await fetch(assetUrl(url));
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -45,6 +51,7 @@ const decode = async (url: string, flipY: boolean): Promise<ImageBitmap> => {
   });
 };
 
+let decodeHangs = false;
 const decodeImage = async (url: string): Promise<HTMLImageElement> => {
   const img = new Image();
   img.decoding = 'async';
@@ -53,7 +60,8 @@ const decodeImage = async (url: string): Promise<HTMLImageElement> => {
     img.onerror = () => reject(new Error(`image ${url} failed`));
     img.src = assetUrl(url);
   });
-  await img.decode?.().catch(() => {}); // only a hint: onload already guarantees the pixels
+  // Only a hint, onload already guarantees the pixels. Safari can leave it pending forever.
+  if (img.decode && !decodeHangs) await within(1200, img.decode(), 'decode').catch((e: Error) => { decodeHangs = / timed out$/.test(e.message); });
   return img;
 };
 
@@ -162,7 +170,7 @@ export class TextureStream {
   /** One-off texture (paintings): resolves after its upload; the bitmap is freed. */
   async load(url: string, options: { srgb?: boolean; anisotropy?: number } = {}): Promise<THREE.Texture> {
     // Phones upload a plain <img>: ImageBitmaps that are closed right after the upload are not safe on every mobile GPU driver
-    const tex = new THREE.Texture(this.compact ? await decodeImage(url) : await decode(url, true) as unknown as HTMLImageElement);
+    const tex = new THREE.Texture(await within(30000, this.compact ? decodeImage(url) : decode(url, true) as unknown as Promise<HTMLImageElement>, url));
     tex.flipY = this.compact;
     tex.colorSpace = options.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     tex.anisotropy = Math.min(options.anisotropy ?? this.maxAnisotropy, this.maxAnisotropy);

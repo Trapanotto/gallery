@@ -94,7 +94,7 @@ declare global {
         pointerLocked: boolean;
         drawCalls: number;
         triangles: number;
-        loadedArt: { thumbs: number; full: number; total: number };
+        loadedArt: { thumbs: number; full: number; total: number; waiting: number; failed: number; lastError: string };
       };
     };
   }
@@ -906,7 +906,7 @@ export default function Museum() {
             pointerLocked: document.pointerLockElement === renderer.domElement,
             drawCalls: renderer.info.render.calls,
             triangles: renderer.info.render.triangles,
-            loadedArt: artworksSys?.getLoadedStats() ?? { thumbs: 0, full: 0, total: 200 },
+            loadedArt: artworksSys?.getLoadedStats() ?? { thumbs: 0, full: 0, total: 200, waiting: 0, failed: 0, lastError: '' },
           }),
         };
 
@@ -1173,6 +1173,27 @@ export default function Museum() {
     const onContextRestored = () => window.location.reload();
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+    // ?diagnose: what this device makes of the paintings, readable from a screenshot
+    let diagnosis: HTMLPreElement | null = null;
+    let diagnosisTimer = 0;
+    if (new URLSearchParams(window.location.search).has('diagnose')) {
+      diagnosis = document.createElement('pre');
+      diagnosis.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:9999;margin:0;padding:8px;background:#000c;color:#fff;font:11px/1.4 monospace;white-space:pre-wrap;pointer-events:none';
+      document.body.append(diagnosis);
+      const gl = renderer.getContext();
+      const info = gl.getExtension('WEBGL_debug_renderer_info');
+      const gpu = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+      diagnosisTimer = window.setInterval(() => {
+        const art = artworksSys?.getLoadedStats();
+        diagnosis!.textContent = [
+          `Gemälde: ${art?.thumbs ?? 0} klein, ${art?.full ?? 0} gross von ${art?.total ?? 0} | lädt ${art?.waiting ?? 0} | Fehler ${art?.failed ?? 0}`,
+          art?.lastError ? `Letzter Fehler: ${art.lastError}` : '',
+          `Stufe ${stateRef.current.quality} | GPU ${gpu} | Einheiten ${gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS)} | Kontext ${gl.isContextLost() ? 'verloren' : 'ok'} | GL ${gl.getError()}`,
+          `Position ${camera.position.toArray().map((v) => v.toFixed(1)).join(' ')} | Texturen ${renderer.info.memory.textures}`,
+          navigator.userAgent,
+        ].filter(Boolean).join('\n');
+      }, 1000);
+    }
     const tick = (now: number) => {
       if (disposed) return;
       rafId = requestAnimationFrame(tick);
@@ -1433,6 +1454,8 @@ export default function Museum() {
     return () => {
       disposed = true;
       cancelAnimationFrame(rafId);
+      window.clearInterval(diagnosisTimer);
+      diagnosis?.remove();
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       document.removeEventListener('pointerlockchange', onPointerLockChange);

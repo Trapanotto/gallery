@@ -41,7 +41,7 @@ export interface ArtworksSystem {
   updateProgressiveTextures: (playerPos: THREE.Vector3, yaw?: number) => void;
   updateVisibility: (camX: number, camZ: number) => void;
   updateAnimations: (time: number) => void;
-  getLoadedStats: () => { thumbs: number; full: number; total: number };
+  getLoadedStats: () => { thumbs: number; full: number; total: number; waiting: number; failed: number; lastError: string };
   dispose: () => void;
 }
 
@@ -657,6 +657,8 @@ export async function buildArtworksAndSculptures(
   const retryAt = new Map<string, number>(); // failed pictures wait before the next attempt
   let thumbsCount = 0;
   let fullCount = 0;
+  let failed = 0;
+  let lastError = '';
 
   const loadTextureForPainting = (mp: MountedPainting, target: 'thumb' | 'full') => {
     const key = `${mp.art.id}:${target}`;
@@ -690,8 +692,10 @@ export async function buildArtworksAndSculptures(
         }
         mp.loadedLevel = target;
       },
-      () => {
+      (error: unknown) => {
         inFlight--;
+        failed++;
+        lastError = String(error);
         pendingSet.delete(key);
         retryAt.set(key, performance.now() + (target === 'full' ? 20000 : 3000));
       },
@@ -834,7 +838,7 @@ export async function buildArtworksAndSculptures(
         armillaryRings[2].rotation.set(1.12 + time * 0.11 * armSpeed, -0.45 - time * 0.21 * armSpeed, 0.28);
       }
     },
-    getLoadedStats: () => ({ thumbs: thumbsCount, full: fullCount, total: paintings.length }),
+    getLoadedStats: () => ({ thumbs: thumbsCount, full: fullCount, total: paintings.length, waiting: inFlight, failed, lastError }),
     dispose: () => {
       for (const mp of paintings) {
         mp.material.map?.dispose();
