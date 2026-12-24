@@ -637,7 +637,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     new THREE.Vector2(DIMENSIONS.ROTUNDA_COLUMN_R - 0.62, DIMENSIONS.ROTUNDA_SPRING_Y - 0.12),
   ];
   const architrave = new THREE.Mesh(trackGeo(new THREE.LatheGeometry(architravePts, 96)), mats.travertineDark);
-  architrave.receiveShadow = true;
+  architrave.castShadow = architrave.receiveShadow = true;
   group.add(architrave);
 
   // Smooth 96-seg Pantheon Lathe Dome Shell + Continuous Merged Radial Ribs (sealed cornice seam!)
@@ -732,8 +732,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       mesh.receiveShadow = true;
       group.add(mesh);
     }
-    const petals = [...Array(8)].map((_, i) => new THREE.SphereGeometry(0.075, 8, 6).scale(1.5, 0.8, 0.5).translate(0.14, 0, 0).rotateZ((i / 8) * Math.PI * 2));
-    const rosette = trackGeo(mergeGeometries([new THREE.SphereGeometry(0.09, 12, 8).scale(1, 1, 0.7), ...petals])!);
+    const petals = [...Array(8)].map((_, i) => new THREE.SphereGeometry(0.075, 6, 4).scale(1.5, 0.8, 0.5).translate(0.14, 0, 0).rotateZ((i / 8) * Math.PI * 2));
+    const rosette = trackGeo(mergeGeometries([new THREE.SphereGeometry(0.09, 8, 5).scale(1, 1, 0.7), ...petals])!);
     const rosetteInst = new THREE.InstancedMesh(rosette, mats.brass, rosettes.length);
     rosettes.forEach((matrix, i) => rosetteInst.setMatrixAt(i, matrix));
     rosetteInst.userData.skipGTAO = true;
@@ -1562,13 +1562,18 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
 
     // Monumental portal frames sealing drum-to-wing corners COMPLETELY (zero exterior sky leaks!)
     const jambMat = isDark ? mats.travertineDark : mats.travertine;
+    const underDome = DIMENSIONS.ROTUNDA_SPRING_Y - 0.1; // above this only what stands clear of the vault may rise
     for (const pz of [-4.72, 4.72]) {
-      addBox(3.8, H + 0.8, 0.78, s * 16.9, (H + 0.8) / 2, pz, jambMat, true, true);
+      addBox(3.8, underDome, 0.78, s * 16.9, underDome / 2, pz, jambMat, true, true);
+      addBox(1.5, H + 0.8 - underDome, 0.78, s * 18.05, (H + 0.8 + underDome) / 2, pz, jambMat, true, true);
       // Crisp brushed brass reveal trim framing the Rotunda portal opening
       addBox(0.14, H, 0.08, s * 15.55, H / 2, pz + (pz > 0 ? -0.38 : 0.38), mats.brass);
     }
     for (const bz of [-9.35, 9.35]) {
-      addBox(4.8, H + 1.4, 8.4, s * 16.6, (H + 1.4) / 2, bz, jambMat, true, true);
+      const top = H + 1.4, mid = (top + underDome) / 2;
+      addBox(4.8, underDome, 8.4, s * 16.6, underDome / 2, bz, jambMat, true, true);
+      addBox(2.2, top - underDome, 8.4, s * 17.9, mid, bz, jambMat, true, true);
+      addBox(2.6, top - underDome, 3.2, s * 15.5, mid, Math.sign(bz) * 11.95, jambMat, true, true);
     }
     // Overhead soffit ceiling lid seated strictly outside the 16.8m Rotunda drum (zero bleed inside dome!)
     addBox(2.6, 0.8, 12.0, s * 17.7, H + 0.4, 0, isDark ? mats.travertineDark : mats.travertineDark, true, true);

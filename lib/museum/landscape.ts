@@ -485,6 +485,7 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
   const trees = TREE_KINDS.map((k) => k.build());
   trees.forEach((t) => { track(t.foliage); track(t.wood); });
   let potMaterials: { leaf: THREE.Material; wood: THREE.Material; depth: THREE.Material } | undefined;
+  const sides = [0, 1, 2, 3, 4, 5]; // one set per side of the house, so that only those in view are drawn
   const near = TREE_KINDS.map((kind, i) => {
     const px = kind.card === 'spruce' ? 1024 : 512;
     const leafMaps = {
@@ -515,9 +516,11 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
       return mesh;
     };
     if (i === 1) potMaterials = { leaf, wood, depth };
-    const foliage = make(trees[i].foliage, leaf);
-    foliage.customDepthMaterial = depth;
-    return [foliage, make(trees[i].wood, wood)];
+    return sides.map(() => {
+      const foliage = make(trees[i].foliage, leaf);
+      foliage.customDepthMaterial = depth;
+      return [foliage, make(trees[i].wood, wood)];
+    });
   });
 
   // Planter spruces are grown at their real size: many short sprays, not a shrunken forest tree
@@ -598,7 +601,7 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
   disposables.push(blade);
 
   // Boulders along the real waterline
-  const stone = track(boulder());
+  const stones = [track(boulder(compact ? 5 : 7)), track(boulder(3))]; // the coarse one for small or distant stones
   const rockMat = track(outdoorMaterial(outdoor, { tRock: { value: textures.get('/landscape/rock.webp', { flipY: false }) } }, { shadows: true, vertexShader: ROCK_VERTEX, fragmentShader: ROCK_FRAGMENT }));
   const spots: THREE.Matrix4[] = [];
   const o = new THREE.Object3D();
@@ -633,10 +636,17 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
     if (Math.abs(x) < 19.6 + size) continue;
     put(x, z + (rand() - 0.55) * 2.4, size);
   }
-  const rocks = track(new THREE.InstancedMesh(stone, rockMat, spots.length));
-  spots.forEach((m, i) => rocks.setMatrixAt(i, m));
-  rocks.receiveShadow = true;
-  plain(rocks);
+  for (const [detail, south] of [[0, false], [0, true], [1, false], [1, true]] as Array<[number, boolean]>) {
+    const set = spots.filter(({ elements: e }) => {
+      const large = Math.hypot(e[0], e[1], e[2]) > 0.55 && Math.hypot(e[12], e[14] + 45) < 90;
+      return large === (detail === 0) && e[14] > 0 === south;
+    });
+    if (!set.length) continue;
+    const rocks = track(new THREE.InstancedMesh(stones[detail], rockMat, set.length));
+    set.forEach((m, i) => rocks.setMatrixAt(i, m));
+    rocks.receiveShadow = true;
+    plain(rocks).frustumCulled = true;
+  }
 
   // Bare, shaded earth where trunks and boulders meet the meadow
   const footGeo = track(new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2));
@@ -731,21 +741,26 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
     const feet: Array<[number, number, number]> = spots.map((m) => [m.elements[12], m.elements[14], Math.hypot(m.elements[0], m.elements[2]) * 1.35]);
     const color = new THREE.Color();
     TREE_KINDS.forEach((_, kind) => {
-      const pick = list.filter((t) => t.kind === kind && t.d < (compact ? 24 : 40)).sort((a, b) => a.d - b.d).slice(0, nearCap);
-      const [foliage, wood] = near[kind];
-      const place = (i: number, x: number, y: number, z: number, s: number, rot: number, shade: number, warm: number) => {
-        o.position.set(x, y, z);
-        o.rotation.set(0, rot, 0);
-        o.scale.setScalar(s);
-        o.updateMatrix();
-        color.setRGB(shade * (1 + warm * 0.22), shade * (1 + warm * 0.02), shade * (1 - warm * 0.28));
-        for (const m of [foliage, wood]) { m.setMatrixAt(i, o.matrix); m.setColorAt(i, color); }
-      };
-      pick.forEach((t, i) => { taken.add(t); feet.push([t.x, t.z, (kind < 4 ? 1.9 : 1.15) * t.s]); place(i, t.x, t.y, t.z, t.s, t.rot, t.shade, t.warm); });
-      for (const m of [foliage, wood]) {
-        m.count = pick.length;
-        m.instanceMatrix.needsUpdate = true;
-        m.instanceColor!.needsUpdate = true;
+      const all = list.filter((t) => t.kind === kind && t.d < (compact ? 24 : 40)).sort((a, b) => a.d - b.d).slice(0, nearCap);
+      for (const side of sides) {
+        const pick = all.filter((t) => (t.z < 0 ? 0 : 3) + (t.x < -20 ? 0 : t.x > 20 ? 2 : 1) === side);
+        pick.forEach((t, i) => {
+          taken.add(t);
+          feet.push([t.x, t.z, (kind < 4 ? 1.9 : 1.15) * t.s]);
+          o.position.set(t.x, t.y, t.z);
+          o.rotation.set(0, t.rot, 0);
+          o.scale.setScalar(t.s);
+          o.updateMatrix();
+          color.setRGB(t.shade * (1 + t.warm * 0.22), t.shade * (1 + t.warm * 0.02), t.shade * (1 - t.warm * 0.28));
+          for (const m of near[kind][side]) { m.setMatrixAt(i, o.matrix); m.setColorAt(i, color); }
+        });
+        for (const m of near[kind][side]) {
+          m.count = pick.length;
+          m.instanceMatrix.needsUpdate = true;
+          m.instanceColor!.needsUpdate = true;
+          m.boundingSphere = null;
+          m.frustumCulled = pick.length > 0;
+        }
       }
     });
     layFeet(feet);
@@ -824,13 +839,13 @@ function grassClump(): THREE.BufferGeometry {
 }
 
 /** A sphere cut by random planes: flat broken faces like real scree. */
-function boulder(): THREE.BufferGeometry {
+function boulder(detail: number): THREE.BufferGeometry {
   const r = seeded(58);
   const planes = Array.from({ length: 13 }, () => {
     const n = new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).normalize();
     return { n, d: 0.62 + r() * 0.26 };
   });
-  const g = new THREE.IcosahedronGeometry(1, 7);
+  const g = new THREE.IcosahedronGeometry(1, detail);
   const p = g.attributes.position as THREE.BufferAttribute;
   const v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {

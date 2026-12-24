@@ -1913,8 +1913,10 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       landscape.setQualityTier(preset);
     },
     updateVisibility: (camX: number, camZ: number, camY = 0) => {
-      const inSouthView = camZ > 17.5 || (camY > 4.2 && Math.abs(camX) < 16.0);
-      const inNorthView = camZ < -14.0;
+      // Entrance door and lake window can be seen from the whole axis; what the camera looks away from is culled
+      const onAxis = Math.abs(camX) < 18 && camZ > -37 && camZ < 25;
+      const inSouthView = camZ > 17.5 || onAxis;
+      const inNorthView = camZ < -14.0 || onAxis;
       const isOutdoors = camZ > 24.4 || camZ < -36.5;
       southOutdoorGroup.visible = inSouthView;
       northPierGroup.visible = inNorthView;
