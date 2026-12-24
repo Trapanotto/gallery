@@ -53,6 +53,8 @@ import type { Cabinet } from '@/lib/museum/cabinet';
 import { cabinetAt } from '@/lib/museum/cabinet-spec';
 import { WALL_COLOURS, cabinetFromLink, emptyCabinet, readCabinet, saveCabinet, toggleWork, type CabinetState } from '@/lib/museum/cabinet-store';
 import { CabinetPanel } from '@/components/cabinet-panel';
+import { Stamp, TrailHud, TrailPanel } from '@/components/trail-card';
+import { clearTrail, readTrail, saveTrail, stamp, stampsOn, trailOf, type TrailState } from '@/lib/museum/trails';
 import { ISLAND, PAVILION_BENCHES } from '@/lib/museum/pavilion-spec';
 import { buildMuseumArchitecture } from '@/lib/museum/builder';
 import { buildArtworksAndSculptures, loadArtManifest, type ArtItem } from '@/lib/museum/artworks';
@@ -279,6 +281,12 @@ export default function Museum() {
   const [lift, setLift] = useState<{ shut: boolean; down: boolean } | null>(null);
   const [guestOpen, setGuestOpen] = useState(false);
   const [cabinetOpen, setCabinetOpen] = useState(false);
+  const [trailOpen, setTrailOpen] = useState(false);
+  const [trail, setTrail] = useState<TrailState>({ active: null, stamps: {} });
+  const [freshStamp, setFreshStamp] = useState<string | null>(null);
+  const trailRef = useRef(trail);
+  const applyTrail = useCallback((next: TrailState) => { trailRef.current = saveTrail(next); setTrail(next); }, []);
+  useEffect(() => { trailRef.current = readTrail(); setTrail(trailRef.current); }, []);
   const [shareSeen, setShareSeen] = useState(false);
   const [cabinet, setCabinet] = useState<CabinetState>(emptyCabinet);
   /** A hang that came with a link; it never replaces one's own unasked. */
@@ -385,6 +393,8 @@ export default function Museum() {
     closeCatalog?: () => void;
     showCabinet?: () => void;
     openCabinet?: () => void;
+    openTrails?: () => void;
+    stampSound?: () => void;
     visitCabinet?: () => void;
     turnCatalog?: (dir: number) => void;
     capturePhoto?: () => void;
@@ -469,13 +479,16 @@ export default function Museum() {
     if (document.pointerLockElement) document.exitPointerLock?.();
     setSelectedArt(art);
     setZoomed(false);
+    const stamped = stamp(trailRef.current, art.id, new Date());
+    setFreshStamp(stamped ? art.id : null);
+    if (stamped) { applyTrail(stamped); actionsRef.current.stampSound?.(); }
     setVisited((prev) => {
       if (prev.has(art.id)) return prev;
       const next = new Set(prev);
       next.add(art.id);
       return next;
     });
-  }, []);
+  }, [applyTrail]);
 
   const closeArtwork = useCallback(() => {
     stateRef.current.inspecting = false;
@@ -769,6 +782,10 @@ export default function Museum() {
         liftHit.position.set(LIFT_ABOVE.x - 0.1, 1.25, LIFT_ABOVE.z - 0.15);
         liftHit.updateMatrixWorld();
         env.interactables.push({ id: 'lift-down', mesh: liftHit, title: 'Lift', getLabel: () => 'Hinunter ins Schaulager', maxDist: 4, onInteract: () => { void takeLift(true); } });
+        const cardHit = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.24), new THREE.MeshBasicMaterial({ visible: false }));
+        cardHit.position.set(5.35 + 0.8, 1.16, 18.2 + 0.24);
+        cardHit.updateMatrixWorld();
+        env.interactables.push({ id: 'trail-cards', mesh: cardHit, title: 'Stempelkarten', getLabel: () => 'Rundgang aussuchen', maxDist: 3, onInteract: () => actionsRef.current.openTrails?.() });
         env.pavilion.setGuestBook(readGuestBook());
         guestBookRef.current = env.pavilion.setGuestBook;
         env.interactables.push({
@@ -932,6 +949,15 @@ export default function Museum() {
           setCatalogSpread(null);
           setGuestOpen(false);
           setCabinetOpen(false);
+          setTrailOpen(false);
+        };
+        actionsRef.current.stampSound = () => audio.triggerEffect('page');
+        actionsRef.current.openTrails = () => {
+          stateRef.current.catalogOpen = true;
+          stateRef.current.keys.clear();
+          if (document.pointerLockElement) document.exitPointerLock?.();
+          setTrailOpen(true);
+          audio.triggerEffect('page');
         };
         actionsRef.current.openCabinet = () => {
           stateRef.current.catalogOpen = true;
@@ -1173,6 +1199,7 @@ export default function Museum() {
       if (k === 'p' && stateRef.current.entered) togglePhotoMode();
       if (k === 'v' && stateRef.current.entered) actionsRef.current.toggleAudio?.();
       if (k === 't' && stateRef.current.entered) {
+        if (!stateRef.current.tour) { actionsRef.current.openTrails?.(); return; }
         const next = !stateRef.current.tour;
         stateRef.current.tour = next;
         stateRef.current.manualCam = false;
@@ -1756,15 +1783,14 @@ export default function Museum() {
             <button
               className={`kh-tool-btn${tourActive ? ' is-active' : ''}`}
               onClick={() => {
-                const next = !tourActive;
-                stateRef.current.tour = next;
-                stateRef.current.manualCam = false;
-                setTourActive(next);
+                if (!tourActive) { actionsRef.current.openTrails?.(); return; }
+                stateRef.current.tour = false;
+                setTourActive(false);
               }}
-              title="Geführter Rundgang (T)"
+              title={tourActive ? 'Kamerafahrt beenden (T)' : 'Rundgänge und Kamerafahrt (T)'}
             >
               {tourActive ? <Square size={12} /> : <Play size={12} />}
-              <span className="kh-hide-xs">{tourActive ? 'Stopp' : 'Rundgang'}</span>
+              <span className="kh-hide-xs">{tourActive ? 'Stopp' : 'Rundgänge'}</span>
             </button>
             <button
               className={`kh-tool-btn${minimapOpen ? ' is-active' : ''}`}
@@ -1829,6 +1855,10 @@ export default function Museum() {
               <strong>{activePrompt.title}</strong>
               <span className="kh-art-prompt-cta">{touch ? activePrompt.cta.replace(/ · (E|Klick).*$/, '') : activePrompt.cta}</span>
             </button>
+          )}
+
+          {trail.active && !tourActive && !photoMode && !telescopeActive && !inBoatActive && !selectedArt && !lift && (
+            <TrailHud state={trail} at={player2D} onOpen={() => actionsRef.current.openTrails?.()} />
           )}
 
           {/* Always-Visible Live Corner Minimap (requested explicitly!) */}
@@ -1996,6 +2026,20 @@ export default function Museum() {
           onVisit={() => actionsRef.current.visitCabinet?.()}
           onClose={() => actionsRef.current.closeCatalog?.()}
           onNote={showToast}
+        />
+      )}
+      {entered && trailOpen && (
+        <TrailPanel
+          state={trail} collection={orderedArt} cabinetFull={cabinet.works.some(Boolean)}
+          onTake={(id) => { applyTrail({ ...trail, active: id }); if (id) actionsRef.current.closeCatalog?.(); }}
+          onClear={(t) => applyTrail(clearTrail(trail, t))}
+          onHang={(t) => {
+            applyCabinet({ ...cabinet, title: t.name, works: cabinet.works.map((_, i) => t.stops[i]?.art ?? null) }, null);
+            actionsRef.current.closeCatalog?.();
+            actionsRef.current.openCabinet?.();
+          }}
+          onRide={() => { actionsRef.current.closeCatalog?.(); stateRef.current.tour = true; stateRef.current.manualCam = false; setTourActive(true); }}
+          onClose={() => actionsRef.current.closeCatalog?.()}
         />
       )}
       {entered && guestCabinet && !cabinetOpen && !selectedArt && !photoMode && zone.id !== 'cabinet' && !lift && !shareSeen && (
@@ -2385,6 +2429,12 @@ export default function Museum() {
             </span>
             <h2>{selectedArt.title}</h2>
             {selectedCat && <p>{selectedCat.description}</p>}
+            {freshStamp === selectedArt.id && trailOf(trail) && (
+              <div className="kh-lb-stamp" role="status">
+                <Stamp day={trail.stamps[freshStamp]} turn={trailOf(trail)!.stops.findIndex((s) => s.art === freshStamp)} fresh />
+                <p>{stampsOn(trail, trailOf(trail)!) === 6 ? <button onClick={() => { closeArtwork(); actionsRef.current.openTrails?.(); }}>Karte voll, ansehen</button> : `Gefunden: ${stampsOn(trail, trailOf(trail)!)} von 6 auf «${trailOf(trail)!.name}»`}</p>
+              </div>
+            )}
             <button
               className={`kh-lb-keep${cabinet.works.includes(selectedArt.id) ? ' is-on' : ''}`}
               aria-pressed={cabinet.works.includes(selectedArt.id)}

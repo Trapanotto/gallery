@@ -98,7 +98,11 @@ function bakeGeo(base: THREE.BufferGeometry, matrix: THREE.Matrix4): THREE.Buffe
 let manifestPromise: Promise<ArtItem[]> | null = null;
 /** Call early so the list downloads while the building is constructed. */
 export function loadArtManifest(): Promise<ArtItem[]> {
-  manifestPromise ??= fetch(assetUrl('/art/manifest.json')).then((r) => r.json() as Promise<ArtItem[]>);
+  manifestPromise ??= fetch(assetUrl('/art/manifest.json')).then((r) => r.json() as Promise<ArtItem[]>).then((list) => {
+    // A few files carry names of their own; everywhere else a work is known by the place where it hangs
+    const count = new Map<number, number>();
+    return list.map((art) => { const i = count.get(art.category) ?? 0; count.set(art.category, i + 1); return { ...art, id: `${art.category}-${i}` }; });
+  });
   return manifestPromise;
 }
 
