@@ -209,8 +209,9 @@ export class TextureStream {
           next.tex.image.close();
           (next.tex.source as { data: unknown }).data = { width, height };
         } else if (next.reject && this.compact) {
-          // Out of memory leaves an unusable black texture; keep the placeholder instead
-          const gl = this.renderer?.getContext();
+          // Out of memory leaves an unusable black texture; keep the placeholder instead. Asking makes the
+          // page wait for the graphics process, so only the few large pictures are asked about
+          const gl = (next.tex.image as HTMLImageElement).width > 800 ? this.renderer?.getContext() : undefined;
           if (gl && gl.getError() === gl.OUT_OF_MEMORY) {
             next.tex.dispose();
             next.reject(new Error('out of texture memory'));

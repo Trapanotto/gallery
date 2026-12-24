@@ -168,6 +168,35 @@ const CinematicGradeShader = {
 };
 
 /**
+ * The same grading for phones, with edge smoothing, tone mapping and output in the one pass. A phone's
+ * graphics chip works in tiles and pays for every full-size pass with memory traffic, so one replaces five.
+ */
+const PhoneFinishShader = {
+  uniforms: CinematicGradeShader.uniforms,
+  vertexShader: CinematicGradeShader.vertexShader,
+  fragmentShader: CinematicGradeShader.fragmentShader
+    .replace('void main() {', /* glsl */`float bright( vec3 c ) { float l = dot( c, vec3( 0.299, 0.587, 0.114 ) ); return sqrt( l / ( 1.0 + l ) ); }
+    vec3 smoothed( vec3 mid ) {
+      vec2 t = 1.0 / uResolution;
+      vec3 a = texture2D( tDiffuse, vUv + vec2( - t.x, - t.y ) ).rgb, b = texture2D( tDiffuse, vUv + vec2( t.x, - t.y ) ).rgb;
+      vec3 c = texture2D( tDiffuse, vUv + vec2( - t.x, t.y ) ).rgb, d = texture2D( tDiffuse, vUv + t ).rgb;
+      float la = bright( a ), lb = bright( b ), lc = bright( c ), ld = bright( d ), lm = bright( mid );
+      float lo = min( lm, min( min( la, lb ), min( lc, ld ) ) ), hi = max( lm, max( max( la, lb ), max( lc, ld ) ) );
+      if ( hi - lo < max( 0.03, hi * 0.10 ) ) return clamp( mid + ( mid - 0.25 * ( a + b + c + d ) ) * 0.22, min( mid, min( min( a, b ), min( c, d ) ) ), max( mid, max( max( a, b ), max( c, d ) ) ) );
+      vec2 along = vec2( ( lc + ld ) - ( la + lb ), ( la + lc ) - ( lb + ld ) );
+      along = clamp( along / ( min( abs( along.x ), abs( along.y ) ) + max( ( la + lb + lc + ld ) * 0.03, 0.008 ) ), -8.0, 8.0 ) * t;
+      vec3 near = 0.5 * ( texture2D( tDiffuse, vUv - along / 6.0 ).rgb + texture2D( tDiffuse, vUv + along / 6.0 ).rgb );
+      vec3 wide = 0.5 * near + 0.25 * ( texture2D( tDiffuse, vUv - along * 0.5 ).rgb + texture2D( tDiffuse, vUv + along * 0.5 ).rgb );
+      float lw = bright( wide );
+      return lw < lo || lw > hi ? near : wide;
+    }
+    void main() {`)
+    .replace(/float cr = [\s\S]*?vec3 col = [^;]*;/, 'vec4 base = texture2D( tDiffuse, vUv );\n      vec3 col = smoothed( base.rgb );')
+    .replace(/if \(uSharpness > 0\.001\) \{[\s\S]*?mn, mx\);\s*\}/, '')
+    .replace(/base\.a\);\s*\}\s*$/, 'base.a);\n      #include <tonemapping_fragment>\n      #include <colorspace_fragment>\n    }'),
+};
+
+/**
  * Generates a custom mood-matched architectural PMREM environment cubemap
  * so bronze, brass, low-iron glass, and stone reflect the real sky & warm bounce!
  */
@@ -482,7 +511,13 @@ export function createLightingSystem(
   smaaPass.setSize(w, h);
   composer.addPass(smaaPass);
 
-  composer.addPass(new OutputPass());
+  const outputPass = new OutputPass();
+  composer.addPass(outputPass);
+
+  const finishPass = new ShaderPass(PhoneFinishShader);
+  for (const k of ['uContrast', 'uSaturation', 'uVignette', 'uCA', 'uWarmTint', 'uCoolShadow', 'uResolution', 'uSharpness']) finishPass.uniforms[k] = gradePass.uniforms[k]; // one set of dials for both
+  finishPass.enabled = false;
+  composer.addPass(finishPass);
 
   let currentPreset: QualityPreset = 'high';
   let currentMood: LightingMood = 'morning';
@@ -600,7 +635,9 @@ export function createLightingSystem(
       gtaoPass.updateGtaoMaterial({ samples: profile.gtaoSamples });
     }
     bloom.enabled = profile.bloomEnabled;
-    smaaPass.enabled = profile.smaaEnabled;
+    finishPass.enabled = preset === 'mobile';
+    gradePass.enabled = outputPass.enabled = !finishPass.enabled;
+    smaaPass.enabled = profile.smaaEnabled && !finishPass.enabled;
     gradePass.uniforms.uSharpness.value = profile.casSharpness;
     gradePass.uniforms.uCA.value = preset === 'ultra' ? 0.00035 : 0.0;
 
