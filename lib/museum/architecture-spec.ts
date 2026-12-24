@@ -237,7 +237,7 @@ export const BENCHES: BenchSpec[] = [
 
 export interface FurnitureSpec {
   kind: 'sofa' | 'club' | 'rug' | 'low-table' | 'side-table' | 'floor-lamp' | 'reading-table' | 'guard' | 'coat-rail' | 'umbrella-stand'
-    | 'doormat' | 'easel' | 'stool' | 'crate' | 'ladder' | 'trolley' | 'pier-things' | 'extinguisher' | 'exit-sign' | 'tree' | 'plant';
+    | 'doormat' | 'easel' | 'stool' | 'crate' | 'ladder' | 'trolley' | 'pier-things' | 'extinguisher' | 'exit-sign' | 'tree' | 'plant' | 'cafe';
   x: number;
   y: number;
   z: number;
@@ -246,7 +246,7 @@ export interface FurnitureSpec {
   /** Footprint in its own frame. */
   w: number;
   d: number;
-  wing: 'shared' | 'helvetia' | 'oneiric';
+  wing: 'shared' | 'helvetia' | 'oneiric' | 'outdoor';
   tone?: 'sand' | 'moss' | 'rust' | 'petrol' | 'plum';
   variant?: number;
   /** Can be walked over or under. */
@@ -260,7 +260,7 @@ export const FURNITURE: FurnitureSpec[] = (() => {
     sofa: [2.35, 0.95], club: [0.95, 0.95], rug: [4.4, 3.2], 'low-table': [1.0, 1.0], 'side-table': [0.42, 0.42], 'floor-lamp': [0.3, 0.3],
     'reading-table': [4.1, 2.5], guard: [0.6, 0.55], 'coat-rail': [1.75, 0.55], 'umbrella-stand': [0.32, 0.32], doormat: [3.6, 1.7],
     easel: [0.7, 0.8], stool: [0.36, 0.36], crate: [1.8, 1.0], ladder: [0.6, 0.95], trolley: [0.85, 0.5], 'pier-things': [0.5, 0.3],
-    extinguisher: [0.2, 0.2], 'exit-sign': [0.1, 0.5], tree: [1.0, 1.0], plant: [0.55, 0.55],
+    extinguisher: [0.2, 0.2], 'exit-sign': [0.1, 0.5], tree: [1.0, 1.0], plant: [0.55, 0.55], cafe: [1.5, 1.5],
   };
   const open = new Set<FurnitureSpec['kind']>(['rug', 'doormat', 'pier-things', 'extinguisher', 'exit-sign']);
   const add = (kind: FurnitureSpec['kind'], x: number, y: number, z: number, rot: number, wing: FurnitureSpec['wing'], more: Partial<FurnitureSpec> = {}) =>
@@ -275,8 +275,9 @@ export const FURNITURE: FurnitureSpec[] = (() => {
     for (const z of [18.2, 23.8]) add('plant', s * 7.2, 0, z, s * 5 + z * 0.3, 'shared');
     // Rotunda: trees between the columns, a reading corner either side of the entrance
     add('tree', s * 13.3, 0, 7.0, s, 'shared');
-    add('side-table', s * 8.7, 0, 12.5, 0, 'shared');
-    add('floor-lamp', s * 6.7, 0, 14.2, 0, 'shared');
+    add('rug', s * 7.6, 0, 13.0, -s * 0.52, 'shared', { variant: s < 0 ? 1 : 2, w: 2.6, d: 2.1 });
+    add('side-table', s * 8.4, 0.02, 13.0, 0, 'shared');
+    add('floor-lamp', s * 7.0, 0.02, 13.85, Math.PI, 'shared');
     // Apse: sofas looking out over the lake
     add('rug', s * 5.6, 0, -17.6, Math.PI, 'shared', { variant: 0 });
     add('sofa', s * 5.6, 0.02, -16.5, Math.PI, 'shared', { tone: s < 0 ? 'moss' : 'rust', variant: s < 0 ? 0 : 1 });
@@ -286,6 +287,10 @@ export const FURNITURE: FurnitureSpec[] = (() => {
     add('tree', s * 8.9, 0, -33.8, s * 2, 'shared');
     add('plant', s * 9.2, 0, -12.7, s, 'shared');
   }
+  // Café tables on the lake terrace
+  add('cafe', -13.2, 0, -40.2, 0.3, 'outdoor', { variant: 0 });
+  add('cafe', -14.9, 0, -43.6, 1.4, 'outdoor', { variant: 1 });
+  add('cafe', 13.4, 0, -40.6, 2.2, 'outdoor', { variant: 2 });
   add('pier-things', -8.4, 0, 5.6, 0, 'shared', { variant: 0 });
   add('pier-things', 8.7, 0, 5.6, 0.2, 'shared', { variant: 1 });
   add('pier-things', 3.0, 0, -31.8, Math.PI, 'shared', { variant: 2 });
@@ -302,8 +307,8 @@ export const FURNITURE: FurnitureSpec[] = (() => {
       add('low-table', s * 27.4, y + 0.02, 7.2, 0.4, wing, { variant: (h ? 0 : 1) + (up ? 2 : 0) });
       add('club', s * 29.5, y + 0.02, 7.3, -s * 1.25, wing, { tone: h ? 'moss' : 'petrol', variant: up ? 0 : 1 });
       add('floor-lamp', s * 29.2, y, 5.4, 0, wing);
-      add('guard', s * 18.95, y, -5.35, s * turn, wing);
-      add('extinguisher', s * 18.34, y, 5.3, h ? Math.PI : 0, wing);
+      add('guard', s * 18.75, y, -5.75, s * turn, wing);
+      add('extinguisher', s * 18.34, y, 5.45, h ? Math.PI : 0, wing);
       for (const [px, pz] of [[52.9, 13.0], [52.9, -26.9], [19.1, -26.9]]) add('plant', s * px, y, pz, px + pz, wing);
     }
     add('exit-sign', s * 19.6, 4.62, 0, 0, wing);

@@ -31,6 +31,8 @@ export interface EnvironmentSystem {
     skyZenith: THREE.Color;
   };
   setWeather: (mode: WeatherMode) => void;
+  /** Puts furniture outside, where it takes snow like everything else. */
+  furnish: (furniture: THREE.Group) => void;
   setQualityTier: (preset: QualityPreset) => void;
   updateVisibility: (camX: number, camZ: number, camY?: number) => void;
   /** Fires once the forest stands, so shadows can be redrawn. */
@@ -267,6 +269,24 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   const benchSnow = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.011, 0.34), snowEdgeMat);
   benchSnow.position.set(0, -0.376, -62.5);
   snowTrimGroup.add(benchSnow);
+  const snowSeats = new THREE.Group(); // its own group: the pier's is not drawn from the forecourt
+  snowSeats.visible = false;
+  // A settled cushion of snow on the seats of the terrace and the forecourt, thinner towards the edges
+  for (const [bx, by, bz, w, d] of [[-8, 0.53, -43.5, 3.2, 0.85], [8, 0.53, -43.5, 3.2, 0.85], [-9.5, -0.083, 36, 3.2, 0.7], [9.5, -0.083, 36, 3.2, 0.7]]) {
+    const geo = new THREE.PlaneGeometry(w - 0.03, d - 0.03, 48, 12).rotateX(-Math.PI / 2);
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const u = Math.abs(p.getX(i)) / ((w - 0.03) / 2), v = Math.abs(p.getZ(i)) / ((d - 0.03) / 2);
+      const rim = Math.min(1, (1 - u) * w * 3.2, (1 - v) * d * 3.2);
+      const lumps = 0.8 + 0.2 * Math.sin(p.getX(i) * 4.1 + bx) * Math.sin(p.getZ(i) * 6.3 + bz);
+      p.setY(i, 0.004 + 0.062 * Math.sqrt(Math.max(0, rim)) * lumps);
+    }
+    geo.computeVertexNormals();
+    const cushion = new THREE.Mesh(geo, snowEdgeMat);
+    cushion.position.set(bx, by, bz);
+    cushion.receiveShadow = true;
+    snowSeats.add(cushion);
+  }
   const bolCapSnowGeo = new THREE.BoxGeometry(0.165, 0.032, 0.165);
   for (const [px, pz] of [[-2.48, -52.5], [2.48, -52.5], [-2.48, -57.5], [2.48, -57.5], [-2.48, -63.2], [2.48, -63.2]]) {
     const bc = new THREE.Mesh(bolCapSnowGeo, snowEdgeMat);
@@ -1839,10 +1859,11 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   southOutdoorGroup.traverse((o) => { o.userData.skipLakeReflector = true; });
   southOutdoorGroup.userData.skipLakeReflector = true;
   group.add(northPierGroup, southOutdoorGroup, extDomeGroup);
+  group.add(snowSeats);
   // One draw per material for all the masonry and metalwork that stands still
   const moving = [
     boatGroup, boatHit, boatWakeMesh, telHit, fountainHit, valveMesh, extSwitchHit, extDome, plazaBfInst, curbDebrisInst,
-    fRipple, fRippleOuter, fStreamGroup, fDrops, coinSplashRing, snowTrimGroup, landscape.group, lake.mesh, ...flagMeshes,
+    fRipple, fRippleOuter, fStreamGroup, fDrops, coinSplashRing, snowTrimGroup, snowSeats, landscape.group, lake.mesh, ...flagMeshes,
   ];
   const mergedGeos = [northPierGroup, southOutdoorGroup, extDomeGroup, leftOarPivot, rightOarPivot].flatMap((g) => mergeStatic(g, { keep: moving, ownsGeometry: false }));
   mergedGeos.push(...mergeStatic(boatGroup, { keep: [leftOarPivot, rightOarPivot, boatSnowGroup], ownsGeometry: false }));
@@ -1868,6 +1889,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     const isSnow = weatherMode === 'snow';
     weatherPoints.visible = isSnow;
     snowTrimGroup.visible = isSnow;
+    snowSeats.visible = isSnow;
     plazaBfInst.visible = allowPlazaButterflies && weatherMode === 'clear' && currentMoodKey !== 'evening';
     landscape.setWeather(weatherMode);
     applyLamps();
@@ -1997,6 +2019,10 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       curHorizon = r.skyHorizon;
       applyWeatherVisuals();
       return r;
+    },
+    furnish: (furniture) => {
+      weather(furniture);
+      group.add(furniture);
     },
     setWeather: (mode: WeatherMode) => {
       weatherMode = mode;

@@ -629,6 +629,7 @@ export default function Museum() {
           },
         });
         scene.add(arch.group);
+        env.furnish(arch.outdoorFurniture);
         report(38, 'Gemälde werden gehängt');
         await yieldUI();
         artworksSys = await buildArtworksAndSculptures(

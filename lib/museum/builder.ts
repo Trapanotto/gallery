@@ -30,6 +30,8 @@ export interface BuiltArchitecture {
   pools: AnimatedWaterSurface[];
   floorReflectors: AnimatedWaterSurface[];
   foliage: FoliageSystem;
+  /** Stands on the terrace; the environment takes it over, weather and all. */
+  outdoorFurniture: THREE.Group;
   sanctuary: SanctuarySystem;
   interactables: InteractiveTarget[];
   setCallbacks: (cbs: { onSfx?: (k: SoundEffectKind) => void; onToggleLights?: (zone: 'rotunda' | 'helvetia' | 'oneiric') => boolean; onOpenCatalog?: (id: string) => void }) => void;
@@ -123,7 +125,7 @@ function makeEngravedSignTexture(
   ctx.fillRect(18, 28, 56, 4);
 
   ctx.fillStyle = dark ? '#d2c2a3' : '#2e2820';
-  ctx.font = '600 24px Inter, Arial, sans-serif';
+  ctx.font = '600 27px Inter, Arial, sans-serif';
   ctx.fillText(kicker.toUpperCase(), 18, 72);
 
   ctx.fillStyle = dark ? '#f4efe6' : '#0a0b0a';
@@ -1609,8 +1611,10 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     }
     for (const bz of [-9.35, 9.35]) {
       const top = H + 1.4, mid = (top + underDome) / 2;
-      addBox(4.8, underDome, 8.4, s * 16.6, underDome / 2, bz, jambMat, true, true);
-      addBox(2.2, top - underDome, 8.4, s * 17.9, mid, bz, jambMat, true, true);
+      // Ends inside the wing wall: any further and it buries the pictures hung on the other side
+      addBox(3.9, underDome, 8.4, s * 16.15, underDome / 2, bz, jambMat, true, true);
+      addBox(1.3, H - underDome, 8.4, s * 17.45, (H + underDome) / 2, bz, jambMat, true, true);
+      addBox(2.2, top - H, 8.4, s * 17.9, (top + H) / 2, bz, jambMat, true, true);
       addBox(2.6, top - underDome, 3.2, s * 15.5, mid, Math.sign(bz) * 11.95, jambMat, true, true);
     }
     // Overhead soffit ceiling lid seated strictly outside the 16.8m Rotunda drum (zero bleed inside dome!)
@@ -2040,7 +2044,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       map: tex, transparent: true, depthWrite: false,
       polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
     }));
-    const sign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.0, 0.56)), signMat);
+    const sign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.8, 0.71)), signMat);
     const [nx, , nz] = cat.labelNormal;
     sign.position.set(cat.labelPos[0] + nx * 0.04, cat.labelPos[1], cat.labelPos[2] + nz * 0.04);
     sign.rotation.y = Math.atan2(nx, nz);
@@ -2519,13 +2523,13 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   loadPHModel('mid_century_lounge_chair', { targetHeight: 0.84, castShadow: true })
     .then((proto) => {
       for (const [cx, cz, ry] of [[-7.6, 13.0, Math.PI * 0.78], [7.6, 13.0, -Math.PI * 0.78]]) {
-        const ch = proto.clone(true); ch.position.set(cx, 0, cz); ch.rotation.y = ry; group.add(ch); groundChair(cx, cz);
+        const ch = proto.clone(true); ch.position.set(cx, 0.02, cz); ch.rotation.y = ry; group.add(ch); groundChair(cx, cz);
       }
       for (const [cx, cz, ry] of [[-27.3, -8.0, 0.35], [-27.0, -4.1, Math.PI - 0.35]]) {
-        const ch = proto.clone(true); ch.position.set(cx, 0, cz); ch.rotation.y = ry; helvetiaPropsGroup.add(ch); groundChair(cx, cz);
+        const ch = proto.clone(true); ch.position.set(cx, 0.02, cz); ch.rotation.y = ry; helvetiaPropsGroup.add(ch); groundChair(cx, cz);
       }
       for (const [cx, cz, ry] of [[27.3, -8.0, -0.35], [27.0, -4.1, Math.PI + 0.35]]) {
-        const ch = proto.clone(true); ch.position.set(cx, 0, cz); ch.rotation.y = ry; oneiricPropsGroup.add(ch); groundChair(cx, cz);
+        const ch = proto.clone(true); ch.position.set(cx, 0.02, cz); ch.rotation.y = ry; oneiricPropsGroup.add(ch); groundChair(cx, cz);
       }
     })
     .catch(() => {});
@@ -2623,6 +2627,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
 
   // Rugs, sofas, tables and belongings, each with the room it stands in
   const livedIn = createLivedIn(mats);
+  livedIn.outdoor.name = 'outdoor-furniture';
   helvetiaPropsGroup.add(livedIn.helvetia);
   oneiricPropsGroup.add(livedIn.oneiric);
   group.add(livedIn.shared);
@@ -2671,6 +2676,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
 
   return {
     group,
+    outdoorFurniture: livedIn.outdoor,
     pools,
     floorReflectors,
     foliage,

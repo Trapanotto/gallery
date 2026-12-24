@@ -337,6 +337,7 @@ const GRASS_VERTEX = `${SHADOW_VERTEX_PARS}${OUTDOOR_GLSL}${MEADOW_GLSL}
   void main() {
     float d = distance( cameraPosition.xz, iPos.xz );
     float keep = 1.0 - smoothstep( uReach * 0.6, uReach, d + iVar.z * uReach * 0.3 );
+    keep *= 1.0 - uSnow * step( 0.26, iVar.z ); // under snow only the strongest stalks show
     float c = cos( iVar.x ), s = sin( iVar.x );
     vec3 p = position * vec3( iPos.w, iPos.w * iVar.y * keep, iPos.w );
     p.xz = mat2( c, -s, s, c ) * p.xz;

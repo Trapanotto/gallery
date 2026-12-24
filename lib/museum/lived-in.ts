@@ -147,6 +147,21 @@ function printTexture() {
       ctx.fillStyle = '#ece4d3'; ctx.fillRect(x, y, w, h);
       ctx.strokeStyle = 'rgba(38,34,30,0.55)';
       const cx = x + w * 0.5, cy = y + h * 0.46;
+      if (h > 300) {
+        // The view from the terrace: ridge, wood, water, shaded with the side of the stick
+        const ridge = (base: number, height: number, seed: number) => (u: number) => y + h * (base - height * Math.abs(Math.sin(u * 3.3 + seed)) * (0.6 + 0.4 * Math.sin(u * 9 + seed * 2)) - height * 0.12 * Math.sin(u * 23));
+        for (const [base, height, seed, ink] of [[0.5, 0.3, 0.4, 0.34], [0.58, 0.13, 2.1, 0.55]]) {
+          const f = ridge(base, height, seed);
+          ctx.strokeStyle = `rgba(38,34,30,${ink + 0.3})`; ctx.lineWidth = 2.4; ctx.beginPath();
+          for (let k = 0; k <= 60; k++) { const u = k / 60; ctx.lineTo(x + 26 + u * (w - 52), f(u) + (rand() - 0.5) * 2); }
+          ctx.stroke();
+          ctx.lineWidth = 1.5; ctx.strokeStyle = `rgba(38,34,30,${ink * 0.6})`;
+          for (let k = 0; k < 170; k++) { const u = rand(), top = f(u), px = x + 26 + u * (w - 52), len = 12 + rand() * h * 0.13; ctx.beginPath(); ctx.moveTo(px, top + 2); ctx.lineTo(px - len * 0.35, Math.min(top + len, y + h * 0.61)); ctx.stroke(); }
+        }
+        ctx.strokeStyle = 'rgba(38,34,30,0.4)';
+        for (let k = 0; k < 60; k++) { const py = y + h * (0.62 + rand() * 0.24), px = x + 30 + rand() * (w - 130); ctx.lineWidth = 0.8 + rand() * 1.8; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + 20 + rand() * 60, py + (rand() - 0.5) * 2); ctx.stroke(); }
+        return;
+      }
       for (let i = 0; i < 46; i++) {
         ctx.lineWidth = 0.7 + rand() * 1.8;
         ctx.beginPath();
@@ -161,7 +176,7 @@ function printTexture() {
     sketch(0, 340, 400, 500);
     sketch(512, 812, 200, 212);
     ctx.fillStyle = '#b8925e'; ctx.fillRect(400, 512, 512, 300);
-    for (let i = 0; i < 260; i++) { ctx.fillStyle = `rgba(${rand() < 0.5 ? '70,44,20' : '230,196,140'},0.14)`; ctx.fillRect(400, 512 + rand() * 300, 512, 1 + rand() * 2); }
+    for (let i = 0; i < 260; i++) { ctx.fillStyle = `rgba(${rand() < 0.5 ? '70,44,20' : '230,196,140'},0.1)`; ctx.fillRect(400 + rand() * 300, 512 + rand() * 300, 60 + rand() * 200, 1); }
     ctx.fillStyle = 'rgba(34,26,18,0.82)'; ctx.font = '700 34px Arial, sans-serif';
     ctx.fillText('KUNSTHALLE TRAPANOTTO', 656, 590); ctx.font = '700 28px Arial, sans-serif'; ctx.fillText('ZERBRECHLICH · FRAGILE', 656, 640);
     for (const ax of [560, 752]) { ctx.beginPath(); ctx.moveTo(ax, 676); ctx.lineTo(ax + 26, 712); ctx.lineTo(ax + 9, 712); ctx.lineTo(ax + 9, 768); ctx.lineTo(ax - 9, 768); ctx.lineTo(ax - 9, 712); ctx.lineTo(ax - 26, 712); ctx.fill(); }
@@ -188,6 +203,7 @@ export interface LivedIn {
   shared: THREE.Group;
   helvetia: THREE.Group;
   oneiric: THREE.Group;
+  outdoor: THREE.Group;
   dispose: () => void;
 }
 
@@ -321,10 +337,12 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const t = (p.getY(i) + 0.18) / 0.36;
-      p.setZ(i, p.getZ(i) * (1.15 - 0.75 * t) + Math.sin(p.getX(i) * 17) * 0.012 * t);
+      p.setZ(i, p.getZ(i) * (1.05 - 0.4 * t * t) + Math.sin(p.getX(i) * 17) * 0.012 * t);
       p.setY(i, p.getY(i) + 0.18 - 0.03 * t * Math.cos(p.getX(i) * 8));
     }
     g.computeVertexNormals();
+    shadow(0.62, 0.36, 0.012);
+    shadow(0.46, 0.2, 0.014);
     put(g, 'cloth', color);
     for (const s of [-1, 1]) put(new THREE.TorusGeometry(0.085, 0.007, 6, 18, Math.PI).scale(1, 1.5, 1).rotateX(s * 0.5).translate(0, 0.33, s * 0.02), 'cloth', color);
   };
@@ -334,7 +352,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     put(new THREE.TorusGeometry(0.042, 0.011, 8, 16, Math.PI).translate(0.042, 0.87, 0), 'wood');
   };
   /** A coat on a hanger: folds that deepen towards the hem, sleeves, a collar. Hangs from the origin. */
-  const coat = (color: string, length: number, lining: string) => {
+  const coat = (color: string, length: number, lining: string, hook = true) => {
     const g = new THREE.CylinderGeometry(0.2, 0.27, length, 48, 10, true);
     const p = g.attributes.position;
     const phase = rand() * 6;
@@ -352,7 +370,9 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
       put(sleeve, 'cloth', color);
     }
     put(new THREE.TorusGeometry(0.052, 0.02, 8, 20).scale(1, 0.62, 1).rotateX(1.35).translate(0, -0.125, 0), 'cloth', lining);
-    put(new THREE.TorusGeometry(0.02, 0.003, 6, 12, Math.PI * 1.3).translate(0, -0.03, 0), 'brass');
+    if (!hook) return;
+    put(new THREE.TorusGeometry(0.02, 0.003, 6, 14, Math.PI * 1.4).rotateZ(-0.35).translate(0, 0.012, 0), 'brass');
+    bar([0, -0.01, 0], [0, -0.13, 0], 0.003, 'brass');
   };
   const throwBlanket = (color: string) => {
     // Laid over the arm of a sofa: up one side, across, down the other
@@ -431,7 +451,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
       bar([s * 0.18, 0.45, -0.18], [s * 0.19, 0.84, -0.26], 0.015, 'wood');
     }
     at(0, 0.76, -0.245, () => box(0.42, 0.15, 0.02, 0, 0, 0, 'wood', undefined, 0.009), 0, -0.2);
-    if (jacket) at(0, 0.99, -0.25, () => coat(jacket, 0.62, '#2a2623'), 0.08, -0.06);
+    if (jacket) at(0, 0.98, -0.25, () => coat(jacket, 0.56, '#2a2623', false), 0.08, -0.06);
   };
   const readingTable = (f: FurnitureSpec) => {
     const L = 4.0, D = 1.15;
@@ -456,7 +476,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     // Chairs as they were left
     const seats: Array<[number, number, number, string?]> = [[-1.4, 0.82, 0.12], [0.02, 1.02, -0.32], [1.4, 0.78, 0.05, f.wing === 'oneiric' ? '#3c3440' : '#5d6250'], [-1.35, -0.8, -0.1], [0.0, -0.76, 0.06], [1.42, -1.0, 0.42]];
     for (const [x, z, r, jacket] of seats) at(x, 0, z, () => chair(jacket), (z > 0 ? Math.PI : 0) + r);
-    at(-1.86, 0, 0.8, () => toteBag('#cbbf9f'), 1.9);
+    at(-1.86, 0, 0.8, () => toteBag('#9c8f72'), 1.9);
   };
   const easel = (region: 'sketch' | 'sketch2') => {
     shadow(1.1, 1.1);
@@ -535,7 +555,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
       shadow(w + 0.9, d + 1.0);
       for (const s of [-1, 1]) box(0.1, 0.09, d + 0.12, s * 0.55, 0.045, 0, 'matte', '#8c6a40');
       box(w, h, d, 0, 0.09 + h / 2, 0, 'matte', '#b08a57');
-      print('crate', new THREE.PlaneGeometry(w - 0.24, 0.88).translate(0, 1.0, d / 2 + 0.004));
+      print('crate', new THREE.PlaneGeometry(w - 0.24, 0.88).translate(0, 1.18, d / 2 + 0.004));
       for (const z of [-1, 1]) {
         for (const s of [-1, 1]) {
           box(0.11, h, 0.028, s * (w / 2 - 0.055), 0.09 + h / 2, z * (d / 2 + 0.014), 'matte', '#9a7646');
@@ -543,9 +563,9 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
         }
       }
       // A picture in its blanket, leaning against the crate
-      at(-0.25, 0.02, d / 2 + 0.3, () => {
-        box(1.15, 1.1, 0.07, 0, 0.55, 0, 'cloth', '#7c8791', 0.025);
-        for (const x of [-0.32, 0.3]) box(0.05, 1.106, 0.076, x, 0.55, 0, 'matte', '#c7a76a');
+      at(-0.42, 0.02, d / 2 + 0.24, () => {
+        box(0.95, 0.78, 0.07, 0, 0.39, 0, 'cloth', '#7c8791', 0.025);
+        for (const x of [-0.26, 0.25]) box(0.05, 0.786, 0.076, x, 0.39, 0, 'matte', '#c7a76a');
       }, 0.05, -0.2);
     },
     ladder: () => {
@@ -570,6 +590,47 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
       box(0.56, 0.035, 0.05, 0.02, 0.835, -0.16, 'gloss', '#c9a93a', 0.008);
       box(0.34, 0.1, 0.3, 0.14, 0.23, 0, 'cloth', '#d8d0c0', 0.04);
       at(0.3, 0.82, -0.02, () => print('label', new THREE.PlaneGeometry(0.2, 0.28).rotateX(-Math.PI / 2)), 0.3);
+    },
+    cafe: (f) => {
+      const v = f.variant ?? 0;
+      shadow(1.9, 1.9);
+      rod(0.2, 0.025, 0, 0.013, 0, 'dark', undefined, 0.2, 32);
+      rod(0.025, 0.7, 0, 0.37, 0, 'dark');
+      rod(0.36, 0.022, 0, 0.735, 0, 'gloss', '#d9d4c8', 0.36, 48);
+      put(new THREE.TorusGeometry(0.36, 0.011, 8, 48).rotateX(Math.PI / 2).translate(0, 0.735, 0), 'dark');
+      const seat = (r: number, dist: number, twist: number) => at(Math.sin(r) * dist, 0, Math.cos(r) * dist, () => {
+        shadow(0.8, 0.8);
+        rod(0.2, 0.02, 0, 0.45, 0, 'dark', undefined, 0.2, 28);
+        for (const s of [-1, 1]) {
+          bar([s * 0.17, 0, 0.18], [s * 0.13, 0.45, 0.12], 0.0085, 'dark');
+          bar([s * 0.17, 0, -0.2], [s * 0.15, 0.45, -0.14], 0.0085, 'dark');
+          bar([s * 0.15, 0.45, -0.14], [s * 0.17, 0.72, -0.2], 0.0085, 'dark');
+        }
+        put(new THREE.TorusGeometry(0.17, 0.0085, 8, 22, Math.PI).translate(0, 0.72, -0.2), 'dark');
+        for (let i = -2; i <= 2; i++) bar([i * 0.05, 0.45, -0.17], [i * 0.055, 0.72 + Math.sqrt(0.0289 - (i * 0.055) ** 2), -0.2], 0.004, 'dark');
+      }, r + Math.PI + twist);
+      seat(0.2, 0.66, 0.06);
+      seat(2.5, v === 1 ? 0.98 : 0.7, v === 1 ? 0.6 : -0.1);
+      if (v !== 2) seat(4.4, 0.72, 0.15);
+      at(0, 0.747, 0, () => {
+        at(0.17, 0, 0.12, cup, 0.8);
+        if (v === 0) { at(-0.13, 0, 0.13, cup, 2); at(0.02, 0, -0.17, newspaper, 1.8); }
+        if (v === 1) at(-0.12, 0, -0.04, openBook, 0.6);
+        if (v === 2) { at(-0.1, 0, -0.1, () => books(1), 0.4); at(-0.16, 0, 0.13, glasses, 2); }
+      });
+      if (v === 1) return;
+      at(-0.62, 0, -0.62, () => {
+        box(0.5, 0.07, 0.5, 0, 0.035, 0, 'matte', '#55524c', 0.02);
+        rod(0.022, 2.6, 0, 1.3, 0, 'wood');
+        const r = 1.45, top = 2.62, edge = 2.22;
+        for (const up of [true, false]) {
+          const g = new THREE.ConeGeometry(r, top - edge, 8, 1, true).translate(0, (top + edge) / 2 - (up ? 0 : 0.006), 0).toNonIndexed();
+          if (!up) { const p = g.attributes.position; for (let i = 0; i < p.count; i += 3) { const a = [p.getX(i), p.getY(i), p.getZ(i)]; p.setXYZ(i, p.getX(i + 1), p.getY(i + 1), p.getZ(i + 1)); p.setXYZ(i + 1, a[0], a[1], a[2]); } }
+          g.computeVertexNormals();
+          put(g, 'cloth', up ? '#d8ccb2' : '#b9ab8e');
+        }
+        for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.2832; bar([0, 2.6, 0], [Math.sin(a) * r, edge - 0.01, Math.cos(a) * r], 0.007, 'wood'); }
+      }, 0, 0.03);
     },
     'pier-things': (f) => {
       // Left on a bench, whose seat is 0.5 m up
@@ -715,16 +776,16 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     }
     ctx.lineCap = 'round';
     for (let i = 0; i < 430; i++) {
-      const len = 5 + noise() * noise() * 90, turn = noise() * 6.28, bend = (noise() - 0.5) * 22, dark = noise() < 0.55;
+      const len = 4 + noise() * noise() * 44, turn = 0.5 + (noise() - 0.5) * 1.6 + (noise() < 0.3 ? 1.6 : 0), bend = (noise() - 0.5) * 3, dark = noise() < 0.72;
       const alpha = 0.05 + noise() * 0.13, width = 0.6 + noise() * (len < 24 ? 2.4 : 0.8);
       wrap(noise() * 1024, noise() * 1024, 110, () => {
         ctx.rotate(turn);
-        ctx.strokeStyle = dark ? `rgba(24,18,14,${alpha})` : `rgba(240,232,216,${alpha * 0.8})`;
+        ctx.strokeStyle = dark ? `rgba(24,18,14,${alpha})` : `rgba(240,232,216,${alpha * 0.4})`;
         ctx.lineWidth = width;
         ctx.beginPath(); ctx.moveTo(-len / 2, 0); ctx.quadraticCurveTo(0, bend, len / 2, 0); ctx.stroke();
       });
     }
-    for (let i = 0; i < 700; i++) { ctx.fillStyle = noise() < 0.5 ? 'rgba(20,16,12,0.26)' : 'rgba(244,238,226,0.2)'; ctx.fillRect(noise() * 1022, noise() * 1022, 1 + noise() * 1.6, 1 + noise() * 1.6); }
+    for (let i = 0; i < 700; i++) { ctx.fillStyle = noise() < 0.5 ? 'rgba(20,16,12,0.26)' : 'rgba(244,238,226,0.09)'; ctx.fillRect(noise() * 1022, noise() * 1022, 1 + noise() * 1.6, 1 + noise() * 1.6); }
   }));
   wearTex.repeat.set(1 / 6, 1 / 6);
   /** Four metres along a wall; the wall is at the top edge for the floor, at the bottom for the wall. */
@@ -748,7 +809,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     ctx.fillStyle = '#5c564b'; for (let x = 0; x < 64; x += 16) ctx.fillRect(x, 0, 6, 64);
   }));
   grilleTex.repeat.set(16, 16);
-  const cloth = track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, normalMap: weave, normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 0.55 }));
+  const cloth = track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, normalMap: weave, normalScale: new THREE.Vector2(0.32, 0.32), envMapIntensity: 0.55 }));
   const sheet = track(printTexture());
   const materials: Record<string, THREE.Material> = {
     cloth,
@@ -756,7 +817,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     gloss: track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, envMapIntensity: 0.9 })),
     wood: mats.oakBench,
     wear: decal(wearTex, 1),
-    'wear-dark': decal(wearTex, 0.2), // unlit marks would glow on black stone
+    'wear-dark': decal(wearTex, 0.16), // unlit marks would glow on black stone
     grime: decal(edgeTex(false), 1),
     wallgrime: decal(edgeTex(true), 1),
     grille: track(new THREE.MeshStandardMaterial({ map: grilleTex, roughness: 0.5, metalness: 0.4 })),
@@ -771,13 +832,16 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     materials[`rug${i}`] = track(new THREE.MeshStandardMaterial({ map: track(rugTexture(i)), normalMap: pile, normalScale: new THREE.Vector2(0.7, 0.7), roughness: 1, envMapIntensity: 0.35 }));
   });
 
-  const groups: Record<Wing, THREE.Group> = { shared: new THREE.Group(), helvetia: new THREE.Group(), oneiric: new THREE.Group() };
+  const groups: Record<Wing, THREE.Group> = { shared: new THREE.Group(), helvetia: new THREE.Group(), oneiric: new THREE.Group(), outdoor: new THREE.Group() };
+  // Snow settles on these, so they must not be the ones used indoors
+  const outside = new Map<Surface, THREE.Material>();
   for (const [key, geos] of buckets) {
     const [wing, surface] = key.split('|') as [Wing, Surface];
     const merged = mergeGeometries(geos, false)!;
     geos.forEach((g) => g.dispose());
     track(merged);
-    const mesh = new THREE.Mesh(merged, materials[surface]);
+    if (wing === 'outdoor' && !outside.has(surface)) outside.set(surface, track(materials[surface].clone()));
+    const mesh = new THREE.Mesh(merged, wing === 'outdoor' ? outside.get(surface)! : materials[surface]);
     const decal = ['shadow', 'glow', 'wear', 'wear-dark', 'grime', 'wallgrime'].includes(surface);
     mesh.castShadow = !decal && !surface.startsWith('rug') && surface !== 'shade' && surface !== 'grille';
     mesh.receiveShadow = !decal;
