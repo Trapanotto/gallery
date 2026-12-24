@@ -502,7 +502,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   disposables.push(friezeTex);
   const friezeMat = trackMat(new THREE.MeshStandardMaterial({ map: friezeTex, color: '#cfc8bb', roughness: 0.65, metalness: 0.04 }));
   const friezeMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(8.6, 0.96)), friezeMat);
-  friezeMesh.position.set(0, 5.02, 17.09);
+  friezeMesh.position.set(0, 5.02, 17.108);
   friezeMesh.rotation.y = 0; // faces +Z toward entering visitor
   group.add(friezeMesh);
   addBox(8.76, 0.05, 0.06, 0, 5.51, 17.09, mats.brass);
@@ -907,11 +907,12 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         varying vec3 vViewDir;
         varying vec3 vWp;
         void main() {
-          if (dot(vWp.xz, vWp.xz) > 256.0) discard; // a low moon would send the shaft out through the walls
+          float reach = length(vWp.xz);
+          if (reach > 16.0) discard; // a low moon would send the shaft out through the walls
           float edgeFade = pow(abs(dot(vNormalV, vViewDir)), 1.85);
           float vertFade = smoothstep(0.0, 0.20, vUv.y) * smoothstep(1.0, 0.93, vUv.y);
           float streak = 0.45 + 0.55 * smoothstep(0.25, 0.90, 0.5 + 0.5 * sin(vUv.x * 31.4159 + uTime * 0.14) * sin(vUv.x * 18.849 - uTime * 0.09 + 1.2));
-          float alpha = edgeFade * vertFade * streak * uOpacity;
+          float alpha = edgeFade * vertFade * streak * uOpacity * (1.0 - smoothstep(9.0, 15.2, reach)); // gone before it could cut an edge into the wall
           gl_FragColor = vec4(uColor, alpha);
         }
       `,

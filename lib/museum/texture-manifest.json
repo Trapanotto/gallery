@@ -263,6 +263,22 @@
   ],
   "large": true
  },
+ "leaf_twig_albedo": {
+  "fill": [
+   55,
+   80,
+   42
+  ],
+  "large": false
+ },
+ "leaf_twig_data": {
+  "fill": [
+   179,
+   184,
+   110
+  ],
+  "large": false
+ },
  "limewash_albedo": {
   "fill": [
    223,

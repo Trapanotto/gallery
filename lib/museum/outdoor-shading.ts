@@ -110,15 +110,21 @@ vec3 skyColor( vec3 d, float disc ) {
   }
   vec2 cuv = vec2( atan( d.x, d.z ) / 6.2831853 + 0.5, sqrt( e ) > 0.0 ? sqrt( asin( min( e, 1.0 ) ) / 1.5707963 ) : 0.0 );
   cuv.x += sin( uTime * 0.0011 ) * 0.035; // slow drift, never far from the baked light
+  vec2 bu = d.xz / ( e + 0.16 );
+  // Edges fray into wisps instead of ending like cut paper
+  vec2 fray = textureLod( tNoise, bu * 1.9 + 0.31, 0.0 ).rg - 0.5;
+  cuv += fray * vec2( 0.0050, 0.016 );
   vec3 cover = textureLod( tCloudCover, cuv, 0.0 ).rgb;
+  float around = 0.25 * ( textureLod( tCloudCover, cuv + vec2( 0.0034, 0.006 ), 0.0 ).r + textureLod( tCloudCover, cuv + vec2( -0.0034, 0.006 ), 0.0 ).r
+    + textureLod( tCloudCover, cuv + vec2( 0.0022, -0.013 ), 0.0 ).r + textureLod( tCloudCover, cuv + vec2( -0.0022, -0.013 ), 0.0 ).r );
+  cover.r = mix( cover.r, around, 0.72 ) * smoothstep( 0.0, 0.62, around + fray.x * 0.5 );
   vec3 l = textureLod( tCloudLight, cuv, 0.0 ).rgb;
   float lit = dot( l * l, uMood ) * 2.4;
   // Billows inside the broad undersides, finer towards the horizon
-  vec2 bu = d.xz / ( e + 0.16 );
   float billow = textureLod( tNoise, bu * 0.21 + 0.13, 0.0 ).r * 0.6 + textureLod( tNoise, bu * 0.74, 0.0 ).g * 0.4;
   cover.g *= mix( 0.84, 1.16, smoothstep( 0.30, 0.68, billow ) );
   cover.r *= mix( 1.0, smoothstep( 0.22, 0.52, billow + cover.r * 0.36 ), 0.75 );
-  lit = lit / ( 1.0 + lit * 0.22 );
+  lit = lit / ( 1.0 + lit * 0.42 );
   vec3 cloud = uSun * lit * 0.68 + ( uSky * 1.7 + uHorizon * 0.30 ) * cover.g;
   cloud = mix( mix( uHorizon, uHorizonSun, toward ), cloud, clamp( cover.b * 1.15, 0.0, 1.0 ) );
   return mix( col, cloud, cover.r * smoothstep( 0.0, 0.05, d.y ) );

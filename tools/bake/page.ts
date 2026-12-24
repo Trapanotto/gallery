@@ -1,9 +1,9 @@
 import type * as THREE from 'three';
 import { generateTextures } from './generators';
 import { bakeSky } from './sky';
-import { bakeTrees } from './trees';
+import { bakeTrees, bakeTwig } from './trees';
 
-declare global { interface Window { bakeSky: typeof bakeSky; bakeTrees: typeof bakeTrees; bakeProcedural: () => Promise<Array<[string, string]>> } }
+declare global { interface Window { bakeSky: typeof bakeSky; bakeTrees: typeof bakeTrees; bakeTwig: typeof bakeTwig; bakeProcedural: () => Promise<Array<[string, string]>> } }
 
 // Rows are exported top-down in the orientation TextureStream expects (flipY = true).
 window.bakeProcedural = async () => Object.entries(generateTextures()).map(([name, tex]) => {
@@ -20,4 +20,5 @@ window.bakeProcedural = async () => Object.entries(generateTextures()).map(([nam
   return [name, canvas.toDataURL('image/png').split(',')[1]];
 });
 window.bakeTrees = bakeTrees;
+window.bakeTwig = bakeTwig;
 window.bakeSky = bakeSky;

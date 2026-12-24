@@ -624,7 +624,8 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     put(new THREE.CylinderGeometry(0.15, 0.23, 0.3, 40, 1, true).translate(0, 1.56, 0), 'shade');
     put(new THREE.TorusGeometry(0.23, 0.004, 6, 40).rotateX(Math.PI / 2).translate(0, 1.41, 0), 'brass');
     put(new THREE.TorusGeometry(0.15, 0.004, 6, 40).rotateX(Math.PI / 2).translate(0, 1.71, 0), 'brass');
-    lampGlow(1.5);
+    lampGlow(2.6);
+    lampGlow(1.1, 0.026);
     // Its cable lies on the floor and ends in a brass floor socket
     put(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 0.02, -0.14], [0.12, 0.006, -0.36], [0.34, 0.006, -0.4], [0.4, 0.006, -0.62], [0.3, 0.02, -0.8]].map((v) => new THREE.Vector3(...(v as [number, number, number])))), 26, 0.0045, 6), 'dark');
     box(0.13, 0.008, 0.13, 0.3, 0.004, -0.85, 'brass', undefined, 0.003);

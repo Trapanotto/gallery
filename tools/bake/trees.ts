@@ -130,6 +130,41 @@ function spruceCard(): { color: string; data: string } {
   return capture(scene, cam, 1024, 1024, new THREE.Color('#3f5c2c'));
 }
 
+/** One hanging spruce spray for trees seen up close: separate shoots with daylight between them. */
+function twigCard(): { color: string; data: string } {
+  const rand = seeded(57);
+  const needles: Array<{ m: THREE.Matrix4; c: THREE.Color }> = [];
+  const twigs: typeof needles = [];
+  const old = new THREE.Color('#2b4327'), mid = new THREE.Color('#41602f'), young = new THREE.Color('#71904a'), bark = new THREE.Color('#5b4632');
+  const shoot = (x: number, y: number, z: number, a: number, len: number, order: number) => {
+    const steps = Math.max(8, Math.round(len * 90));
+    let px = x, py = y, ang = a;
+    for (let i = 0; i < steps; i++) {
+      const f = i / steps, ds = len / steps;
+      ang += (rand() - 0.5) * 0.05 - Math.sign(y || a) * 0.008 * order;
+      twigs.push({ m: place(px, py, z, ang, 0, 0, ds * 1.3, (order ? 0.006 : 0.011) * (1 - f * 0.6)), c: bark.clone().multiplyScalar(0.7 + rand() * 0.5) });
+      for (let k = 0; k < 9; k++) {
+        const s = k % 2 ? 1 : -1, up = rand();
+        const c = old.clone().lerp(mid, rand()).lerp(young, Math.max(0, f - 0.6) * 2.0 * rand()).multiplyScalar(0.62 + 0.62 * up);
+        needles.push({ m: place(px + (rand() - 0.5) * ds, py, z + up * 0.02, ang + s * (0.45 + rand() * 0.5), -up * 0.5, (rand() - 0.5) * 1.2, (0.034 + rand() * 0.014) * (1 - f * 0.35), 0.0050), c });
+      }
+      px += Math.cos(ang) * ds; py += Math.sin(ang) * ds;
+      if (order === 0 && i > 4 && i % 7 === 0 && f < 0.86) {
+        const s = (i / 7) % 2 ? 1 : -1;
+        shoot(px, py, z - 0.03, ang + s * (0.62 + rand() * 0.2), 0.30 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.22 + f * 0.78)), 0.8) * (0.75 + rand() * 0.4), 1);
+        if (rand() < 0.75) shoot(px, py, z - 0.05, ang - s * (0.6 + rand() * 0.25), 0.22 * (1 - f * 0.6) * (0.7 + rand() * 0.5), 1);
+      }
+    }
+  };
+  shoot(0, 0, 0, 0, 0.97, 0);
+  const scene = new THREE.Scene();
+  const needle = needleShape();
+  scene.add(plants(needle, twigs, 0), plants(needle, needles, 0.7));
+  const cam = new THREE.OrthographicCamera(0, 1, 0.25, -0.25, 0.1, 10);
+  cam.position.z = 5;
+  return capture(scene, cam, 1024, 512, new THREE.Color('#3a5530'));
+}
+
 function leafCard(kind: 'birch' | 'maple'): { color: string; data: string } {
   const rand = seeded(kind === 'birch' ? 17 : 44);
   const leaves: Array<{ m: THREE.Matrix4; c: THREE.Color }> = [];
@@ -228,6 +263,13 @@ async function farAtlas(cards: Record<string, { color: string; data: string }>):
   }
   const [color, data] = canvases.map((c) => c.toDataURL('image/png').split(',')[1]);
   return { color, data };
+}
+
+export async function bakeTwig(): Promise<Array<[string, string]>> {
+  renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+  renderer.autoClear = false;
+  const { color, data } = twigCard();
+  return [['leaf_twig_albedo', color], ['leaf_twig_data', data]];
 }
 
 export async function bakeTrees(): Promise<Array<[string, string]>> {

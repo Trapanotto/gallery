@@ -19,8 +19,8 @@ const { rnd, reseed } = randomiser();
 
 const groups = [0, 1].map((g) => STRIPS.filter((s) => s.group === g));
 /** Light of one group of strips at a point, by one random spot on one of them. */
-function lamps(g, x, y, z, n) {
-  const list = groups[g], s = list[Math.floor(rnd() * list.length)], up = rnd() < 0.25;
+function lamps(g, x, y, z, n, turn = Math.floor(rnd() * 64)) {
+  const list = groups[g], s = list[turn % list.length], up = rnd() < 0.25;
   const px = s.x0 + rnd() * (s.x1 - s.x0), py = up ? s.y + 0.08 : s.y - 0.01, pz = s.z + (rnd() - 0.5) * 0.14;
   const dx = px - x, dy = py - y, dz = pz - z, r = Math.hypot(dx, dy, dz) || 1e-3;
   const here = n ? (dx * n[0] + dy * n[1] + dz * n[2]) / r : 1, there = (up ? -dy : dy) / r;
@@ -46,8 +46,8 @@ function walk(x, y, z, dx, dy, dz, w, out, at) {
 function surface(p, n, rays) {
   const out = new Float64Array(3), o = [p[0] + n[0] * 2e-3, p[1] + n[1] * 2e-3, p[2] + n[2] * 2e-3];
   const a = Math.abs(n[1]) > 0.9, u = a ? [1, 0, 0] : [-n[2], 0, n[0]], v = a ? [0, 0, 1] : [0, 1, 0];
-  const direct = 96;
-  for (let i = 0; i < direct; i++) { out[0] += lamps(0, ...o, n) / direct; out[1] += lamps(1, ...o, n) / direct; }
+  const direct = 480;
+  for (let i = 0; i < direct; i++) { out[0] += lamps(0, ...o, n, i) / direct; out[1] += lamps(1, ...o, n, i) / direct; }
   const turn = rnd() * 6.283;
   for (let i = 0; i < rays; i++) {
     const r2 = (i + rnd()) / rays, b = i * 2.399963 + turn, r = Math.sqrt(r2), h = Math.sqrt(1 - r2), c = Math.cos(b) * r, s = Math.sin(b) * r;
@@ -103,7 +103,7 @@ if (!isMainThread) {
     }
     spread(w, h, res, ok, 3);
     const [ax, ay] = place[id];
-    for (let c = 0; c < 3; c++) { const soft = soften(w, h, res, 3, c, 1.6); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) atlas[((ay + j) * SIZE + ax + i) * 3 + c] = soft[j * w + i]; }
+    for (let c = 0; c < 3; c++) { const soft = w * h > 5000 ? soften(w, h, res, 3, c, 14, 5) : soften(w, h, res, 3, c, 1.6); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) atlas[((ay + j) * SIZE + ax + i) * 3 + c] = soft[j * w + i]; }
   };
   // Spread evenly: big charts first, always to the thread with the least to do
   const threads = 5, load = Array.from({ length: threads }, () => ({ n: 0, jobs: [] }));

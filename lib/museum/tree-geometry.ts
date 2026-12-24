@@ -104,10 +104,10 @@ class Builder {
   }
 }
 
-export interface SpruceOptions { seed: number; height: number; radius: number; whorl: number; bare: number; /** 0 = plantation tree, 1 = storm-worn with gaps */ ragged?: number; /** second-order sprays on short branches too, for trees seen up close */ dense?: boolean }
+export interface SpruceOptions { seed: number; height: number; radius: number; whorl: number; bare: number; /** 0 = plantation tree, 1 = storm-worn with gaps */ ragged?: number; /** second-order sprays on short branches too, for trees seen up close */ dense?: boolean; /** boughs of this many slim hanging sprays, for trees one stands in front of */ fine?: number }
 
 /** Norway spruce: whorled branches that sag, then lift at the tip, on a straight leader. */
-export function buildSpruce({ seed, height, radius, whorl, bare, ragged = 0, dense = false }: SpruceOptions): TreeGeometry {
+export function buildSpruce({ seed, height, radius, whorl, bare, ragged = 0, dense = false, fine = 0 }: SpruceOptions): TreeGeometry {
   const rand = seeded(seed);
   const leaves = new Builder();
   const wood = new Builder();
@@ -139,6 +139,22 @@ export function buildSpruce({ seed, height, radius, whorl, bare, ragged = 0, den
       const center = axis(y0 - len * 0.5);
       const shade = 0.55 + 0.45 * Math.pow(t, 0.6);
       const ao = (f: number) => (0.30 + 0.70 * Math.pow(f, 0.8)) * shade;
+      if (fine) {
+        const at = (f: number) => { const s = Math.min(3.999, f * 4), i = Math.floor(s); return path[i].clone().lerp(path[i + 1], s - i); };
+        leaves.card([at(0.25), at(0.62), at(1)], side, len * 0.15 + 0.05, 0.35 + rand() * 0.3, center, (f) => ao(0.25 + f * 0.75), 0.25 + t * 0.75);
+        const n = Math.max(2, Math.round(fine * Math.min(1, 0.35 + len / 2.2)));
+        for (let j = 0; j < n; j++) {
+          // Alternate left and right, longest in the middle of the bough, tips hanging
+          const s = j % 2 ? 1 : -1, f0 = 0.16 + 0.72 * ((j + rand() * 0.7) / n);
+          const l2 = (0.10 + len * (0.52 - 0.40 * f0)) * (0.75 + rand() * 0.5), a2 = ang + s * (0.55 + rand() * 0.45);
+          const d2 = new THREE.Vector3(Math.cos(a2), 0, Math.sin(a2)), start = at(f0);
+          const hang = (1 - t) * (0.22 + rand() * 0.34) - rise * 0.55;
+          const p2 = [0, 0.5, 1].map((f) => start.clone().addScaledVector(d2, f * l2).setY(start.y - hang * l2 * f * (0.5 + 0.5 * f)));
+          leaves.card(p2, new THREE.Vector3(-d2.z, (rand() - 0.5) * 1.5, d2.x).normalize(), l2 * 0.21 + 0.02, 0.35, center, (f) => ao(f0 * 0.75 + f * 0.25) * (0.82 + rand() * 0.18), 0.25 + t * 0.75);
+        }
+        if (len > 0.5) wood.tube([path[0], path[1], path[3]], 0.012 + len * 0.010, 0.005, 4, 1);
+        continue;
+      }
       leaves.card(path, side, dense ? len * 0.17 + 0.012 : len * 0.40 + 0.05, 0.30 + rand() * 0.25, center, ao, 0.25 + t * 0.75);
       // Second-order sprays hang beside the main one and close the gaps.
       if (t < 0.9 && len > (dense ? 0.14 : 0.5)) {
@@ -240,12 +256,12 @@ export function buildBroadleaf({ seed, height, spread, droop, sprays, low, open:
 
 /** Order matches the rows of trees_far_*.webp. */
 export const TREE_KINDS = [
-  { name: 'spruceTall', card: 'spruce', bark: 'bark', build: () => buildSpruce({ seed: 7, height: 13, radius: 2.35, whorl: 0.40, bare: 0.7 }) },
-  { name: 'spruceWide', card: 'spruce', bark: 'bark', build: () => buildSpruce({ seed: 23, height: 10, radius: 2.65, whorl: 0.38, bare: 0.35 }) },
-  { name: 'spruceOld', card: 'spruce', bark: 'bark', build: () => buildSpruce({ seed: 88, height: 15, radius: 2.1, whorl: 0.50, bare: 1.8, ragged: 1 }) },
-  { name: 'spruceSlim', card: 'spruce', bark: 'bark', build: () => buildSpruce({ seed: 131, height: 12, radius: 1.55, whorl: 0.42, bare: 0.9, ragged: 0.6 }) },
-  { name: 'birch', card: 'birch', bark: 'birch', build: () => buildBroadleaf({ seed: 5, height: 9.5, spread: 3.0, droop: 0.8, sprays: 3000, low: 0.26, open: 1.1, lift: 0.1, leaf: 1 }) },
-  { name: 'maple', card: 'maple', bark: 'bark', build: () => buildBroadleaf({ seed: 61, height: 9, spread: 4.9, droop: 0.3, sprays: 4200, low: 0.22, open: 1.45, lift: 0.05, leaf: 1.32 }) },
+  { name: 'spruceTall', card: 'spruce', bark: 'bark', build: (fine = 0) => buildSpruce({ seed: 7, height: 13, radius: 2.35, whorl: 0.40, bare: 0.7, fine }) },
+  { name: 'spruceWide', card: 'spruce', bark: 'bark', build: (fine = 0) => buildSpruce({ seed: 23, height: 10, radius: 2.65, whorl: 0.38, bare: 0.35, fine }) },
+  { name: 'spruceOld', card: 'spruce', bark: 'bark', build: (fine = 0) => buildSpruce({ seed: 88, height: 15, radius: 2.1, whorl: 0.50, bare: 1.8, ragged: 1, fine }) },
+  { name: 'spruceSlim', card: 'spruce', bark: 'bark', build: (fine = 0) => buildSpruce({ seed: 131, height: 12, radius: 1.55, whorl: 0.42, bare: 0.9, ragged: 0.6, fine }) },
+  { name: 'birch', card: 'birch', bark: 'birch', build: (_fine = 0) => buildBroadleaf({ seed: 5, height: 9.5, spread: 3.0, droop: 0.8, sprays: 3000, low: 0.26, open: 1.1, lift: 0.1, leaf: 1 }) },
+  { name: 'maple', card: 'maple', bark: 'bark', build: (_fine = 0) => buildBroadleaf({ seed: 61, height: 9, spread: 4.9, droop: 0.3, sprays: 4200, low: 0.22, open: 1.45, lift: 0.05, leaf: 1.32 }) },
 ] as const;
 
 export const FAR_VIEWS = 8;

@@ -5,6 +5,7 @@ import {
   OUTDOOR_GLSL, SHADOW_FRAGMENT_PARS, SHADOW_VERTEX_PARS, TERRAIN,
   applyOutdoorMood, createOutdoorUniforms, outdoorMaterial, type OutdoorUniforms,
 } from './outdoor-shading.ts';
+import { createHamlet } from './hamlet.ts';
 import { ISLAND, ISLAND_TREES, islandHeight, toLocal, toWorld } from './pavilion-spec.ts';
 import { textures } from './texture-stream.ts';
 import { FAR_VIEWS, TREE_KINDS, buildSpruce, seeded } from './tree-geometry.ts';
@@ -328,7 +329,7 @@ const LEAF_FRAGMENT = `${SHADOW_FRAGMENT_PARS}${OUTDOOR_GLSL}
   void main() {
     vec3 d = texture2D( tLeafData, vUv ).rgb;
     float lod = log2( max( length( dFdx( vUv ) ), length( dFdy( vUv ) ) ) * uPx );
-    if ( d.b < mix( 0.48, 0.24, clamp( lod * 0.28, 0.0, 1.0 ) ) ) discard;
+    if ( d.b < mix( 0.48, mix( 0.30, 0.24, uSheds ), clamp( lod * 0.28, 0.0, 1.0 ) ) ) discard;
     // One twig in five keeps its withered leaves through the winter
     if ( uSnow * uSheds > 0.5 && fract( vAo * 313.7 ) > 0.20 ) discard;
     vec3 albedo = texture2D( tLeaf, vUv ).rgb * vTint;
@@ -531,15 +532,15 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
 
   // Trees: full geometry near the paths, view-dependent impostors beyond
   const nearCap = compact ? 26 : 70;
-  const trees = TREE_KINDS.map((k) => k.build());
+  const trees = TREE_KINDS.map((k) => k.build(compact ? 5 : 8)); // finer boughs than the photographed far trees
   trees.forEach((t) => { track(t.foliage); track(t.wood); });
   let potMaterials: { leaf: THREE.Material; wood: THREE.Material; depth: THREE.Material } | undefined;
   const sides = [0, 1, 2, 3, 4, 5]; // one set per side of the house, so that only those in view are drawn
   const near = TREE_KINDS.map((kind, i) => {
     const px = kind.card === 'spruce' ? 1024 : 512;
     const leafMaps = {
-      tLeaf: { value: textures.get(`leaf_${kind.card}_albedo`, { srgb: true, priority: 1, wrap: false }) },
-      tLeafData: { value: textures.get(`leaf_${kind.card}_data`, { priority: 1, wrap: false, fill: [128, 128, 60] }) },
+      tLeaf: { value: textures.get(`leaf_${kind.card === 'spruce' ? 'twig' : kind.card}_albedo`, { srgb: true, priority: 1, wrap: false }) },
+      tLeafData: { value: textures.get(`leaf_${kind.card === 'spruce' ? 'twig' : kind.card}_data`, { priority: 1, wrap: false, fill: [128, 128, 60] }) },
     };
     const leaf = track(outdoorMaterial(outdoor, { ...leafMaps, uPx: { value: px }, uSheds: { value: kind.card === 'spruce' ? 0 : 1 }, uHeight: { value: trees[i].height } }, {
       shadows: true, vertexColors: true, side: THREE.DoubleSide, vertexShader: LEAF_VERTEX, fragmentShader: LEAF_FRAGMENT,
@@ -574,7 +575,7 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
 
   // Planter spruces are grown at their real size: many short sprays, not a shrunken forest tree
   if (potMaterials) {
-    const dwarf = buildSpruce({ seed: 301, height: 2.0, radius: 0.60, whorl: compact ? 0.13 : 0.085, bare: 0.17, dense: true });
+    const dwarf = buildSpruce({ seed: 301, height: 2.0, radius: 0.60, whorl: compact ? 0.13 : 0.085, bare: 0.17, dense: true, fine: compact ? 3 : 5 });
     const o = new THREE.Object3D();
     const tint = new THREE.Color();
     for (const [g, m] of [[track(dwarf.foliage), potMaterials.leaf], [track(dwarf.wood), potMaterials.wood]] as const) {
@@ -743,6 +744,10 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
     patches.push({ geo, total: pos.length / 4 });
   }
 
+  const hamlet = createHamlet(field, outdoor);
+  track(hamlet);
+  plain(hamlet.mesh).frustumCulled = true;
+
   // Boulders along the real waterline
   const stones = [track(boulder(compact ? 5 : 7)), track(boulder(3))]; // the coarse one for small or distant stones
   const rockMat = track(outdoorMaterial(outdoor, { tRock: { value: textures.get('/landscape/rock.webp', { flipY: false }) } }, { shadows: true, vertexShader: ROCK_VERTEX, fragmentShader: ROCK_FRAGMENT }));
@@ -898,7 +903,7 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
         const i = (Math.min(n - 1, Math.floor(((z - Z0) / SIZE) * n)) * n + Math.min(n - 1, Math.floor(((x - X0) / SIZE) * n))) * 4 + 1;
         if (r() * 225 + 12 > mask[i] || zoneDistance(x, z) < 11 || onBuilding(x, z, 8)) continue;
         const y = field.at(x, z);
-        if (y < -1.05) continue;
+        if (y < -1.05 || hamlet.sites.some(([hx, hz, hr]) => Math.abs(x - hx) < hr && z - hz > -hr && z - hz < hr * 3)) continue; // the houses keep their view
         const leafy = y < 26 ? 0.34 * (1 - y / 26) : 0;
         // Stands of similar age, broken by clearings and old giants
         const stand = Math.sin(x * 0.031 + Math.sin(z * 0.023) * 2.1) * Math.sin(z * 0.037 + Math.sin(x * 0.019) * 1.7);
