@@ -182,6 +182,19 @@ let buffer: WebGLBuffer | null = null;
 let sent: Float32Array | null = null;
 const lit = (o: THREE.Object3D | null): boolean => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 
+/**
+ * The number of lit lamps is part of every shader. A lamp inside a group that is hidden from some
+ * places changes it, and three.js then builds every shader anew inside one frame: the picture
+ * stood still for up to a minute on entering a wing. So lamps hang in the scene itself.
+ */
+export function freeLamps(scene: THREE.Scene): number {
+  scene.updateMatrixWorld(true);
+  const inside: THREE.Light[] = [];
+  scene.traverse((o) => { if ((o as THREE.Light).isLight && o.parent !== scene) inside.push(o as THREE.Light); });
+  inside.forEach((l) => scene.attach(l));
+  return inside.length;
+}
+
 /** Call once per frame, after the world matrices are up to date. */
 export function syncFastLights(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
   if (age++ % 60 === 0) {

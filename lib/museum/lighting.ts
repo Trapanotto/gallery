@@ -8,7 +8,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { textures } from './texture-stream.ts';
 import { loadCompactHDR } from './compact-hdr.ts';
-import { syncFastLights, releaseFastLights } from './fast-lights.ts';
+import { syncFastLights, releaseFastLights, freeLamps } from './fast-lights.ts';
 import { renderMirrors, setMirrorBudget } from './mirrors.ts';
 import { isBelow } from './depot-spec.ts';
 import { toLocal } from './pavilion-spec.ts';
@@ -74,6 +74,8 @@ export interface LightingSystem {
   render: () => void;
   /** Builds every scene shader off the main thread; resolves once all are linked. */
   precompile: (onProgress?: (fraction: number) => void) => Promise<void>;
+  /** Draws the surroundings of a place once, very small: graphics drivers finish shaders and uploads only at the first draw. */
+  warm: (from: THREE.Vector3) => void;
   /** Same for a late model, plus its texture uploads, before it is added to the scene. */
   prepareModel: (root: THREE.Object3D) => Promise<void>;
   dispose: () => void;
@@ -220,6 +222,7 @@ export function createLightingSystem(
   env: EnvironmentSystem,
 ): LightingSystem {
   RectAreaLightUniformsLib.init();
+  freeLamps(scene);
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = 0.96;
   renderer.shadowMap.enabled = true;
@@ -919,6 +922,21 @@ export function createLightingSystem(
       const compiled = renderer.compileAsync(root, camera, scene);
       renderer.setRenderTarget(previousTarget);
       await Promise.all([compiled, ...[...maps].map((t) => textures.upload(t))]);
+    },
+    warm: (from) => {
+      const target = new THREE.WebGLRenderTarget(48, 48, { type: THREE.HalfFloatType }), eye = new THREE.PerspectiveCamera(100, 1, camera.near, camera.far);
+      const before = renderer.getRenderTarget(), shadows = renderer.shadowMap.needsUpdate;
+      renderer.shadowMap.needsUpdate = false;
+      eye.position.copy(from);
+      renderer.setRenderTarget(target);
+      for (let i = 0; i < 4; i++) {
+        eye.rotation.y = (i * Math.PI) / 2;
+        eye.updateMatrixWorld();
+        renderer.render(scene, eye);
+      }
+      renderer.setRenderTarget(before);
+      renderer.shadowMap.needsUpdate = shadows;
+      target.dispose();
     },
     precompile: async (onProgress) => {
       await environmentReady;

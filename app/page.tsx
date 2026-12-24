@@ -608,6 +608,7 @@ export default function Museum() {
       if (below) return;
       arch?.updateVisibility(x, z, y);
       env?.updateVisibility(x, z, y);
+      artworksSys?.updateVisibility(x, z);
     };
     const takeLift = async (down: boolean, toCabinet = false) => {
       if (liftBusy || !lighting || !artworksSys || !env) return;
@@ -834,6 +835,17 @@ export default function Museum() {
         await yieldUI();
         lighting.render(); // warms the post-processing chain behind the curtain
         shadersReady = true;
+        // While the visitor reads the welcome, the rooms beyond are drawn once, unseen
+        void (async () => {
+          for (const [x, y, z] of [[0, 1.7, 6], [-26, 1.7, 3], [26, 1.7, 3], [-44, 1.7, -20], [44, 1.7, -20], [0, 7.3, -24], [-36, 7.3, -22], [36, 7.3, -22], [0, 1.7, -42]]) {
+            await new Promise((r) => { setTimeout(r, 120); });
+            if (disposed || stateRef.current.entered || stateRef.current.manualCam || !lighting) return;
+            const here = camera.position.clone();
+            camera.position.set(x, y, z);
+            showSurroundings();
+            try { lighting.warm(camera.position); } finally { camera.position.copy(here); showSurroundings(); }
+          }
+        })();
 
         actionsRef.current.setMood = (m: LightingMood) => {
           if (!lighting) return;
@@ -926,7 +938,6 @@ export default function Museum() {
           camera.position.set(st.playerX, st.playerY + DIMENSIONS.PLAYER_EYE_HEIGHT, st.playerZ);
           camera.rotation.set(st.pitch, st.yaw, 0);
           showSurroundings();
-          artworksSys?.updateVisibility(camera.position.x, camera.position.z);
           arch?.forceReflectorsRefresh();
           env?.forceLakeReflectorRefresh();
           lighting?.resetTemporalHistory();
@@ -1018,7 +1029,6 @@ export default function Museum() {
             stateRef.current.currentZoneId = zInfo.id;
             setZone(zInfo);
             showSurroundings();
-            artworksSys?.updateVisibility(camera.position.x, camera.position.z);
             arch?.forceReflectorsRefresh();
             env?.forceLakeReflectorRefresh();
             lighting?.resetTemporalHistory();
