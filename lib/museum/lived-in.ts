@@ -1145,6 +1145,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     mesh.renderOrder = surface === 'glow' ? 3 : surface === 'shadow' ? 2 : decal ? 1 : 0;
     mesh.userData.skipReflector = mesh.userData.skipLakeReflector = true;
     if (decal) mesh.userData.skipGTAO = true;
+    else mesh.userData.inFloorMirror = true;
     groups[wing].add(mesh);
   }
   return { ...groups, dispose: () => disposables.forEach((d) => d.dispose()) };

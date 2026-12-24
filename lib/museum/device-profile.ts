@@ -17,7 +17,10 @@ export interface TierProfile {
   atmosphericDepthEnabled: boolean;
   motionBlurStrength: number;
   casSharpness: number;
+  /** Floors mirrored live; otherwise from a picture of the room taken once. */
   floorReflections: boolean;
+  floorMirrorSize: number;
+  floorUpdateInterval: number;
   /** Mirrors redrawn in one frame at most; the rest wait their turn. */
   mirrorsPerFrame: number;
   poolMirrorEnabled: boolean;
@@ -58,6 +61,8 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     motionBlurStrength: 0.55,
     casSharpness: 0.58,
     floorReflections: true,
+    floorMirrorSize: 1536,
+    floorUpdateInterval: 1,
     mirrorsPerFrame: 3,
     poolMirrorEnabled: true,
     poolUpdateInterval: 2,
@@ -93,6 +98,8 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     motionBlurStrength: 0.46,
     casSharpness: 0.58,
     floorReflections: true,
+    floorMirrorSize: 1024,
+    floorUpdateInterval: 2,
     mirrorsPerFrame: 2,
     poolMirrorEnabled: true,
     poolUpdateInterval: 3,
@@ -128,6 +135,8 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     motionBlurStrength: 0.28,
     casSharpness: 0.40,
     floorReflections: false,
+    floorMirrorSize: 256,
+    floorUpdateInterval: 4,
     mirrorsPerFrame: 1,
     poolMirrorEnabled: true,
     poolUpdateInterval: 6,
@@ -163,6 +172,8 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     motionBlurStrength: 0.0,
     casSharpness: 0.30,
     floorReflections: false,
+    floorMirrorSize: 256,
+    floorUpdateInterval: 4,
     mirrorsPerFrame: 1,
     poolMirrorEnabled: true,
     poolUpdateInterval: 8,

@@ -66,10 +66,17 @@ function hide(o: THREE.Object3D, hidden: THREE.Object3D[]): void {
   if (holdsLight(o)) for (const c of o.children) hide(c, hidden);
   else { o.visible = false; hidden.push(o); }
 }
-function hideFlagged(o: THREE.Object3D, entry: Entry, hidden: THREE.Object3D[]): void {
+function hideFlagged(o: THREE.Object3D, entry: Pick<Entry, 'skip' | 'keep'>, hidden: THREE.Object3D[]): void {
   if (!o.visible) return;
   if (o.userData[entry.skip] && !entry.keep?.(o)) hide(o, hidden);
   else for (const c of o.children) hideFlagged(c, entry, hidden);
+}
+
+/** Hides what mirrors leave out; the returned function brings it back. */
+export function hideFor(scene: THREE.Scene, skip: Entry['skip'], keep?: Entry['keep']): () => void {
+  const hidden: THREE.Object3D[] = [];
+  hideFlagged(scene, { skip, keep }, hidden);
+  return () => { for (const o of hidden) o.visible = true; };
 }
 
 const frustum = new THREE.Frustum();
@@ -104,12 +111,11 @@ export function renderMirrors(renderer: THREE.WebGLRenderer, scene: THREE.Scene,
     budget--;
     e.stale = false;
     e.age = 0;
-    const hidden: THREE.Object3D[] = [];
-    hideFlagged(scene, e, hidden);
+    const back = hideFor(scene, e.skip, e.keep);
     try {
       e.draw.call(e.mesh, renderer, scene, camera, e.mesh.geometry, e.mesh.material as THREE.Material, null as never);
     } finally {
-      for (const o of hidden) o.visible = true;
+      back();
     }
   }
 }

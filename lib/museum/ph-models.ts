@@ -95,6 +95,7 @@ export function loadPHModel(
       obj.castShadow = opts.castShadow ?? true;
       obj.receiveShadow = opts.receiveShadow ?? true;
       obj.userData.skipReflector = true; // Keep planar mirrors blazing fast (120+ FPS)!
+      obj.userData.inFloorMirror = true;
 
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       const nextMats = mats.map((raw) => {

@@ -654,7 +654,7 @@ export default function Museum() {
         currentSunDir.copy(s0.sunDir);
         currentSunCol.copy(s0.sunColor);
         lighting.refreshGtaoCache();
-        arch.updateVisibility(camera.position.x, camera.position.z, true);
+        arch.updateVisibility(camera.position.x, camera.position.z);
         env.updateVisibility(camera.position.x, camera.position.z);
         artworksSys?.updateVisibility(camera.position.x, camera.position.z);
 
@@ -762,7 +762,7 @@ export default function Museum() {
           }
           camera.position.set(st.playerX, st.playerY + DIMENSIONS.PLAYER_EYE_HEIGHT, st.playerZ);
           camera.rotation.set(st.pitch, st.yaw, 0);
-          arch?.updateVisibility(camera.position.x, camera.position.z, TIER_PROFILES[st.quality].floorReflections, camera.position.y);
+          arch?.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
           env?.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
           artworksSys?.updateVisibility(camera.position.x, camera.position.z);
           arch?.forceReflectorsRefresh();
@@ -827,7 +827,7 @@ export default function Museum() {
             const zInfo = getCurrentZone(pos[0], Math.max(0, pos[1] - DIMENSIONS.PLAYER_EYE_HEIGHT), pos[2]);
             stateRef.current.currentZoneId = zInfo.id;
             setZone(zInfo);
-            arch?.updateVisibility(camera.position.x, camera.position.z, TIER_PROFILES[stateRef.current.quality].floorReflections, camera.position.y);
+            arch?.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
             env?.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
             artworksSys?.updateVisibility(camera.position.x, camera.position.z);
             arch?.forceReflectorsRefresh();
@@ -1332,7 +1332,7 @@ export default function Museum() {
       lighting?.setCarriedDepth(st.inBoat ? 2.7 : 0);
       env?.update(st.simTime);
       arch?.update(dt, st.simTime, currentSunDir, currentSunCol, camera.position);
-      arch?.updateVisibility(camera.position.x, camera.position.z, TIER_PROFILES[st.quality].floorReflections, camera.position.y);
+      arch?.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
       env?.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
 
       // Gentle adaptive FPS guard (only when user hasn't manually pinned a tier!)

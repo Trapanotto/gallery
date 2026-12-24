@@ -10,6 +10,7 @@ import { textures } from './texture-stream.ts';
 import { loadCompactHDR } from './compact-hdr.ts';
 import { syncFastLights, releaseFastLights } from './fast-lights.ts';
 import { renderMirrors, setMirrorBudget } from './mirrors.ts';
+import { refreshRoomProbes, renderRoomProbes } from './polished-floor.ts';
 import { updateSceneMatrices } from './still-matrices.ts';
 import { tidyMaterials } from './tidy-materials.ts';
 import { trimSmallThings } from './small-things.ts';
@@ -249,6 +250,7 @@ export function createLightingSystem(
       hdriReady = true;
       scene.environment = hdriRT.texture;
       arch.forceReflectorsRefresh?.();
+    refreshRoomProbes();
     },
     () => {}, // keep the procedural mood environment
   );
@@ -608,6 +610,7 @@ export function createLightingSystem(
     snowy = mode === 'snow';
     adaptEye(true);
     env.setWeather(mode);
+    refreshRoomProbes();
     if (scene.fog instanceof THREE.Fog) {
       if (mode === 'mist') {
         scene.fog.near = 24;
@@ -791,6 +794,7 @@ export function createLightingSystem(
     applyAccentMultipliers();
     renderer.shadowMap.needsUpdate = true;
     arch.forceReflectorsRefresh?.();
+    refreshRoomProbes();
     env.forceLakeReflectorRefresh?.();
     taaPass.resetHistory();
     return { sunDir: envColors.sunDir, sunColor: envColors.sunColor };
@@ -838,6 +842,7 @@ export function createLightingSystem(
   };
 
   void currentMood;
+  let lastRender = 0;
 
   return {
     composer,
@@ -882,6 +887,9 @@ export function createLightingSystem(
       syncFastLights(renderer, scene);
       // The shadow map is drawn once and kept, so it needs every object
       trimSmallThings(camera.position, renderer.shadowMap.needsUpdate ? 0 : TIER_PROFILES[currentPreset].smallestDetail);
+      const now = performance.now();
+      renderRoomProbes(renderer, scene, camera, Math.min((now - lastRender) / 1000, 0.2));
+      lastRender = now;
       renderMirrors(renderer, scene, camera);
       composer.render();
     },

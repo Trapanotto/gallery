@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createAlpineLakeSurface, type AnimatedWaterSurface } from './water.ts';
+import { createFountainWater } from './fountain-water.ts';
 import { loadPHModel } from './ph-models.ts';
 import { mergeStatic } from './merge-static.ts';
 import { createRower, GRIP_Z } from './rower.ts';
@@ -1044,168 +1045,13 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   fGrateTex.colorSpace = THREE.SRGBColorSpace;
   const fDrainRingGeo = new THREE.RingGeometry(3.58, 3.84, 72);
   fDrainRingGeo.rotateX(-Math.PI / 2);
-  const fDrainRingMat = new THREE.MeshStandardMaterial({ map: fGrateTex, metalness: 0.58, roughness: 0.52, envMapIntensity: 0.32 });
+  const fDrainRingMat = new THREE.MeshStandardMaterial({ map: fGrateTex, metalness: 0.2, roughness: 0.85, envMapIntensity: 0.32 });
   const fDrainRing = new THREE.Mesh(fDrainRingGeo, fDrainRingMat);
   fDrainRing.position.set(0, -0.594, 38.5);
   group.add(fDrainRing);
-  // Procedural 256×256 organic ripple normal map (radial FBM wave interference + decay toward rim — NO bull's-eye!)
-  const fNormCan = document.createElement('canvas');
-  fNormCan.width = fNormCan.height = 256;
-  const fNormCtx = fNormCan.getContext('2d')!;
-  const fNormImg = fNormCtx.createImageData(256, 256);
-  const fHeight = new Float32Array(256 * 256);
-  for (let py = 0; py < 256; py++) {
-    for (let px = 0; px < 256; px++) {
-      const dx = (px / 255) * 2 - 1;
-      const dy = (py / 255) * 2 - 1;
-      const r = Math.hypot(dx, dy);
-      const a = Math.atan2(dy, dx);
-      const nW = noise2D(dx * 5.2 + 4.0, dy * 5.2 + 4.0, 29.7);
-      const rWarp = r + (nW - 0.5) * 0.095;
-      const atten = Math.max(0, 1 - smoothstepJS(0.32, 0.96, r) * 0.85);
-      fHeight[py * 256 + px] = (Math.sin(rWarp * 36) * 0.34 + Math.sin(rWarp * 19 + a * 3 + nW * 3.0) * 0.24 + (nW - 0.5) * 0.42 + Math.sin(r * 62 - a * 5) * 0.10) * atten;
-    }
-  }
-  const fnd = fNormImg.data;
-  const sampleFH = (x: number, y: number) => fHeight[Math.max(0, Math.min(255, y)) * 256 + Math.max(0, Math.min(255, x))];
-  for (let py = 0; py < 256; py++) {
-    for (let px = 0; px < 256; px++) {
-      const gx = (sampleFH(px + 1, py) - sampleFH(px - 1, py)) * 2.4;
-      const gy = (sampleFH(px, py + 1) - sampleFH(px, py - 1)) * 2.4;
-      const inv = 1 / Math.hypot(gx, gy, 1);
-      const idx = (py * 256 + px) * 4;
-      fnd[idx] = Math.round((-gx * inv * 0.5 + 0.5) * 255);
-      fnd[idx + 1] = Math.round((-gy * inv * 0.5 + 0.5) * 255);
-      fnd[idx + 2] = Math.round((inv * 0.5 + 0.5) * 255);
-      fnd[idx + 3] = 255;
-    }
-  }
-  fNormCtx.putImageData(fNormImg, 0, 0);
-  const fWaterNormalTex = new THREE.CanvasTexture(fNormCan);
-  fWaterNormalTex.anisotropy = 4;
-
   const fExtraGeos: THREE.BufferGeometry[] = [];
-  // Deep Therme Vals mineral-water depth gradient texture (kills milky sun washout!)
-  const fDepthCan = document.createElement('canvas');
-  fDepthCan.width = fDepthCan.height = 256;
-  const fDCtx = fDepthCan.getContext('2d')!;
-  const fDG = fDCtx.createRadialGradient(128, 128, 16, 128, 128, 128);
-  fDG.addColorStop(0.0, '#020e15');
-  fDG.addColorStop(0.58, '#051d28');
-  fDG.addColorStop(1.0, '#0d303c');
-  fDCtx.fillStyle = fDG;
-  fDCtx.fillRect(0, 0, 256, 256);
-  // 10 localized bright bubbly froth halos right under outer jet impact rings
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
-    const fx = 128 + Math.cos(a) * 55.5;
-    const fy = 128 + Math.sin(a) * 55.5;
-    const fg = fDCtx.createRadialGradient(fx, fy, 1, fx, fy, 12);
-    fg.addColorStop(0.0, 'rgba(225,245,252,0.58)');
-    fg.addColorStop(0.55, 'rgba(180,220,235,0.22)');
-    fg.addColorStop(1.0, 'rgba(13,48,60,0.0)');
-    fDCtx.fillStyle = fg;
-    fDCtx.fillRect(fx - 13, fy - 13, 26, 26);
-  }
-  const fWaterDepthTex = new THREE.CanvasTexture(fDepthCan);
-  fWaterDepthTex.colorSpace = THREE.SRGBColorSpace;
-  const fWaterMat = new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 },
-      uSunDir: { value: new THREE.Vector3(...MOOD_PRESETS.morning.sunDir).normalize() },
-      uSunColor: { value: new THREE.Color(MOOD_PRESETS.morning.sunColor) },
-      uSkyHorizon: { value: new THREE.Color(MOOD_PRESETS.morning.skyHorizon) },
-      uSkyZenith: { value: new THREE.Color(MOOD_PRESETS.morning.skyZenith) },
-    },
-    vertexShader: /* glsl */ `
-      varying vec3 vWorldPos;
-      varying vec2 vLocalPos;
-      void main() {
-        vLocalPos = position.xy;
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPos = wp.xyz;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform vec3 uSunDir;
-      uniform vec3 uSunColor;
-      uniform vec3 uSkyHorizon;
-      uniform vec3 uSkyZenith;
-      varying vec3 vWorldPos;
-      varying vec2 vLocalPos;
-
-      float fnHash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-      }
-      float fnNoise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(fnHash(i), fnHash(i + vec2(1.0, 0.0)), u.x),
-          mix(fnHash(i + vec2(0.0, 1.0)), fnHash(i + vec2(1.0, 1.0)), u.x),
-          u.y
-        );
-      }
-
-      void main() {
-        float r = length(vLocalPos);
-        vec2 rDir = r > 0.001 ? vLocalPos / r : vec2(1.0, 0.0);
-
-        // Animated concentric mineral-water ripples + subtle interference around outer jet impact ring (r = 1.38)
-        float wMain = sin(r * 13.5 - uTime * 3.1);
-        float wJet = sin(abs(r - 1.38) * 24.0 - uTime * 4.2) * exp(-abs(r - 1.38) * 2.2);
-        float wMicro = fnNoise(vLocalPos * 5.2 + vec2(uTime * 0.45, -uTime * 0.35)) - 0.5;
-        float slope = wMain * 0.045 + wJet * 0.095;
-        vec3 n = normalize(vec3(rDir.x * slope + wMicro * 0.06, 1.0, rDir.y * slope + wMicro * 0.06));
-
-        vec3 V = normalize(cameraPosition - vWorldPos);
-        float NdotV = clamp(dot(n, V), 0.0, 1.0);
-        // Physical Schlick Fresnel clamped tightly — crystal-clear slate-teal reflection, ZERO milky sun washout!
-        float fres = 0.05 + 0.62 * pow(1.0 - NdotV, 4.0);
-
-        // Deep Therme Vals mineral slate-teal water absorption + subtle radial submerged stone caustics
-        vec3 deepCol = vec3(0.014, 0.058, 0.082);
-        vec3 rimCol = vec3(0.058, 0.145, 0.175);
-        float caustic = pow(max(0.0, sin(r * 14.0 - uTime * 2.8) * 0.5 + 0.5), 4.0) * 0.08;
-        float stoneJoint = smoothstep(0.04, 0.0, abs(fract(r * 1.15) - 0.5)) * 0.025;
-        vec3 waterBody = mix(deepCol, rimCol, smoothstep(0.4, 3.15, r)) + vec3(0.18, 0.36, 0.42) * caustic - stoneJoint;
-
-        // Cool clamped sky reflection + subtle warm limestone rim bounce
-        vec3 R = reflect(-V, n);
-        vec3 skyRefl = mix(uSkyHorizon * 0.58, uSkyZenith * 0.72, clamp(R.y * 1.4, 0.0, 1.0));
-        skyRefl = clamp(skyRefl, vec3(0.0), vec3(0.72));
-        vec3 col = mix(waterBody, skyRefl, fres);
-
-        // 10 crisp localized bubbly white splash foam rings right where the arching jets hit r = 1.38
-        float foamBreak = fnNoise(vLocalPos * 10.5 + vec2(-uTime * 0.9, uTime * 0.7));
-        float splashFoam = 0.0;
-        for (int i = 0; i < 10; i++) {
-          float ang = float(i) * 0.6283185;
-          vec2 jp = vec2(cos(ang), sin(ang)) * 1.38;
-          float d = length(vLocalPos - jp);
-          float spot = exp(-d * d * 28.0) * (0.68 + 0.32 * foamBreak);
-          float ring = exp(-pow(d - 0.22, 2.0) * 95.0) * 0.45 * foamBreak;
-          splashFoam = max(splashFoam, spot + ring);
-        }
-        // Central bowl aeration froth ring + meniscus edge darkening
-        float centerFoam = smoothstep(0.62, 0.34, r) * (0.45 + 0.55 * foamBreak) * 0.52;
-        float totalFoam = clamp(max(splashFoam, centerFoam), 0.0, 0.88);
-        col = mix(col, vec3(0.84, 0.92, 0.96), totalFoam);
-        col *= mix(0.68, 1.0, smoothstep(3.18, 2.86, r));
-
-        // Razor-tight solar diamond micro-glint (zero wide milky lobe!)
-        vec3 H = normalize(normalize(uSunDir) + V);
-        float microGlint = pow(max(dot(n, H), 0.0), 220.0) * 0.36;
-        col += uSunColor * microGlint;
-
-        gl_FragColor = vec4(col, 1.0);
-      }
-    `,
-  });
-  const fWater = new THREE.Mesh(new THREE.CircleGeometry(3.18, 48), fWaterMat);
+  const fountainWater = createFountainWater(landscape.uniforms, facMap);
+  const fWater = new THREE.Mesh(new THREE.CircleGeometry(3.18, 48), fountainWater.water);
   fWater.rotation.x = -Math.PI / 2;
   fWater.position.set(0, -0.30, 38.5);
   fWater.receiveShadow = true;
@@ -1252,7 +1098,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   fBowlRim.position.set(0, 0.525, 38.5);
   const fBowlWaterGeo = new THREE.CircleGeometry(1.07, 36);
   fExtraGeos.push(fBowlWaterGeo);
-  const fBowlWater = new THREE.Mesh(fBowlWaterGeo, fWaterMat);
+  const fBowlWater = new THREE.Mesh(fBowlWaterGeo, fountainWater.water);
   fBowlWater.rotation.x = -Math.PI / 2;
   fBowlWater.position.set(0, 0.524, 38.5);
   fBowlWater.receiveShadow = true;
@@ -1269,17 +1115,6 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   const fNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.13, 0.24, 16), new THREE.MeshStandardMaterial({ color: '#9c7742', metalness: 0.88, roughness: 0.3 }));
   fNozzle.position.set(0, 0.96, 38.5);
 
-  const fStreamMat = new THREE.MeshPhysicalMaterial({
-    color: '#dff2fb',
-    emissive: '#8cc4e4',
-    emissiveIntensity: 0.04,
-    roughness: 0.12,
-    metalness: 0.0,
-    clearcoat: 1.0,
-    transparent: true,
-    opacity: 0.56,
-    depthWrite: false,
-  });
   const fStreamGroup = new THREE.Group();
   fStreamGroup.position.set(0, 0, 38.5);
   const fStreamParts: THREE.BufferGeometry[] = [];
@@ -1349,7 +1184,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   fStreamParts.forEach((g) => g.dispose());
   if (mergedStreams) {
     fExtraGeos.push(mergedStreams);
-    const fStreamMesh = new THREE.Mesh(mergedStreams, fStreamMat);
+    const fStreamMesh = new THREE.Mesh(mergedStreams, fountainWater.jets);
     fStreamMesh.userData.skipGTAO = true;
     fStreamGroup.add(fStreamMesh);
   }
@@ -1383,6 +1218,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   );
   fSpray.rotation.x = Math.PI / 2;
   fSpray.position.set(0, 0.54, 38.5);
+  fImpactRing.visible = fRipple.visible = fRippleOuter.visible = false; // the water shader draws its own rings
   group.add(fRing, fWater, fRipple, fRippleOuter, fImpactRing, fBowl, fBowlRim, fBowlWater, fBowlFoam, fSpire, fNozzle, fStreamGroup, fDrops, fSpray);
 
   // Interactive Fountain Coin Toss (parabolic flight, splash burst, ripple wave & up to 12 settled gold coins!) + Control Valve!
@@ -1789,10 +1625,6 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     blindMat.emissiveIntensity = mood === 'evening' ? 0.75 : 0.32;
 
     lake.forceNextRender?.();
-    fWaterMat.uniforms.uSunDir.value.copy(sunDir);
-    fWaterMat.uniforms.uSunColor.value.copy(sunColor);
-    fWaterMat.uniforms.uSkyHorizon.value.copy(skyHorizon);
-    fWaterMat.uniforms.uSkyZenith.value.copy(skyZenith);
     return { sunDir, sunColor, skyHorizon, skyZenith };
   };
 
@@ -2156,6 +1988,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       // Smooth fountain jet valve fade
       fountainScale = THREE.MathUtils.lerp(fountainScale, fountainActive ? 1.0 : 0.0, Math.min(1, dt * 4.5));
       fStreamGroup.visible = fountainScale > 0.02;
+      fountainWater.setFlow(fountainScale);
       fStreamGroup.scale.set(1, Math.max(0.01, fountainScale), 1);
       fDrops.visible = fountainScale > 0.05;
       // Coin toss parabolic flight + water impact splash & ripple
@@ -2256,7 +2089,6 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       fAttr.needsUpdate = true;
       fRipple.scale.setScalar(0.94 + Math.sin(time * 2.2) * 0.08);
       fRippleOuter.scale.setScalar(0.96 + Math.cos(time * 1.7) * 0.07);
-      fWaterMat.uniforms.uTime.value = time;
     },
     dispose: () => {
       landscape.dispose();
@@ -2271,10 +2103,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       fDropGeo.dispose();
       fDropTex.dispose();
       fDropMat.dispose();
-      fWaterNormalTex.dispose();
-      fWaterDepthTex.dispose();
-      fWaterMat.dispose();
-      fStreamMat.dispose();
+      fountainWater.dispose();
       fRippleMat.dispose();
       fRippleOuterMat.dispose();
       fImpactRingMat.dispose();

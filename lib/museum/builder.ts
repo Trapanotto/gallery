@@ -10,7 +10,8 @@ import {
 } from './architecture-spec.ts';
 import { TIER_PROFILES } from './device-profile.ts';
 import type { MaterialLibrary } from './materials.ts';
-import { createReflectivePool, createPolishedFloorReflector, type AnimatedWaterSurface } from './water.ts';
+import { createReflectivePool, type AnimatedWaterSurface } from './water.ts';
+import { createPolishedFloor, type PolishedFloor } from './polished-floor.ts';
 import { buildSculpturalTree, createBotanicalSprigTexture, createCourtyardFoliage, type FoliageSystem } from './foliage.ts';
 import { createMuseumFurnishings } from './furnishings.ts';
 import { mergeStatic } from './merge-static.ts';
@@ -28,7 +29,7 @@ export interface OutdoorDoorState {
 export interface BuiltArchitecture {
   group: THREE.Group;
   pools: AnimatedWaterSurface[];
-  floorReflectors: AnimatedWaterSurface[];
+  floorReflectors: PolishedFloor[];
   foliage: FoliageSystem;
   /** Stands on the terrace; the environment takes it over, weather and all. */
   outdoorFurniture: THREE.Group;
@@ -44,7 +45,7 @@ export interface BuiltArchitecture {
   skylightGlowMat: THREE.MeshStandardMaterial;
   setFloorReflectionsVisible: (visible: boolean) => void;
   setQualityTier: (preset: QualityPreset) => void;
-  updateVisibility: (camX: number, camZ: number, floorReflectionsEnabled: boolean, camY?: number) => void;
+  updateVisibility: (camX: number, camZ: number, camY?: number) => void;
   forceReflectorsRefresh: () => void;
   setSun: (dir: THREE.Vector3) => void;
   update: (dt: number, time: number, sunDir: THREE.Vector3, sunColor: THREE.Color, playerPos: THREE.Vector3) => void;
@@ -211,7 +212,7 @@ function makeFriezeTexture(text: string): THREE.CanvasTexture {
 export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitecture {
   const group = new THREE.Group();
   const pools: AnimatedWaterSurface[] = [];
-  const floorReflectors: AnimatedWaterSurface[] = [];
+  const floorReflectors: PolishedFloor[] = [];
   const coveMaterials: THREE.MeshStandardMaterial[] = [];
   const oneiricAccentMaterials: THREE.MeshStandardMaterial[] = [];
   const disposables: Array<{ dispose: () => void }> = [];
@@ -2103,13 +2104,22 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   let courtyardAngle = 1.18;
   courtyardDoorPivot.rotation.y = courtyardAngle;
 
-  // Subtle real-time planar floor sheen across Rotunda honed stone & Oneiric dark basalt (with TRUE Mirror Pool cutout hole!)
-  const rotFloorRefl = createPolishedFloorReflector(
-    new THREE.RingGeometry(DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.08, DIMENSIONS.ROTUNDA_OUTER_R - 0.85, 48),
-    { textureSize: 256, strength: 0.095, tint: '#dfd9cf', updateInterval: 3 },
-  );
-  rotFloorRefl.mesh.rotation.x = -Math.PI / 2;
-  rotFloorRefl.mesh.position.set(0, 0.010, 0);
+  // The hall: a ring round the pool that opens into the apse, up to the lake window
+  const hallShape = new THREE.Shape();
+  const hallR = DIMENSIONS.ROTUNDA_OUTER_R - 0.2, apseX = 15.0;
+  const from = Math.asin(apseX / hallR); // measured from north
+  for (let i = 0; i <= 64; i++) {
+    const a = from + (i / 64) * (2 * Math.PI - 2 * from);
+    hallShape[i ? 'lineTo' : 'moveTo'](Math.sin(a) * hallR, Math.cos(a) * hallR); // shape y is world -z
+  }
+  hallShape.lineTo(-apseX, 27.7);
+  hallShape.lineTo(apseX, 27.7);
+  hallShape.closePath();
+  hallShape.holes.push(new THREE.Path().absarc(0, 0, DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.08, 0, Math.PI * 2, true));
+  const rotFloorRefl = createPolishedFloor({
+    geometry: new THREE.ShapeGeometry(hallShape, 48), height: 0.01, position: [0, 0], roughness: 0.075, strength: 1.25,
+    room: { min: [-16.6, 0, -28], max: [16.6, 14, 16.6], eye: [0, 2.4, -7.5] },
+  });
   group.add(rotFloorRefl.mesh);
   floorReflectors.push(rotFloorRefl);
 
@@ -2128,12 +2138,10 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   hole.lineTo(-6.2, -1 + 7.2);
   hole.closePath();
   oneiricShape.holes.push(hole);
-  const oneiricFloorRefl = createPolishedFloorReflector(
-    new THREE.ShapeGeometry(oneiricShape),
-    { textureSize: 256, strength: 0.055, tint: '#6e7684', updateInterval: 3 },
-  );
-  oneiricFloorRefl.mesh.rotation.x = -Math.PI / 2;
-  oneiricFloorRefl.mesh.position.set(36.0, 0.010, -7.0);
+  const oneiricFloorRefl = createPolishedFloor({
+    geometry: new THREE.ShapeGeometry(oneiricShape), height: 0.01, position: [36, -7], roughness: 0.022, strength: 2.1, slab: [2, 24 / 14],
+    room: { min: [18.3, 0, -27.7], max: [53.7, 5.3, 13.7], eye: [31, 1.7, 2.6] },
+  });
   group.add(oneiricFloorRefl.mesh);
   floorReflectors.push(oneiricFloorRefl);
 
@@ -2721,14 +2729,16 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     },
     setQualityTier: (preset: QualityPreset) => {
       const profile = TIER_PROFILES[preset];
-      floorReflEnabled = profile.floorReflections;
-      for (const fr of floorReflectors) fr.mesh.visible = floorReflEnabled;
+      floorReflEnabled = true;
+      for (const fr of floorReflectors) {
+        fr.mesh.visible = true;
+        fr.setSource(profile.floorReflections, profile.floorMirrorSize, profile.floorUpdateInterval);
+      }
       for (const p of pools) p.setMirrorConfig?.(profile.poolMirrorEnabled, profile.poolUpdateInterval);
       for (const md of microDecorMeshes) md.visible = profile.showMicroDecor;
       dustGeo.setDrawRange(0, Math.max(1, Math.floor(dustCount * profile.dustRatio)));
     },
-    updateVisibility: (camX: number, camZ: number, floorEnabled: boolean, camY = 0) => {
-      floorReflEnabled = floorEnabled;
+    updateVisibility: (camX: number, camZ: number, camY = 0) => {
       const inWC = camX > 8.4 && camZ > 16.4;
       const inVault = camX < -8.4 && camZ > 16.4;
       const inSanctuary = inWC || inVault;
@@ -2767,6 +2777,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       courtyardDoorPivot.rotation.y = courtyardAngle;
 
       for (const p of pools) p.update(time, sunDir, sunColor);
+      for (const f of floorReflectors) f.update(time);
       godRayMat.uniforms.uTime.value = time;
       if (bellPress > 0) {
         bellPress = Math.max(0, bellPress - dt * 4.5);
