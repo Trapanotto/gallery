@@ -777,8 +777,22 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   }
   // Lake and valley sides: the same stone, with tall bronze-framed blind windows
   const cladding = new Map<THREE.Material, THREE.BufferGeometry[]>();
-  const blindMat = new THREE.MeshStandardMaterial({ color: '#11161b', roughness: 0.12, metalness: 0.55, envMapIntensity: 1.1 });
-  const clad = (w: number, x: number, z: number, turn: number, windows: number) => {
+  // Drawn linen behind the panes: the sky lies on the glass by day, lamplight comes through at night
+  const linen = document.createElement('canvas');
+  linen.width = 64; linen.height = 256;
+  const lin = linen.getContext('2d')!;
+  const fall = lin.createLinearGradient(0, 0, 0, 256);
+  for (const [at, v] of [[0, 255], [0.35, 205], [0.8, 135], [1, 95]]) fall.addColorStop(at, `rgb(${v},${v},${v})`);
+  lin.fillStyle = fall;
+  lin.fillRect(0, 0, 64, 256);
+  for (let i = 0; i < 64; i++) {
+    lin.fillStyle = `rgba(0,0,0,${0.16 + 0.16 * Math.sin(i * 0.9 + Math.sin(i * 0.31) * 2)})`;
+    lin.fillRect(i, 0, 1, 256);
+  }
+  const linenTex = new THREE.CanvasTexture(linen);
+  linenTex.colorSpace = THREE.SRGBColorSpace;
+  const blindMat = new THREE.MeshStandardMaterial({ color: '#11161b', roughness: 0.12, metalness: 0.55, envMapIntensity: 1.1, emissiveMap: linenTex });
+  const clad = (w: number, x: number, z: number, turn: number, windows: number, withWall = true) => {
     const wall = new THREE.Object3D();
     const box = (bw: number, bh: number, bd: number, bx: number, by: number, bz: number, mat: THREE.Material) => {
       wall.position.set(x, 0, z);
@@ -786,10 +800,12 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       wall.updateMatrix();
       cladding.set(mat, [...(cladding.get(mat) ?? []), new THREE.BoxGeometry(bw, bh, bd).translate(bx, by, bz).applyMatrix4(wall.matrix)]);
     };
-    box(w, 12.0, 0.30, 0, 5.9, 0, facadeMat);
-    box(w + 0.3, 0.42, 0.72, 0, 11.86, 0.08, copingMat);
-    box(w + 0.1, 2.3, 0.62, 0, -1.02, 0.06, copingMat);
-    for (const by of [3.8, 7.4]) box(w + 0.06, 0.16, 0.42, 0, by, 0, facadeTrimMat);
+    if (withWall) {
+      box(w, 12.0, 0.30, 0, 5.9, 0, facadeMat);
+      box(w + 0.3, 0.42, 0.72, 0, 11.86, 0.08, copingMat);
+      box(w + 0.1, 2.3, 0.62, 0, -1.02, 0.06, copingMat);
+      for (const by of [3.8, 7.4]) box(w + 0.06, 0.16, 0.42, 0, by, 0, facadeTrimMat);
+    }
     for (let i = 0; i < windows; i++) {
       const bx = ((i + 0.5) / windows - 0.5) * w;
       box(1.5, 6.5, 0.10, bx, 5.6, 0.20, blindMat);
@@ -801,6 +817,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   };
   for (const side of [-1, 1]) {
     clad(36.9, side * 36.1, -28.42, Math.PI, 6);
+    clad(31, side * 37.5, 14.6, 0, 5, false); // the forecourt side already has its wall
     clad(43.2, side * 54.42, -7.0, side * Math.PI / 2, 7);
   }
   const claddingMeshes: THREE.Mesh[] = [];
@@ -1675,6 +1692,8 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     vlPoints.visible = mood === 'evening';
     vlMat.opacity = mood === 'evening' ? 0.92 : 0.0;
     birdInst.visible = mood !== 'evening';
+    blindMat.emissive.set(mood === 'evening' ? '#ffb45e' : mood === 'golden' ? '#a08a86' : '#7f9db4');
+    blindMat.emissiveIntensity = mood === 'evening' ? 0.75 : 0.32;
 
     lake.forceNextRender?.();
     fWaterMat.uniforms.uSunDir.value.copy(sunDir);
@@ -2161,6 +2180,8 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       stairDrainGeo.dispose();
       welTex.dispose();
       mergedGeos.forEach((g) => g.dispose());
+      linenTex.dispose();
+      blindMat.dispose();
       curbDebrisGeo.dispose();
       curbDebrisMat.dispose();
       fExtraGeos.forEach((g) => g.dispose());

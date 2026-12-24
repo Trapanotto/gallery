@@ -157,6 +157,7 @@ function terrainMaterial(outdoor: OutdoorUniforms): THREE.ShaderMaterial {
         vec3 grass = tint * mix( 1.0, dot( blades, vec3( 0.34, 0.5, 0.16 ) ) / 0.105, 0.30 + 0.55 * near );
         float alp = smoothstep( 60.0, 150.0, vWp.y );
         grass = mix( grass, vec3( 0.135, 0.122, 0.060 ) * ( 0.7 + 0.6 * n2.g ), alp * 0.85 );
+        grass = mix( grass, dot( grass, vec3( 0.3, 0.6, 0.1 ) ) * vec3( 0.80, 1.0, 1.05 ), uStars * 0.7 ); // moonlight has no green
         vec3 gd = texture2D( tGrassData, vWp.xz / 1.9 ).rgb;
         vec3 grassN = normalize( N + vec3( gd.r - 0.5, 0.0, 0.5 - gd.g ) * 0.9 * near );
 

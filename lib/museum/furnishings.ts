@@ -75,13 +75,13 @@ function makeVitrineLabelTexture(label: string, dark: boolean): THREE.CanvasText
   c.width = 512;
   c.height = 96;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = dark ? '#161920' : '#ebe4d8';
+  ctx.fillStyle = dark ? '#161920' : '#cdc4b3';
   ctx.fillRect(0, 0, c.width, c.height);
   ctx.strokeStyle = '#b49055';
   ctx.lineWidth = 3;
   ctx.strokeRect(3, 3, c.width - 6, c.height - 6);
-  ctx.fillStyle = dark ? '#f4efe6' : '#1f2321';
-  ctx.font = '500 28px "Cormorant Garamond", Georgia, serif';
+  ctx.fillStyle = dark ? '#f4efe6' : '#070807';
+  ctx.font = '700 30px "Cormorant Garamond", Georgia, serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(label, c.width / 2, c.height / 2 + 2, 480);
