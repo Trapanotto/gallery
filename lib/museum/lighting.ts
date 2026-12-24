@@ -10,6 +10,7 @@ import { textures } from './texture-stream.ts';
 import { loadCompactHDR } from './compact-hdr.ts';
 import { syncFastLights, releaseFastLights } from './fast-lights.ts';
 import { renderMirrors, setMirrorBudget } from './mirrors.ts';
+import { artWhite } from './artworks.ts';
 import { refreshRoomProbes, renderRoomProbes } from './polished-floor.ts';
 import { updateSceneMatrices } from './still-matrices.ts';
 import { tidyMaterials } from './tidy-materials.ts';
@@ -686,6 +687,8 @@ export function createLightingSystem(
       arch.godRayMat.uniforms.uColor.value.set('#fff0d2');
       arch.godRayMat.uniforms.uOpacity.value = 0.13;
       arch.skylightGlowMat.emissiveIntensity = 0.52;
+      arch.skylightGlowMat.color.set('#eef5fb');
+      artWhite.value.set(1, 1, 1);
       entryLight.color.set('#fff1dd');
       entryLight.intensity = 32;
       wcLight.intensity = 34;
@@ -726,6 +729,8 @@ export function createLightingSystem(
       arch.godRayMat.uniforms.uColor.value.set('#ffb466');
       arch.godRayMat.uniforms.uOpacity.value = 0.135;
       arch.skylightGlowMat.emissiveIntensity = 0.34;
+      arch.skylightGlowMat.color.set('#eef5fb');
+      artWhite.value.set(0.94, 1, 1.08);
       entryLight.color.set('#ffdfa8');
       entryLight.intensity = 38;
       wcLight.intensity = 36;
@@ -765,7 +770,9 @@ export function createLightingSystem(
       vitrinePinSpot.intensity = 20;
       arch.godRayMat.uniforms.uColor.value.set('#84a8d9');
       arch.godRayMat.uniforms.uOpacity.value = 0.040;
-      arch.skylightGlowMat.emissiveIntensity = 0.12;
+      arch.skylightGlowMat.emissiveIntensity = 0.05;
+      arch.skylightGlowMat.color.set('#2b3648'); // frosted glass with the night behind it
+      artWhite.value.set(0.95, 1, 1.07);
       entryLight.color.set('#ffdfa8');
       entryLight.intensity = 46;
       wcLight.intensity = 40;

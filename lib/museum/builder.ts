@@ -11,7 +11,8 @@ import {
 import { TIER_PROFILES } from './device-profile.ts';
 import type { MaterialLibrary } from './materials.ts';
 import { createReflectivePool, type AnimatedWaterSurface } from './water.ts';
-import { createPolishedFloor, type PolishedFloor } from './polished-floor.ts';
+import { createPolishedFloor, createRoomProbe, type PolishedFloor } from './polished-floor.ts';
+import { createGlassSheen } from './glass.ts';
 import { buildSculpturalTree, createBotanicalSprigTexture, createCourtyardFoliage, type FoliageSystem } from './foliage.ts';
 import { createMuseumFurnishings } from './furnishings.ts';
 import { mergeStatic } from './merge-static.ts';
@@ -869,8 +870,10 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         varying vec2 vUv;
         varying vec3 vNormalV;
         varying vec3 vViewDir;
+        varying vec3 vWp;
         void main() {
           vUv = uv;
+          vWp = (modelMatrix * vec4(position, 1.0)).xyz;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           vNormalV = normalize(normalMatrix * normal);
           vViewDir = normalize(-mv.xyz);
@@ -884,7 +887,9 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         varying vec2 vUv;
         varying vec3 vNormalV;
         varying vec3 vViewDir;
+        varying vec3 vWp;
         void main() {
+          if (dot(vWp.xz, vWp.xz) > 256.0) discard; // a low moon would send the shaft out through the walls
           float edgeFade = pow(abs(dot(vNormalV, vViewDir)), 1.85);
           float vertFade = smoothstep(0.0, 0.20, vUv.y) * smoothstep(1.0, 0.93, vUv.y);
           float streak = 0.45 + 0.55 * smoothstep(0.25, 0.90, 0.5 + 0.5 * sin(vUv.x * 31.4159 + uTime * 0.14) * sin(vUv.x * 18.849 - uTime * 0.09 + 1.2));
@@ -2144,6 +2149,58 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   });
   group.add(oneiricFloorRefl.mesh);
   floorReflectors.push(oneiricFloorRefl);
+  // Upper floors and the oiled oak of the west wing: a soft sheen, from a picture of the room
+  const top = DIMENSIONS.MEZZ_Y;
+  const sheen = (x: number, y: number, oak: boolean) => {
+    const f = createPolishedFloor({
+      geometry: new THREE.ShapeGeometry(oneiricShape), height: y + 0.01, position: [x, -7], live: false,
+      roughness: oak ? 0.085 : 0.022, strength: oak ? 1.1 : 2.1, slab: oak ? undefined : [2, 24 / 14],
+      room: { min: [x - 17.7, y, -27.7], max: [x + 17.7, y ? 11.5 : 5.3, 13.7], eye: [x - Math.sign(x) * 5, y + 1.7, 3.6] },
+    });
+    group.add(f.mesh);
+    floorReflectors.push(f);
+    return f;
+  };
+  const oakSheen = sheen(-36, 0, true), oakSheenUp = sheen(-36, top, true), basaltSheenUp = sheen(36, top, false);
+
+  // Glass that answers: the lake front from the terrace and, at night, from the hall; the planted court
+  const flat = (w: number, h: number, x: number, y: number, z: number, turn: number) =>
+    new THREE.PlaneGeometry(w, h).rotateY(turn).translate(x, y, z);
+  const sheet = (parts: THREE.BufferGeometry[]) => {
+    const g = trackGeo(mergeGeometries(parts)!);
+    parts.forEach((q) => q.dispose());
+    return g;
+  };
+  const terraceView = createRoomProbe(new THREE.Box3(new THREE.Vector3(-400, -1.6, -500), new THREE.Vector3(400, 300, DIMENSIONS.APSE_Z_MIN - 0.4)), new THREE.Vector3(0, 2.6, DIMENSIONS.APSE_Z_MIN - 7), true);
+  disposables.push(terraceView);
+  const lakeFront = (z: number, turn: number) => sheet([
+    flat(7, 13, -6.7, 6.6, z, turn), flat(7, 13, 6.7, 6.6, z, turn), flat(6.4, 8.6, 0, 8.7, z, turn),
+  ]);
+  const glassOutside = createGlassSheen({ panes: lakeFront(DIMENSIONS.APSE_Z_MIN - 0.03, Math.PI), probe: terraceView, pane: [3.4, 4.33] });
+  terraceView.attach(glassOutside);
+  const glassInside = createGlassSheen({ panes: lakeFront(DIMENSIONS.APSE_Z_MIN + 0.03, 0), probe: rotFloorRefl.sharePicture(), pane: [3.4, 4.33] });
+  for (const leaf of [ndPaneL, ndPaneR]) {
+    for (const [skin, side] of [[glassInside, 1], [glassOutside, -1]] as const) {
+      const m = new THREE.Mesh(leaf.geometry, skin.material);
+      m.rotation.y = side > 0 ? 0 : Math.PI;
+      m.position.z = side * 0.01;
+      Object.assign(m.userData, skin.userData);
+      leaf.add(m);
+    }
+  }
+  const court = (y0: number, y1: number, mesh: PolishedFloor) => {
+    const h = y1 - y0, y = (y0 + y1) / 2, o = 0.035;
+    return createGlassSheen({
+      panes: sheet([
+        flat(12, h, -36, y, -13 - o, Math.PI), flat(4.8, h, -39.6, y, 1 + o, 0), flat(4.8, h, -32.4, y, 1 + o, 0),
+        ...(y0 < 1 ? [flat(2.4, h - 3.6, -36, y + 1.8, 1 + o, 0)] : [flat(2.4, h, -36, y, 1 + o, 0)]),
+        flat(14, h, -42 - o, y, -6, -Math.PI / 2), flat(14, h, -30 + o, y, -6, Math.PI / 2),
+      ]),
+      probe: mesh.sharePicture(), pane: [3, 3.6],
+    });
+  };
+  const courtGlass = court(0.1, 5.25, oakSheen), courtGlassUp = court(5.65, 11.2, oakSheenUp);
+  for (const g of [glassOutside, glassInside, courtGlass, courtGlassUp]) { trackMat(g.material as THREE.ShaderMaterial); group.add(g); }
 
   // Side Sanctuaries: WC-Monument "Thronsaal" & Secret VIP Vault "Schatzkammer" (skipReflector + skipLakeReflector!)
   const sanctuary = createSanctuaryAndVault(mats);
@@ -2751,6 +2808,12 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       if (pools[2]) pools[2].mesh.visible = inInterior && !inSanctuary && camX > 8;
       rotFloorRefl.mesh.visible = floorReflEnabled && inInterior && !inSanctuary && !onUpper && Math.abs(camX) < 24;
       oneiricFloorRefl.mesh.visible = floorReflEnabled && inInterior && !inSanctuary && !onUpper && camX > 10;
+      const inside = inInterior && !inSanctuary;
+      courtGlass.visible = oakSheen.mesh.visible = inside && !onUpper && camX < -10;
+      courtGlassUp.visible = oakSheenUp.mesh.visible = inside && onUpper && camX < -10;
+      glassOutside.visible = camZ < DIMENSIONS.APSE_Z_MIN;
+      glassInside.visible = inside && Math.abs(camX) < 17;
+      basaltSheenUp.mesh.visible = inside && onUpper && camX > 10;
       // The courtyard shows through the west portal from most of the rotunda
       foliage.group.visible = inInterior && !inSanctuary && camX < 15.5 && camZ < 15.0;
       furnishings.group.visible = inInterior && !inSanctuary && !inNorthOut;

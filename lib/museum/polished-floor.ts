@@ -19,11 +19,22 @@ export interface PolishedFloorOptions {
   strength: number;
   /** Slab size in metres; each slab lies a hair out of level, as real ones do. */
   slab?: [number, number];
+  /** False: always the picture taken once, never a live mirror. */
+  live?: boolean;
   room: { min: [number, number, number]; max: [number, number, number]; eye: [number, number, number] };
 }
 
 export interface PolishedFloor extends AnimatedWaterSurface {
   setSource: (planar: boolean, size: number, interval: number) => void;
+  /** The picture of the room, for other things in it that mirror; from then on it is always taken. */
+  sharePicture: () => RoomProbe;
+}
+
+export interface RoomProbe {
+  texture: THREE.CubeTexture;
+  ready: { value: number };
+  room: THREE.Box3;
+  eye: THREE.Vector3;
 }
 
 interface Probe {
@@ -38,6 +49,7 @@ interface Probe {
   due: number[];
   clock: number;
   ready: { value: number };
+  outdoors?: boolean;
 }
 const probes = new Set<Probe>();
 const RETAKE = [0, 3, 9, 25];
@@ -61,7 +73,7 @@ export function renderRoomProbes(renderer: THREE.WebGLRenderer, scene: THREE.Sce
       p.cube.updateMatrixWorld(true);
     }
     const last = p.face === 5;
-    const shown = hideFor(scene, 'skipReflector');
+    const shown = hideFor(scene, p.outdoors ? 'skipLakeReflector' : 'skipReflector');
     const target = renderer.getRenderTarget();
     p.target.texture.generateMipmaps = last;
     try {
@@ -86,6 +98,18 @@ export function refreshRoomProbes(): void {
 }
 
 const FACE = 256;
+
+/** A picture of the surroundings of `eye`, taken again whenever mood or weather change, while `mesh` is visible. */
+export function createRoomProbe(room: THREE.Box3, eye: THREE.Vector3, outdoors = false): RoomProbe & { attach: (mesh: THREE.Object3D) => void; dispose: () => void } {
+  const target = new THREE.WebGLCubeRenderTarget(FACE, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearMipmapLinearFilter });
+  const ready = { value: 0 };
+  let probe: Probe | null = null;
+  return {
+    texture: target.texture, ready, room, eye,
+    attach: (mesh) => { probes.add(probe = { mesh, room, eye, target, cube: null, wanted: true, face: 0, due: [...RETAKE], clock: 0, ready, outdoors }); },
+    dispose: () => { if (probe) probes.delete(probe); target.dispose(); },
+  };
+}
 
 export function createPolishedFloor(o: PolishedFloorOptions): PolishedFloor {
   const depth = new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType);
@@ -215,19 +239,22 @@ export function createPolishedFloor(o: PolishedFloorOptions): PolishedFloor {
     mesh: reflector, room, eye: new THREE.Vector3(...o.room.eye), target, cube: null, wanted: false, face: 0, due: [...RETAKE], clock: 0, ready,
   };
   probes.add(probe);
+  let shared = false;
 
   return {
     mesh: reflector,
     update: () => { u.uFrame.value = (u.uFrame.value + 1) % 64; },
     forceNextRender: mirror.refresh,
-    setSource: (planar, size, interval) => {
+    setSource: (wanted, size, interval) => {
+      const planar = wanted && o.live !== false;
       u.uPlanar.value = planar ? 1 : 0;
       mirror.setEnabled(planar);
       mirror.setInterval(interval);
-      probe.wanted = !planar;
+      probe.wanted = !planar || shared;
       const rt = reflector.getRenderTarget();
       if (rt.width !== size) rt.setSize(size, size);
     },
+    sharePicture: () => { shared = probe.wanted = true; return { texture: target.texture, ready, room, eye: probe.eye }; },
     dispose: () => {
       mirror.dispose();
       probes.delete(probe);

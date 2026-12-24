@@ -13,6 +13,9 @@ import { textures } from './texture-stream.ts';
 import { prepareModel, queueModel } from './ph-models.ts';
 import { mergeStatic } from './merge-static.ts';
 
+/** Counters the tint that the colour grading lays over the whole picture at that hour. */
+export const artWhite = { value: new THREE.Vector3(1, 1, 1) };
+
 export interface ArtItem {
   id: string;
   category: number;
@@ -168,11 +171,16 @@ export async function buildArtworksAndSculptures(
     const state: Dissolve = { tPrev: { value: material.map! }, uPrevArea: { value: new THREE.Vector4(0, 0, 1, 1) }, uFade: { value: 1 }, start: 0, next: null };
     dissolves.set(material, state);
     material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, { tPrev: state.tPrev, uPrevArea: state.uPrevArea, uFade: state.uFade });
+      Object.assign(shader.uniforms, { tPrev: state.tPrev, uPrevArea: state.uPrevArea, uFade: state.uFade, uArtWhite: artWhite });
       // Colour and glow share one texel, so the second picture costs no extra texture unit
-      shader.fragmentShader = `uniform sampler2D tPrev; uniform vec4 uPrevArea; uniform float uFade;\n${shader.fragmentShader}`
+      shader.fragmentShader = `uniform sampler2D tPrev; uniform vec4 uPrevArea; uniform float uFade; uniform vec3 uArtWhite;\n${shader.fragmentShader}`
         .replace('#include <map_fragment>', 'vec4 picture = mix( texture2D( tPrev, vMapUv * uPrevArea.zw + uPrevArea.xy ), texture2D( map, vMapUv ), uFade );\n diffuseColor *= picture;')
-        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= picture.rgb;');
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= picture.rgb;')
+        // The spotlights on the pictures are neutral, however warm the room around them is
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          vec3 onArt = ( reflectedLight.directDiffuse + reflectedLight.indirectDiffuse ) / max( diffuseColor.rgb, vec3( 0.004 ) );
+          reflectedLight.directDiffuse = diffuseColor.rgb * mix( onArt, vec3( dot( onArt, vec3( 0.33, 0.55, 0.12 ) ) ) * uArtWhite, 0.8 );
+          reflectedLight.indirectDiffuse = vec3( 0.0 );`);
     };
     material.customProgramCacheKey = () => 'painting';
   };
