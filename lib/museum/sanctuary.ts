@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
+import { registerMirror } from './mirrors.ts';
 import { createWCFlush } from '../wc-flush.ts';
 import { loadPHModel } from './ph-models.ts';
 import type { MaterialLibrary } from './materials.ts';
@@ -607,22 +608,13 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   mirrorPane.position.set(11.8, 2.55, 24.515);
   mirrorPane.rotation.y = Math.PI;
   mirrorPane.userData.skipGTAO = true;
-  const origMirrorBefore = mirrorPane.onBeforeRender;
   const inSanctuary = (obj: THREE.Object3D) => {
     let p: THREE.Object3D | null = obj;
     while (p) { if (p === group) return true; p = p.parent; }
     return false;
   };
-  mirrorPane.onBeforeRender = function (renderer, scene, camera, geometry, material, renderGroup) {
-    if (scene.overrideMaterial) return;
-    const hidden: THREE.Object3D[] = [];
-    scene.traverse((o) => {
-      // Keep WC's own Valser Quarzit walls & fixtures visible inside its own wall mirror!
-      if (o.visible && o.userData?.skipReflector && !inSanctuary(o)) { o.visible = false; hidden.push(o); }
-    });
-    origMirrorBefore.call(this, renderer, scene, camera, geometry, material, renderGroup);
-    for (let i = 0; i < hidden.length; i++) hidden[i].visible = true;
-  };
+  // The room's own walls and fittings stay visible in its mirror
+  const mirror = registerMirror(mirrorPane, { keep: inSanctuary, interval: 1 });
   // Slim bronze spa tray + pyramid of 3 softly rolled white linen cylinder towels
   const towelTray = new THREE.Mesh(track(new THREE.BoxGeometry(0.26, 0.016, 0.28)), mats.bronzeDark);
   towelTray.position.set(12.60, 0.868, 24.22);
@@ -933,6 +925,7 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
       void vR1; void vR2; void vR3;
     },
     dispose: () => {
+      mirror.dispose();
       flushEffect.dispose();
       disposables.forEach((d) => d.dispose());
     },

@@ -1191,7 +1191,6 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     opacity: 0.96,
     causticIntensity: 0.22,
     updateInterval: 2,
-    phaseOffset: 0,
   });
   rotWater.mesh.rotation.x = -Math.PI / 2;
   rotWater.mesh.position.set(0, -0.04, 0);
@@ -1826,7 +1825,6 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         opacity: 0.78,
         causticIntensity: 0.48,
         updateInterval: 2,
-        phaseOffset: 1,
       });
       rillWater.mesh.rotation.x = -Math.PI / 2;
       rillWater.mesh.position.set(aCX - 0.3, 0.04, aCZ - 0.2);
@@ -1888,8 +1886,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
         opacity: 0.96,
         causticIntensity: 0.0,
         updateInterval: 2,
-        phaseOffset: 0,
-      });
+          });
       mirrorWater.mesh.rotation.x = -Math.PI / 2;
       mirrorWater.mesh.position.set(aCX, -0.06, aCZ);
       group.add(mirrorWater.mesh);
@@ -2109,7 +2106,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   // Subtle real-time planar floor sheen across Rotunda honed stone & Oneiric dark basalt (with TRUE Mirror Pool cutout hole!)
   const rotFloorRefl = createPolishedFloorReflector(
     new THREE.RingGeometry(DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.08, DIMENSIONS.ROTUNDA_OUTER_R - 0.85, 48),
-    { textureSize: 256, strength: 0.095, tint: '#dfd9cf', updateInterval: 3, phaseOffset: 1 },
+    { textureSize: 256, strength: 0.095, tint: '#dfd9cf', updateInterval: 3 },
   );
   rotFloorRefl.mesh.rotation.x = -Math.PI / 2;
   rotFloorRefl.mesh.position.set(0, 0.010, 0);
@@ -2133,7 +2130,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   oneiricShape.holes.push(hole);
   const oneiricFloorRefl = createPolishedFloorReflector(
     new THREE.ShapeGeometry(oneiricShape),
-    { textureSize: 256, strength: 0.055, tint: '#6e7684', updateInterval: 3, phaseOffset: 2 },
+    { textureSize: 256, strength: 0.055, tint: '#6e7684', updateInterval: 3 },
   );
   oneiricFloorRefl.mesh.rotation.x = -Math.PI / 2;
   oneiricFloorRefl.mesh.position.set(36.0, 0.010, -7.0);

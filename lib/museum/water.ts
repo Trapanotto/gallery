@@ -2,10 +2,7 @@ import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { OUTDOOR_GLSL, TERRAIN, type OutdoorUniforms } from './outdoor-shading.ts';
 import { textures } from './texture-stream.ts';
-
-// Global recursion guard: prevents an active planar Reflector pass (e.g. Alpine Lake)
-// from triggering another Reflector (e.g. Rotunda pool) and corrupting its tDiffuse/textureMatrix.
-let isRenderingReflector = false;
+import { registerMirror } from './mirrors.ts';
 
 export interface AnimatedWaterSurface {
   mesh: THREE.Object3D;
@@ -76,7 +73,6 @@ export interface ReflectivePoolOptions {
   opacity?: number;
   causticIntensity?: number;
   updateInterval?: number;
-  phaseOffset?: number;
 }
 
 /**
@@ -96,8 +92,7 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
     opacity = 0.84,
     causticIntensity = 0.25,
     updateInterval = 2,
-    phaseOffset = 0,
-  } = opts;
+      } = opts;
 
   const customShader = {
     name: 'MuseumReflectiveWater',
@@ -232,33 +227,7 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
   reflector.userData.skipReflector = true;
   reflector.userData.skipLakeReflector = true;
 
-  // Frame throttling + hide high-poly scanned GLBs (`skipReflector`) inside planar mirror passes!
-  const origBeforeRender = reflector.onBeforeRender;
-  let frameCounter = phaseOffset;
-  let hasRendered = false;
-  let mirrorEnabled = true;
-  let curInterval = updateInterval;
-  reflector.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
-    if (isRenderingReflector || scene.overrideMaterial || !mirrorEnabled) return;
-    if (!hasRendered || frameCounter % curInterval === 0) {
-      hasRendered = true;
-      const hidden: THREE.Object3D[] = [];
-      scene.traverse((o) => {
-        if (o.visible && o.userData?.skipReflector) {
-          o.visible = false;
-          hidden.push(o);
-        }
-      });
-      isRenderingReflector = true;
-      try {
-        origBeforeRender.call(this, renderer, scene, camera, geometry, material, group);
-      } finally {
-        isRenderingReflector = false;
-      }
-      for (let i = 0; i < hidden.length; i++) hidden[i].visible = true;
-    }
-    frameCounter++;
-  };
+  const mirror = registerMirror(reflector, { interval: updateInterval });
 
   return {
     mesh: reflector,
@@ -267,16 +236,15 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
       if (sunDir) mat.uniforms.uSunDir.value.copy(sunDir).normalize();
       if (sunColor) mat.uniforms.uSunColor.value.copy(sunColor);
     },
-    forceNextRender: () => {
-      hasRendered = false;
-    },
+    forceNextRender: mirror.refresh,
     setMirrorConfig: (enabled, interval) => {
-      mirrorEnabled = enabled;
-      curInterval = Math.max(1, Math.round(interval));
+      mirror.setEnabled(enabled);
+      mirror.setInterval(interval);
       mat.uniforms.uMirrorMix.value = enabled ? 1.0 : 0.0;
-      if (enabled) hasRendered = false;
+      mirror.refresh();
     },
     dispose: () => {
+      mirror.dispose();
       geometry.dispose();
       reflector.dispose();
     },
@@ -289,9 +257,9 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
  */
 export function createPolishedFloorReflector(
   geometry: THREE.BufferGeometry,
-  options: { textureSize?: number; strength?: number; tint?: string; updateInterval?: number; phaseOffset?: number } = {},
+  options: { textureSize?: number; strength?: number; tint?: string; updateInterval?: number } = {},
 ): AnimatedWaterSurface {
-  const { textureSize = 256, strength = 0.22, tint = '#d8e0e8', updateInterval = 3, phaseOffset = 0 } = options;
+  const { textureSize = 256, strength = 0.22, tint = '#d8e0e8', updateInterval = 3 } = options;
 
   const floorShader = {
     name: 'MuseumPolishedFloorReflector',
@@ -355,38 +323,14 @@ export function createPolishedFloorReflector(
   reflector.userData.skipLakeReflector = true;
   reflector.userData.isFloorReflector = true;
 
-  const origBeforeRender = reflector.onBeforeRender;
-  let frameCounter = phaseOffset;
-  let hasRendered = false;
-  reflector.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
-    if (isRenderingReflector || scene.overrideMaterial) return;
-    if (!hasRendered || frameCounter % updateInterval === 0) {
-      hasRendered = true;
-      const hidden: THREE.Object3D[] = [];
-      scene.traverse((o) => {
-        if (o.visible && o.userData?.skipReflector) {
-          o.visible = false;
-          hidden.push(o);
-        }
-      });
-      isRenderingReflector = true;
-      try {
-        origBeforeRender.call(this, renderer, scene, camera, geometry, material, group);
-      } finally {
-        isRenderingReflector = false;
-      }
-      for (let i = 0; i < hidden.length; i++) hidden[i].visible = true;
-    }
-    frameCounter++;
-  };
+  const mirror = registerMirror(reflector, { interval: updateInterval });
 
   return {
     mesh: reflector,
     update: () => {},
-    forceNextRender: () => {
-      hasRendered = false;
-    },
+    forceNextRender: mirror.refresh,
     dispose: () => {
+      mirror.dispose();
       geometry.dispose();
       reflector.dispose();
     },
@@ -516,49 +460,32 @@ export function createAlpineLakeSurface({ outdoor, heightTexture }: LakeOptions)
   const mat = reflector.material as THREE.ShaderMaterial;
   Object.assign(mat.uniforms, outdoor, { tWaves: { value: waves }, tHeight: { value: heightTexture }, tPebbles: { value: textures.get('pebbles_albedo', { srgb: true }) }, uMirrorMix: { value: 1 } });
 
-  const mirror = reflector.onBeforeRender;
-  let frame = 0;
-  let stale = true;
+  const mirror = registerMirror(reflector, { skip: 'skipLakeReflector', calm: false });
   let enabled = true;
   let active = true;
-  let interval = 1;
-  const sync = () => { mat.uniforms.uMirrorMix.value = enabled && active ? 1 : 0; };
-  reflector.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
-    if (isRenderingReflector || scene.overrideMaterial || !enabled || !active) return;
-    if (stale || frame % interval === 0) {
-      stale = false;
-      const hidden: THREE.Object3D[] = [];
-      scene.traverseVisible((o) => { if (o.userData.skipLakeReflector) hidden.push(o); });
-      for (const o of hidden) o.visible = false;
-      isRenderingReflector = true;
-      try {
-        mirror.call(this, renderer, scene, camera, geometry, material, group);
-      } finally {
-        isRenderingReflector = false;
-        for (const o of hidden) o.visible = true;
-      }
-    }
-    frame++;
+  const sync = () => {
+    mat.uniforms.uMirrorMix.value = enabled && active ? 1 : 0;
+    mirror.setEnabled(enabled && active);
   };
 
   return {
     mesh: reflector,
     update: () => {},
-    forceNextRender: () => { stale = true; },
+    forceNextRender: mirror.refresh,
     setMirrorConfig: (on, every, size) => {
       enabled = on;
-      interval = Math.max(1, Math.round(every));
+      mirror.setInterval(every);
       if (size) reflector.getRenderTarget().setSize(size, size);
-      stale = true;
+      mirror.refresh();
       sync();
     },
     setMirrorActive: (on) => {
       if (active === on) return;
       active = on;
-      stale = true;
       sync();
     },
     dispose: () => {
+      mirror.dispose();
       geo.dispose();
       reflector.dispose();
     },

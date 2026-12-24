@@ -8,6 +8,10 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { textures } from './texture-stream.ts';
 import { loadCompactHDR } from './compact-hdr.ts';
+import { syncFastLights, releaseFastLights } from './fast-lights.ts';
+import { renderMirrors, setMirrorBudget } from './mirrors.ts';
+import { updateSceneMatrices } from './still-matrices.ts';
+import { tidyMaterials } from './tidy-materials.ts';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { assetUrl } from '../assets.ts';
 import type { LightingMood, QualityPreset, WeatherMode } from './architecture-spec.ts';
@@ -231,6 +235,7 @@ export function createLightingSystem(
   const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   const microMaps = createSharedPbrMicroMaps(maxAniso);
   let upgradedMaterials = upgradeSceneMaterialsToAAA(scene, microMaps);
+  tidyMaterials(scene); // after the upgrade, which the variants inherit
   registerPHMaterialUpgrader((m) => {
     if (upgradeMaterialToAAA(m, microMaps)) upgradedMaterials++;
   });
@@ -587,6 +592,7 @@ export function createLightingSystem(
     gradePass.uniforms.uSharpness.value = profile.casSharpness;
     gradePass.uniforms.uCA.value = preset === 'ultra' ? 0.00035 : 0.0;
 
+    setMirrorBudget(profile.mirrorsPerFrame);
     void switchFillLights(profile.secondaryLights);
 
     arch.setQualityTier?.(preset);
@@ -870,7 +876,10 @@ export function createLightingSystem(
       adaptEye();
       // Mirrors draw the scene several times a frame; the matrices only change once.
       scene.matrixWorldAutoUpdate = false;
-      scene.updateMatrixWorld();
+      updateSceneMatrices(scene, renderer.shadowMap.needsUpdate);
+      camera.updateMatrixWorld();
+      syncFastLights(renderer, scene);
+      renderMirrors(renderer, scene, camera);
       composer.render();
     },
     prepareModel: async (root) => {
@@ -898,6 +907,7 @@ export function createLightingSystem(
     },
     dispose: () => {
       registerPHMaterialUpgrader(null);
+      releaseFastLights(renderer);
       envRT.dispose();
       hdriRT?.dispose();
       pmrem.dispose();

@@ -18,6 +18,8 @@ export interface TierProfile {
   motionBlurStrength: number;
   casSharpness: number;
   floorReflections: boolean;
+  /** Mirrors redrawn in one frame at most; the rest wait their turn. */
+  mirrorsPerFrame: number;
   poolMirrorEnabled: boolean;
   poolUpdateInterval: number;
   lakeMirrorEnabled: boolean;
@@ -54,6 +56,7 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     motionBlurStrength: 0.55,
     casSharpness: 0.58,
     floorReflections: true,
+    mirrorsPerFrame: 3,
     poolMirrorEnabled: true,
     poolUpdateInterval: 2,
     lakeMirrorEnabled: true,
@@ -87,6 +90,7 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     motionBlurStrength: 0.46,
     casSharpness: 0.58,
     floorReflections: true,
+    mirrorsPerFrame: 2,
     poolMirrorEnabled: true,
     poolUpdateInterval: 3,
     lakeMirrorEnabled: true,
@@ -120,6 +124,7 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     motionBlurStrength: 0.28,
     casSharpness: 0.40,
     floorReflections: false,
+    mirrorsPerFrame: 1,
     poolMirrorEnabled: true,
     poolUpdateInterval: 6,
     lakeMirrorEnabled: true,
@@ -153,6 +158,7 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     motionBlurStrength: 0.0,
     casSharpness: 0.30,
     floorReflections: false,
+    mirrorsPerFrame: 1,
     poolMirrorEnabled: true,
     poolUpdateInterval: 8,
     lakeMirrorEnabled: true,

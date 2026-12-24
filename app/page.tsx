@@ -51,10 +51,12 @@ import { createMuseumAudio } from '@/lib/museum/audio';
 import { TIER_PROFILES, QUALITY_ORDER, detectBrowserQualityPreset } from '@/lib/museum/device-profile';
 import { assetUrl } from '@/lib/assets';
 import { installFastLights } from '@/lib/museum/fast-lights';
+import { installSceneWatch } from '@/lib/museum/still-matrices';
 import { textures } from '@/lib/museum/texture-stream';
 import { releaseModels, resetModels } from '@/lib/museum/ph-models';
 
 installFastLights();
+installSceneWatch();
 
 declare global {
   interface Window {
