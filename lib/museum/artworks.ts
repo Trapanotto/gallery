@@ -263,11 +263,17 @@ export async function buildArtworksAndSculptures(
     color: '#0c0d10', transparent: true, opacity: 0.48, depthWrite: false,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
-  const iesLightMat = new THREE.MeshBasicMaterial({
-    map: mats.iesLightWashTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    opacity: 0.11, color: '#fff0d4',
+  // Light multiplies what it falls on: result = surface * (1 + beam)
+  const beam = (shape: string) => new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
+    fragmentShader: `varying vec2 vUv; void main() { float x = abs( vUv.x - 0.5 ) * 2.0, y = vUv.y, b; ${shape} gl_FragColor = vec4( vec3( 1.0, 0.975, 0.93 ) * b, 0.0 ); }`,
   });
+  const washMat = beam('float w = mix( 1.0, 0.42, smoothstep( 0.25, 1.0, y ) ); b = 0.95 * exp( -pow( x / ( 0.56 * w ), 3.0 ) ) * smoothstep( 1.0, 0.80, x ) * smoothstep( 1.0, 0.72, y ) * smoothstep( 0.0, 0.42, y );');
+  const poolMat = beam('float r = length( vec2( x, ( y - 0.5 ) * 2.0 ) ); b = 0.48 * exp( -r * r * 2.6 ) * smoothstep( 1.0, 0.7, r );');
+  disposables.push(washMat, poolMat);
   const iesDarkMat = new THREE.MeshBasicMaterial({
     map: mats.iesLightWashTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     opacity: 0.26, color: '#ffd498',
@@ -275,7 +281,7 @@ export async function buildArtworksAndSculptures(
   });
   disposables.push(
     canvasGeo, backingGeo, frameGeo, cableGeo, frameShadowGeo, iesGeo, placardProtoGeo,
-    revealMat, darkRevealMat, shadowLightMat, shadowDarkMat, iesLightMat, iesDarkMat,
+    revealMat, darkRevealMat, shadowLightMat, shadowDarkMat, iesDarkMat,
   );
 
   // Two sharp 2048×2048 placard texture atlases (100 placards each)
@@ -299,6 +305,7 @@ export async function buildArtworksAndSculptures(
   const shadowLightGeos: THREE.BufferGeometry[] = [];
   const shadowDarkGeos: THREE.BufferGeometry[] = [];
   const iesLightGeos: THREE.BufferGeometry[] = [];
+  const poolGeos: THREE.BufferGeometry[] = [];
   const iesDarkGeos: THREE.BufferGeometry[] = [];
   const placardLightGeos: THREE.BufferGeometry[] = [];
   const placardDarkGeos: THREE.BufferGeometry[] = [];
@@ -351,7 +358,17 @@ export async function buildArtworksAndSculptures(
     // 3. Parabolic IES wall-wash scallop
     localMat.makeTranslation(0, 0.44, -0.038);
     worldMat.multiplyMatrices(sizedMat, localMat);
-    (isDark ? iesDarkGeos : iesLightGeos).push(bakeGeo(iesGeo, worldMat));
+    if (isDark) iesDarkGeos.push(bakeGeo(iesGeo, worldMat));
+    else {
+      // The spot in the ceiling lights the picture, some wall around it and the floor in front
+      const free = /-p(south|north|outer)-/.test(slot.wallId), w = fw * slot.scale + (free ? 0.7 : 2.0), top = free ? partitionTop : 2.05, foot = -(fh / 2) * slot.scale - (free ? 0.6 : 0.85);
+      const wash = new THREE.PlaneGeometry(w, top - foot).translate(0, (top + foot) / 2, -0.0385);
+      iesLightGeos.push(bakeGeo(wash, holderMat));
+      wash.dispose();
+      const pool = new THREE.PlaneGeometry(fw * slot.scale + 1.7, 2.3).rotateX(-Math.PI / 2).translate(0, (slot.position[1] > 5.6 ? 5.6 : 0) + 0.008 - slot.position[1], 1.35);
+      poolGeos.push(bakeGeo(pool, holderMat));
+      pool.dispose();
+    }
 
     // 4. Mitred frame
     const fBucket = slot.frameStyle === 'oak' ? frameOakGeos : frameBronzeGeos;
@@ -452,7 +469,8 @@ export async function buildArtworksAndSculptures(
   mountMerged(frameBronzeGeos, mats.bronze, false, true, false, group);
   mountMerged(shadowLightGeos, shadowLightMat, false, false, true, helvetiaGroup);
   mountMerged(shadowDarkGeos, shadowDarkMat, false, false, true, oneiricGroup);
-  mountMerged(iesLightGeos, iesLightMat, false, false, true, helvetiaGroup);
+  mountMerged(iesLightGeos, washMat, false, false, true, helvetiaGroup);
+  mountMerged(poolGeos, poolMat, false, false, true, helvetiaGroup);
   mountMerged(iesDarkGeos, iesDarkMat, false, false, true, oneiricGroup);
   mountMerged(placardLightGeos, placardLightMat, false, false, true, helvetiaGroup);
   mountMerged(placardDarkGeos, placardDarkMat, false, false, true, oneiricGroup);
@@ -757,6 +775,11 @@ export async function buildArtworksAndSculptures(
       }
     };
 
+    // Every picture of the room gets its small file before any gets its large one
+    for (const { mp, dist } of candidates) {
+      if (inFlight >= maxConcurrent * 1.5) break;
+      if (dist < 34 && mp.loadedLevel === 'none') loadTextureForPainting(mp, 'thumb');
+    }
     for (const { mp, dist } of candidates) {
       if (inFlight >= maxConcurrent) break;
       if (dist > thumbDist) continue;

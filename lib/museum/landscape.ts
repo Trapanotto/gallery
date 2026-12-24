@@ -188,7 +188,7 @@ function terrainMaterial(outdoor: OutdoorUniforms): THREE.ShaderMaterial {
           ground = mix( ground, ground * vec3( 0.62, 0.70, 0.60 ), 1.0 - smoothstep( 0.6, 2.4, wall + ( n2.g - 0.5 ) * 1.6 ) );
           ground = mix( ground, round1 * mix( 0.62, 1.25, smoothstep( 0.0, 0.5, wall ) ) * vec3( 1.08, 1.04, 0.98 ), strip );
           steel = smoothstep( 0.625, 0.640, wall ) * ( 1.0 - smoothstep( 0.665, 0.680, wall ) ) * ( 1.0 - smoothstep( 25.0, 50.0, dist ) );
-          vec2 g = abs( vec2( abs( vWp.x ) - 25.0, vWp.z - 38.0 ) ) - vec2( 1.6, 11.0 );
+          vec2 g = abs( vec2( abs( vWp.x ) - 25.0, vWp.z - 32.4 ) ) - vec2( 1.6, 16.6 );
           float walk = length( max( g, 0.0 ) );
           if ( vWp.z > 49.0 ) { float s = max( 0.0, vWp.z - 62.0 ); walk = min( walk, max( 0.0, abs( vWp.x + 0.011 * s * s ) - 1.75 ) ); }
           float stray = 1.0 - smoothstep( 0.05, 0.62, walk + ( n2.r - 0.5 ) * 0.7 + ( round1.g - 0.35 ) * 0.5 );
@@ -606,7 +606,7 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
       const z = z0 + rand() * (z1 - z0);
       const y = field.at(x, z);
       if (onHouse(x, z, 0.72) || y < -1.3) continue;
-      if (Math.abs(Math.abs(x) - 25) < 1.64 + rand() * 0.3 && z > 26.9 && z < 49.1) continue;
+      if (Math.abs(Math.abs(x) - 25) < 1.64 + rand() * 0.3 && z < 49.1 && z > 14) continue;
       if (Math.abs(Math.abs(x) - 27.5) < 0.35 && z > 30.5 && z < 46.5) continue;
       if (rand() > 1.1 - zoneDistance(x, z) / 42) continue;
       if (Math.abs(x) < 1.95 && z > 49) continue; // the walk on the axis
@@ -653,8 +653,8 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
       line(s * 26.5, 15.52, s * 55.4, 15.52, 0.8);
       line(s * 55.5, 15.4, s * 55.5, -29.4, 0.8);
       line(s * 55.4, -29.55, s * 19.5, -29.55, 0.9);
-      line(s * 23.3, 27, s * 23.3, 49, 0.55);
-      line(s * 26.7, 27, s * 26.7, 49, 0.55);
+      line(s * 23.3, 16, s * 23.3, 49, 0.55);
+      line(s * 26.7, 16, s * 26.7, 49, 0.55);
       line(s * 27.8, 31, s * 27.8, 46, 1.1);
       line(s * 24.2, 28, s * 24.2, 0.1 + 14.9, 0.9);
     }

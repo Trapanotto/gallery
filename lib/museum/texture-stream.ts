@@ -35,10 +35,19 @@ const PRIORITY: Array<[RegExp, number]> = [
 ];
 const defaultPriority = (path: string) => PRIORITY.find(([re]) => re.test(path))?.[1] ?? 2;
 
-/** A request or decode that never answers must not keep its place in the queue for good. */
-const within = <T>(ms: number, job: Promise<T>, what: string): Promise<T> => new Promise((resolve, reject) => {
-  const timer = setTimeout(() => reject(new Error(`${what} timed out`)), ms);
-  job.then(resolve, reject).finally(() => clearTimeout(timer));
+/**
+ * A request or decode that never answers must not keep its place in the queue for good. Only time
+ * in which the page was running counts: on a slow phone the first shaders can block it for half a
+ * minute, and a plain timer would then throw away pictures that had long arrived.
+ */
+export const within = <T>(ms: number, job: Promise<T>, what: string, steps = 30): Promise<T> => new Promise((resolve, reject) => {
+  let left = steps;
+  const timer = setInterval(() => {
+    if (--left > 0) return;
+    clearInterval(timer);
+    reject(new Error(`${what} timed out`));
+  }, ms / steps);
+  job.then(resolve, reject).finally(() => clearInterval(timer));
 });
 
 const decode = async (url: string, flipY: boolean): Promise<ImageBitmap> => {

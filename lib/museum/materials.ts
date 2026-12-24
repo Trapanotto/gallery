@@ -103,8 +103,9 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
       128,
       (ctx, s) => {
         const g = ctx.createRadialGradient(s / 2, s / 2, s * 0.08, s / 2, s / 2, s * 0.5);
-        g.addColorStop(0, 'rgba(8,10,14,0.52)');
-        g.addColorStop(0.55, 'rgba(8,10,14,0.22)');
+        g.addColorStop(0, 'rgba(8,10,14,0.74)');
+        g.addColorStop(0.28, 'rgba(8,10,14,0.46)');
+        g.addColorStop(0.62, 'rgba(8,10,14,0.16)');
         g.addColorStop(1, 'rgba(8,10,14,0)');
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, s, s);
@@ -207,7 +208,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   const plasterWarm = track(
     new THREE.MeshStandardMaterial({
       ...pbr('plaster', 3.2, 2.2, 'limewash'),
-      color: '#ffffff',
+      color: '#d3cfc7',
       normalScale: new THREE.Vector2(0.16, 0.16),
       roughness: 0.92,
       metalness: 0.0,
@@ -425,7 +426,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   );
   const louverOak = track(
     new THREE.MeshStandardMaterial({
-      color: '#a88a64',
+      color: '#7b7467',
       ...relief('oak', 1.5, 1),
       normalScale: new THREE.Vector2(0.24, 0.24),
       roughness: 0.74,

@@ -289,10 +289,13 @@ export const FURNITURE: FurnitureSpec[] = (() => {
     add('side-table', s * 8.4, 0.02, 13.0, 0, 'shared');
     add('floor-lamp', s * 7.0, 0.02, 13.85, Math.PI, 'shared');
     // Apse: sofas looking out over the lake
-    add('rug', s * 5.6, 0, -17.6, Math.PI, 'shared', { variant: 0 });
+    add('rug', s * 5.6, 0, -17.7, Math.PI, 'shared', { variant: 0, w: 5.6, d: 4.2 });
     add('sofa', s * 5.6, 0.02, -16.5, Math.PI, 'shared', { tone: s < 0 ? 'moss' : 'rust', variant: s < 0 ? 0 : 1 });
     add('low-table', s * 5.6, 0.02, -18.1, 0, 'shared', { variant: s < 0 ? 0 : 1 });
     add('club', s * 7.5, 0.02, -18.3, s < 0 ? 2.2 : -2.2, 'shared', { tone: 'sand', variant: s < 0 ? 1 : 0 });
+    add('club', s * 3.7, 0.02, -18.5, s < 0 ? -2.3 : 2.3, 'shared', { tone: s < 0 ? 'rust' : 'moss', variant: 0 });
+    add('side-table', s * 4.1, 0.02, -16.4, 0, 'shared');
+    add('pot', s * 8.0, 0, -15.6, s, 'shared', { variant: s < 0 ? 0 : 1 });
     add('floor-lamp', s * 7.3, 0, -16.2, 0, 'shared');
     add('tree', s * 8.9, 0, -33.8, s * 2, 'shared');
     add('plant', s * 9.2, 0, -12.7, s, 'shared');

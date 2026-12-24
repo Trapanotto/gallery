@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { assetUrl } from '../assets.ts';
 import type { ArtItem } from './artworks.ts';
 import { OUTDOOR_GLSL, outdoorMaterial, type OutdoorUniforms } from './outdoor-shading.ts';
 import { bakedBoxes } from './baked-boxes.ts';
 import charts from './pavilion-charts.json';
-import { BRUSHES, GUEST_BOOK, ISLAND, MAT, PICTURE, SLOT, WINDOW, islandHeight, roofAt } from './pavilion-spec.ts';
+import { BRUSHES, GUEST_BOOK, ISLAND, MAT, PICTURE, SLOPE, SLOT, WINDOW, islandHeight, roofAt } from './pavilion-spec.ts';
 import type { GuestEntry } from './guest-book.ts';
 import { textures } from './texture-stream.ts';
 
@@ -240,7 +241,33 @@ export function createPavilion(outdoor: OutdoorUniforms, compact: boolean) {
   const glass = new THREE.Mesh(paneGeo, paneMat);
   glass.renderOrder = 6;
 
-  for (const m of [ground, house, glass]) { m.userData.skipGTAO = true; m.userData.sorted = true; group.add(m); }
+  // Slim bronze bars carry the panes: along the roof edge, along the wall and across every half metre
+  const bars: THREE.BufferGeometry[] = [];
+  const run = Math.hypot(2.9, 2.9 * SLOPE), tilt = Math.atan(SLOPE);
+  for (const s of [-1, 1]) {
+    const lay = (len: number, deep: number, wide: number, along: number, z: number) => bars.push(
+      new THREE.BoxGeometry(len, deep, wide).translate(-s * along, 0, 0).rotateZ(-s * tilt).translate(0, roofAt(0) + 0.1, z));
+    lay(run, 0.13, 0.05, -run / 2, zs1 - 0.02);
+    lay(run, 0.10, 0.045, -run / 2, zs0 + 0.022);
+    for (let i = 1; i < 6; i++) lay(0.035, 0.10, zs1 - zs0 - 0.06, -(i / 6) * run, (zs0 + zs1) / 2);
+  }
+  bars.push(new THREE.BoxGeometry(0.07, 0.14, zs1 - zs0).translate(0, roofAt(0) + 0.1, (zs0 + zs1) / 2));
+  const barGeo = track(mergeGeometries(bars)!);
+  bars.forEach((g) => g.dispose());
+  const barMat = track(outdoorMaterial(outdoor, {}, {
+    vertexShader: 'varying vec3 vWp, vN; void main() { vec4 wp = modelMatrix * vec4( position, 1.0 ); vWp = wp.xyz; vN = mat3( modelMatrix ) * normal; gl_Position = projectionMatrix * viewMatrix * wp; }',
+    fragmentShader: /* glsl */ `
+      ${OUTDOOR_GLSL}
+      varying vec3 vWp, vN;
+      void main() {
+        vec3 n = normalize( vN );
+        vec3 col = vec3( 0.075, 0.058, 0.043 ) * ( uSun * max( dot( n, uSunDir ), 0.0 ) * 0.8 + uSky * ( 0.55 + 0.45 * n.y ) );
+        gl_FragColor = vec4( aerial( col, vWp ), 1.0 );
+      }`,
+  }));
+  const frame = new THREE.Mesh(barGeo, barMat);
+
+  for (const m of [ground, house, glass, frame]) { m.userData.skipGTAO = true; m.userData.sorted = true; group.add(m); }
   glass.userData.skipLakeReflector = true;
 
   // ── The picture of the day ──────────────────────────────────────────────────────────────────

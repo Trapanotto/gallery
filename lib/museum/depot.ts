@@ -26,7 +26,7 @@ float hash( vec2 p ) { p = fract( p * vec2( 123.34, 456.21 ) ); p += dot( p, p +
 /** What the two groups of lamps bring, plus the ultraviolet tubes of the studio. */
 vec3 lamplight( vec2 e ) {
   float studio = 1.0 - smoothstep( ${f(PARTITION - 0.5)}, ${f(PARTITION + 1.5)}, vP.x );
-  e = e * 2.25 + 0.014;
+  e = e * 2.25 + 0.028;
   return WARM * e.x * uLamps.x + COOL * e.y * uLamps.y + VIOLET * uMode.y * ( e.y * 0.45 + 0.02 ) * mix( 0.5, 1.0, studio );
 }
 /** The lamp beside the easel that grazes the canvas. */
@@ -407,7 +407,7 @@ export function createDepot({ noise, collection, compact, onSfx, onLift, onNote 
     if (rnd() < 0.07) continue;
     const at = (row * 28 + i) / 140 * (PIGMENTS.length - 1), a = new THREE.Color(PIGMENTS[Math.floor(at)]), c = a.lerp(new THREE.Color(PIGMENTS[Math.min(PIGMENTS.length - 1, Math.floor(at) + 1)]), at % 1);
     c.offsetHSL(0, 0, (rnd() - 0.5) * 0.05);
-    const y = 0.925 + row * 0.36, h = 0.18 + 0.055 * ((i * 7 + row) % 3) / 2, fill = h * (0.55 + rnd() * 0.35);
+    const y = 0.925 + row * 0.36, h = 0.15 + 0.035 * ((i * 7 + row) % 3) + rnd() * 0.02, fill = h * (0.25 + rnd() * 0.65);
     k.rod(0.074, fill, x, y + fill / 2, 10.87, X.gloss, `#${c.getHexString()}`, 0.074, compact ? 12 : 18);
     k.rod(0.075, h - fill, x, y + fill + (h - fill) / 2, 10.87, X.gloss, '#aeb6b2', 0.070, compact ? 12 : 18);
     k.rod(0.062, 0.026, x, y + h + 0.011, 10.87, X.matte, '#c9b48c', 0.06, compact ? 12 : 18);
@@ -425,6 +425,37 @@ export function createDepot({ noise, collection, compact, onSfx, onLift, onNote 
   for (const [x, z] of [[2.72, 6.95], [4.75, 7.7]]) k.box(0.24, 0.07, 0.24, x, 0.965, z, X.cloth, '#4c5f66', 0.03, x);
   k.box(0.34, 0.012, 0.2, 4.62, 0.937, 7.05, X.cloth, '#8f4a35', 0.004, 0.2);
   for (let i = 0; i < 6; i++) k.tube([[4.5 + i * 0.045, 0.947, 6.98 + i * 0.008], [4.53 + i * 0.045, 0.947, 7.13 + i * 0.008]], 0.004, i % 2 ? S.steel : S.wood, i % 2 ? 0xd4d4d0 : 0xc99a5c, false);
+  // Someone was here a moment ago: notes half written, cotton wool, coffee kept well away from the picture
+  k.box(0.40, 0.012, 0.28, 2.98, 0.937, 7.62, X.cloth, '#2f3d47', 0.004, -0.25);
+  for (const s of [-1, 1]) k.box(0.185, 0.008, 0.262, 2.98 + s * 0.094, 0.946, 7.62 + s * 0.024, X.matte, '#efe9da', 0.003, -0.25);
+  for (let i = 0; i < 9; i++) k.box(0.12 - (i % 4) * 0.018, 0.0006, 0.003, 2.885, 0.9505, 7.51 + i * 0.022, S.dark, 0x4a4f58, 0, -0.25);
+  k.tube([[3.02, 0.955, 7.6], [3.13, 0.957, 7.68]], 0.004, X.gloss, '#a3392c', false);
+  k.lathe([[0, 0], [0.032, 0], [0.04, 0.085], [0.036, 0.085], [0.03, 0.01], [0.034, 0.062], [0, 0.062]], 4.86, 0.93, 6.9, X.gloss, '#e9e4d8');
+  k.tube([[4.898, 0.995, 6.9], [4.925, 0.985, 6.9], [4.92, 0.955, 6.9], [4.893, 0.95, 6.9]], 0.005, X.gloss, '#e9e4d8');
+  k.lathe([[0, 0], [0.05, 0], [0.052, 0.1], [0.046, 0.105], [0, 0.08]], 4.35, 0.93, 7.78, X.gloss, '#c8d2d0');
+  for (let i = 0; i < 9; i++) k.put(new THREE.SphereGeometry(0.022, 10, 8), X.cloth, '#f4f1ea', new THREE.Matrix4().setPosition(4.35 + Math.cos(i * 2.4) * 0.026, 1.03 + (i % 3) * 0.014, 7.78 + Math.sin(i * 2.4) * 0.026));
+  for (let i = 0; i < 7; i++) k.tube([[4.12 + rnd() * 0.12, 0.934, 7.72 + rnd() * 0.12], [4.2 + rnd() * 0.12, 0.934, 7.6 + rnd() * 0.14]], 0.0022, S.wood, 0xe9d6b0, false);
+  // Paint has gone where paint goes
+  for (let i = 0; i < 26; i++) { const r2 = 0.006 + rnd() * rnd() * 0.03; k.put(new THREE.CircleGeometry(r2, 10).rotateX(-Math.PI / 2).scale(1, 1, 0.7 + rnd() * 0.6), X.matte, ['#1f3f93', '#d99a1c', '#a83324', '#e8e4da', '#2c7a58', '#3f2c22'][i % 6], new THREE.Matrix4().setPosition(1.3 + rnd() * 1.6, 0.0025, E.z - 0.8 + rnd() * 1.7)); }
+  // On the plan chest a picture is being packed: tissue half folded over it, gloves on top, the condition report
+  k.box(0.86, 0.035, 0.66, 11.4, 0.975, 8.38, S.wood, 0x9a6a3a, 0.004, 0.08);
+  k.box(0.76, 0.004, 0.56, 11.4, 0.9935, 8.38, X.cloth, '#d8cdb6', 0, 0.08);
+  {
+    const g = new THREE.PlaneGeometry(0.62, 0.86, 22, 26).rotateX(-Math.PI / 2), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), edge = Math.max(0, Math.abs(z) - 0.34); p.setY(i, 0.012 + 0.009 * Math.sin(x * 31 + z * 9) * Math.sin(z * 23 - x * 6) - edge * edge * 3.2 + 0.05 * Math.exp(-((x - 0.29) ** 2) * 900)); }
+    g.computeVertexNormals();
+    k.put(g, X.cloth, '#f2efe8', new THREE.Matrix4().makeRotationY(0.12).setPosition(11.14, 0.998, 8.4));
+  }
+  for (const [x, z, a] of [[11.62, 8.3, 0.5], [11.68, 8.44, 0.95]]) {
+    const m = new THREE.Matrix4().makeRotationY(a).setPosition(x, 1.004, z);
+    k.put(new RoundedBoxGeometry(0.1, 0.014, 0.085, 2, 0.006), X.cloth, '#f7f5f0', m);
+    for (let f1 = 0; f1 < 4; f1++) k.put(new THREE.CapsuleGeometry(0.0095, 0.055 + (f1 % 3) * 0.008, 3, 8).rotateZ(Math.PI / 2).translate(0.078, 0, -0.031 + f1 * 0.0205), X.cloth, '#f7f5f0', m);
+    k.put(new THREE.CapsuleGeometry(0.0095, 0.035, 3, 8).rotateZ(Math.PI / 2).rotateY(0.9).translate(0.02, 0, -0.056), X.cloth, '#f7f5f0', m);
+  }
+  k.box(0.24, 0.008, 0.33, 10.2, 0.96, 8.42, S.wood, 0x8a5f38, 0.003, -0.35);
+  k.box(0.21, 0.003, 0.29, 10.2, 0.966, 8.425, X.matte, '#f1ede2', 0, -0.35);
+  k.box(0.08, 0.014, 0.022, 10.25, 0.97, 8.29, S.steel, 0xb9bbbb, 0.004, -0.35);
+  k.tube([[10.36, 0.963, 8.3], [10.4, 0.963, 8.43]], 0.004, X.gloss, '#23333c', false);
   // Trolley with solvents, stool, extraction arms from the ceiling
   for (const y of [0.18, 0.5, 0.8]) { k.box(0.6, 0.02, 0.4, 2.15, y, 7.4, S.steel, 0xe9e6de, 0.006); }
   for (const [x, z] of [[1.87, 7.22], [2.43, 7.22], [1.87, 7.58], [2.43, 7.58]]) { k.rod(0.012, 0.86, x, 0.47, z, S.steel, 0xc3c5c4); k.rod(0.03, 0.05, x, 0.03, z, X.matte, '#222222'); }
@@ -566,7 +597,13 @@ export function createDepot({ noise, collection, compact, onSfx, onLift, onNote 
       HANGS[(i + (side > 0 ? 2 : 0) + Math.floor(i / 4)) % 4].forEach(([z, y, w, h], q) => {
         const pick = (i * 5 + q * 3 + (side > 0 ? 17 : 0)) % works.length;
         const sort = [0, 3, 1, 4, 2, 0, 3][(q + i * 2 + (side > 0 ? 3 : 0)) % 7];
-        r.box(0.022, h, w, side * 0.032, y, z, S.wood, sort > 3.5 ? 0x9a6a3a : 0xd8b98c); studyData.push([0, 0, 1, 0]);
+        // From behind one sees linen on its stretcher and the label of the inventory
+        const piece = (depthX: number, bh: number, bw: number, off: number, by: number, bz: number, kind: number, c: number | string) => { r.box(depthX, bh, bw, side * off, by, bz, kind, c); studyData.push([0, 0, 1, 0]); };
+        const bar = sort > 3.5 ? 0x9a6a3a : 0xcdb48c;
+        piece(0.012, h, w, 0.037, y, z, X.cloth, ['#cbbfa6', '#b9ab8e', '#d6ccb6'][(i + q) % 3]);
+        for (const e of [-1, 1]) { piece(0.014, h, 0.04, 0.025, y, z + e * (w / 2 - 0.02), S.wood, bar); piece(0.014, 0.04, w - 0.08, 0.025, y + e * (h / 2 - 0.02), z, S.wood, bar); }
+        if (w > 0.85) piece(0.012, h - 0.08, 0.035, 0.026, y, z, S.wood, bar);
+        piece(0.002, 0.055, 0.085, 0.03, y + h * 0.28, z - w * 0.22, X.matte, '#ece6d6');
         r.put(new THREE.PlaneGeometry(w, h), 20, 0xffffff, face(side * Math.PI / 2, side * 0.0445, y, z));
         // the tint carries the size of the sheet in metres
         const tint = r.parts[r.parts.length - 1].attributes.aTint as THREE.BufferAttribute;

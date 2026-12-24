@@ -1437,15 +1437,16 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   // Fondation Beyeler manicured Berower Park framing walks & low Jura-limestone border walls (strictly outside plaza walls!)
   const gravelMat = new THREE.MeshStandardMaterial({
     color: '#aeb6bb', roughness: 0.94, metalness: 0.0,
-    map: textures.get('pebbles_albedo', { srgb: true, repeat: [3.2, 22] }),
-    normalMap: textures.get('pebbles_normal', { repeat: [3.2, 22] }),
+    map: textures.get('pebbles_albedo', { srgb: true, repeat: [2.3, 23.6] }),
+    normalMap: textures.get('pebbles_normal', { repeat: [2.3, 23.6] }),
   });
-  const parkWalkGeo = new THREE.BoxGeometry(3.2, 0.08, 22.0);
+  const doorOakMat = new THREE.MeshStandardMaterial({ color: '#4a3a2b', roughness: 0.62, metalness: 0.05, map: textures.get('oak_albedo', { srgb: true, repeat: [0.5, 1] }), envMapIntensity: 0.6 });
+  const parkWalkGeo = new THREE.BoxGeometry(3.2, 0.08, 33.0);
   const parkWallGeo = new THREE.BoxGeometry(0.38, 0.58, 15.0);
   const parkCapGeo = new THREE.BoxGeometry(0.48, 0.09, 15.2);
   for (const side of [-1, 1]) {
     const pWalk = new THREE.Mesh(parkWalkGeo, gravelMat);
-    pWalk.position.set(side * 25.0, -1.09, 38.0);
+    pWalk.position.set(side * 25.0, -1.09, 32.5);
     pWalk.receiveShadow = true;
     pWalk.userData.skipReflector = true;
     const pBorderWall = new THREE.Mesh(parkWallGeo, facadeMat);
@@ -1458,10 +1459,33 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     pBorderCap.receiveShadow = true;
     pBorderCap.userData.skipReflector = true;
     for (const s of [-1, 1]) {
-      const edging = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.16, 22), bronzeRailMat);
-      edging.position.set(side * 25.0 + s * 1.61, -1.10, 38.0);
+      const edging = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.16, 33), bronzeRailMat);
+      edging.position.set(side * 25.0 + s * 1.61, -1.10, 32.5);
       edging.userData.skipReflector = true;
       group.add(edging);
+    }
+    {
+      // The walk ends at the staff door: a stone landing, a hood with a lamp, a boot scraper
+      const x = side * 25.0, zw = 14.76;
+      const part = (w: number, h: number, d: number, px: number, py: number, pz: number, mat: THREE.Material) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        m.position.set(x + px, py, pz);
+        m.castShadow = m.receiveShadow = true;
+        m.userData.skipReflector = true;
+        group.add(m);
+      };
+      part(3.0, 0.14, 1.5, 0, -1.03, zw + 0.75, facadeTrimMat);
+      for (const s of [-1, 1]) part(0.12, 2.3, 0.2, s * 0.63, 0.19, zw + 0.06, bronzeRailMat);
+      part(1.38, 0.12, 0.2, 0, 1.38, zw + 0.06, bronzeRailMat);
+      part(1.14, 2.28, 0.06, 0, 0.18, zw + 0.03, doorOakMat);
+      for (let i = -3; i <= 3; i++) part(0.008, 2.2, 0.004, i * 0.155, 0.18, zw + 0.062, bronzeRailMat);
+      part(0.03, 0.46, 0.03, 0.44, 0.12, zw + 0.12, telBrassMat);
+      for (const s of [-1, 1]) part(0.03, 0.03, 0.06, 0.44, 0.12 + s * 0.19, zw + 0.09, telBrassMat);
+      part(1.9, 0.06, 0.95, 0, 1.62, zw + 0.45, bronzeRailMat);
+      part(0.5, 0.03, 0.09, 0, 1.575, zw + 0.5, extSconceGlowMat);
+      part(0.3, 0.12, 0.012, -0.98, 0.42, zw + 0.008, telBrassMat);
+      part(0.12, 0.2, 0.03, 0.98, 0.3, zw + 0.015, bronzeRailMat);
+      part(0.6, 0.02, 0.36, 0, -0.95, zw + 0.42, bronzeRailMat);
     }
     group.add(pWalk, pBorderWall, pBorderCap);
   }
@@ -1479,7 +1503,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       const edge = Math.abs(a) > 1.7;
       const y = z < 52 ? -1.05 : Math.max(field.at(x, z) + 0.05, THREE.MathUtils.lerp(-1.05, -3, Math.min(1, (z - 52) / 8)));
       walkPos.push(x, edge ? y - 0.14 : y, z);
-      walkUv.push(x / 4.5, z / 31); // the gravel texture repeats 3.2 by 22 times, so 1.4 m per tile
+      walkUv.push(x / 3.22, z / 33); // the gravel texture repeats 2.3 by 23.6 times, so 1.4 m per tile
     }
     if (i < rows) for (let k = 0; k < across.length - 1; k++) {
       const n = i * across.length + k, m = n + across.length;

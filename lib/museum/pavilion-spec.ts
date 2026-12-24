@@ -10,7 +10,8 @@ export const MAT = { stone: 0, larch: 1, plaster: 2, oak: 3, lining: 4, shingle:
 /** Six-sided piece: a box whose top and bottom may slope along x. y = [bottom at x0, bottom at x1, top at x0, top at x1] */
 export interface Brush { x: [number, number]; z: [number, number]; y: [number, number, number, number]; mat: number; density?: number }
 
-const RIDGE = 5.0, SLOPE = 2.3 / 2.9;
+const RIDGE = 5.0;
+export const SLOPE = 2.3 / 2.9;
 /** Underside of the roof. */
 export const roofAt = (x: number) => RIDGE - SLOPE * Math.abs(x);
 

@@ -237,6 +237,18 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   };
   const boxBuckets = new Map<string, { mat: THREE.Material; cast: boolean; receive: boolean; skipGTAO: boolean; geos: THREE.BufferGeometry[] }>();
 
+  // Jura limestone comes in slabs of one size, whatever the body it clads: courses run through
+  // from pier to wall, and a narrow pier shows whole slabs instead of a squeezed picture of many
+  const SLABS = 9.4 * 1.4; // metres per picture, times the repeat of the material
+  const layStone = (geo: THREE.BufferGeometry, mat: THREE.Material, arc?: number) => {
+    if (mat !== mats.travertine && mat !== mats.travertineDark) return;
+    const p = geo.attributes.position, n = geo.attributes.normal, uv = geo.attributes.uv;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), nx = Math.abs(n.getX(i)), ny = Math.abs(n.getY(i)), nz = Math.abs(n.getZ(i));
+      if (ny > 0.7) uv.setXY(i, x / SLABS, z / SLABS);
+      else uv.setXY(i, (nx > nz ? z + 3.1 : arc !== undefined ? arc + x : x) / SLABS, y / SLABS);
+    }
+  };
   const addBox = (
     w: number,
     h: number,
@@ -250,6 +262,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   ) => {
     const geo = new THREE.BoxGeometry(w, h, d);
     geo.translate(x, y, z);
+    layStone(geo, mat);
     const skipGTAO = mat === mats.glassLowIron || mat === mats.glassSkylight;
     const key = `${getMatId(mat)}|${cast ? 1 : 0}|${receive ? 1 : 0}|${skipGTAO ? 1 : 0}`;
     let b = boxBuckets.get(key);
@@ -547,8 +560,10 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   const segArc = (2 * Math.PI * DIMENSIONS.ROTUNDA_OUTER_R) / segCount;
   const pushDrumBox = (w: number, h: number, d: number, x: number, y: number, z: number, rotY: number, mat: THREE.Material, cast = false, receive = true) => {
     const geo = new THREE.BoxGeometry(w, h, d);
+    geo.translate(0, y, 0);
+    layStone(geo, mat, -rotY * Math.hypot(x, z));
     geo.rotateY(rotY);
-    geo.translate(x, y, z);
+    geo.translate(x, 0, z);
     const key = `${getMatId(mat)}|${cast ? 1 : 0}|${receive ? 1 : 0}|0`;
     let b = boxBuckets.get(key);
     if (!b) { b = { mat, cast, receive, skipGTAO: false, geos: [] }; boxBuckets.set(key, b); }
