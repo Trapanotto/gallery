@@ -261,7 +261,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
     new THREE.MeshPhysicalMaterial({
       ...pbr('basalt_tile', 6, 7),
       color: '#8891a2',
-      normalScale: new THREE.Vector2(0.14, 0.14),
+      normalScale: new THREE.Vector2(0.065, 0.065),
       roughness: 0.86,
       metalness: 0.02,
       clearcoat: 0.0,
@@ -321,7 +321,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
           `#include <map_fragment>
            if (uSoftenJoints > 0.001) {
              float mLum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-             diffuseColor.rgb = mix(diffuseColor.rgb, max(diffuseColor.rgb, vec3(0.115, 0.125, 0.148)), uSoftenJoints * (1.0 - smoothstep(0.035, 0.22, mLum)));
+             diffuseColor.rgb = mix(diffuseColor.rgb, max(diffuseColor.rgb, vec3(0.155, 0.168, 0.194)), uSoftenJoints * (1.0 - smoothstep(0.04, 0.28, mLum)));
            }
            if (uWallBase > 0.5) {
              float localH = vMicroWPos.y > 5.4 ? (vMicroWPos.y - 5.6) : vMicroWPos.y;
@@ -517,7 +517,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   attachMicroDetail(travertineFloor, 18.0, 0.18, false, true);
   attachMicroDetail(valserQuartzite, 14.0, 0.28, true);
   attachMicroDetail(valserMonolith, 12.0, 0.26, false);
-  attachMicroDetail(basaltFloor, 16.0, 0.22, false, true, 0.68);
+  attachMicroDetail(basaltFloor, 16.0, 0.22, false, true, 0.86);
   attachMicroDetail(basaltWall, 12.0, 0.26, true);
   attachMicroDetail(plasterWarm, 16.0, 0.20, true);
   attachMicroDetail(plasterDark, 16.0, 0.22, true);

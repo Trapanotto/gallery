@@ -497,6 +497,9 @@ export function getCurrentZone(x: number, y: number, z: number): ZoneInfo {
   if (z < -90) {
     return { id: 'pavilion', wing: 'terrace', title: 'Seepavillon', subtitle: 'Insel im Alpensee · Bild des Tages', floor: 0 };
   }
+  if (z < -64.5) {
+    return { id: 'lake', wing: 'terrace', title: 'Alpensee', subtitle: 'Überfahrt · Blick auf Nordkette & Insel', floor: 0 };
+  }
 
   if (z <= -37.1) {
     return { id: 'terrace', wing: 'terrace', title: z < -49.0 ? 'Holzsteg am Alpensee' : 'See-Terrasse', subtitle: 'Außenbereich · Alpenpanorama', floor: 0 };

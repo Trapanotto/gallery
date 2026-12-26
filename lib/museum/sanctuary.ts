@@ -797,17 +797,17 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
 
   // Inside the Vault: Altar Plinth, 3 Counter-Rotating Golden Rings, Upward Light Cone & Levitating Crystal Prism!
   const vaultCenter = new THREE.Vector3(-13.2, 0, 20.9);
-  const altar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.95, 1.15, 0.92, 48)), cloneValser(2, 0.22));
-  altar.position.set(vaultCenter.x, 0.46, vaultCenter.z);
+  const altar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.95, 1.15, 0.74, 48)), cloneValser(2, 0.22));
+  altar.position.set(vaultCenter.x, 0.37, vaultCenter.z);
   const altarRim = new THREE.Mesh(track(new THREE.TorusGeometry(0.96, 0.032, 10, 48)), mats.brass);
   altarRim.rotation.x = Math.PI / 2;
-  altarRim.position.set(vaultCenter.x, 0.93, vaultCenter.z);
+  altarRim.position.set(vaultCenter.x, 0.75, vaultCenter.z);
   // Solid turned bronze stem anchoring the Horse Statue solidly to the altar plinth (ZERO floating!)
-  const stem = new THREE.Mesh(track(new THREE.CylinderGeometry(0.32, 0.46, 0.42, 32)), mats.bronzeDark);
-  stem.position.set(vaultCenter.x, 1.13, vaultCenter.z);
+  const stem = new THREE.Mesh(track(new THREE.CylinderGeometry(0.32, 0.46, 0.36, 32)), mats.bronzeDark);
+  stem.position.set(vaultCenter.x, 0.92, vaultCenter.z);
   const stemCollar = new THREE.Mesh(track(new THREE.TorusGeometry(0.33, 0.024, 10, 32)), mats.brass);
   stemCollar.rotation.x = Math.PI / 2;
-  stemCollar.position.set(vaultCenter.x, 1.34, vaultCenter.z);
+  stemCollar.position.set(vaultCenter.x, 1.10, vaultCenter.z);
   const vaultHalo = new THREE.Mesh(track(new THREE.TorusGeometry(2.6, 0.04, 8, 48)), goldGlowMat);
   vaultHalo.rotation.x = Math.PI / 2;
   vaultHalo.position.set(vaultCenter.x, H - 0.18, vaultCenter.z);
@@ -853,11 +853,11 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   group.add(vaultCurb);
 
   const prismGroup = new THREE.Group();
-  prismGroup.position.set(vaultCenter.x, 2.15, vaultCenter.z);
+  prismGroup.position.set(vaultCenter.x, 1.86, vaultCenter.z);
   const prismCore = new THREE.Group();
   // Stream REAL studio-scanned Poly Haven Horse Statue finished in gilded museum bronze (DoubleSide = zero holes!)
   loadPHModel('horse_statue_01', {
-    targetHeight: 1.62,
+    targetHeight: 1.52,
     castShadow: true,
     materialOverride: () => new THREE.MeshPhysicalMaterial({
       color: '#cfa04c', metalness: 0.90, roughness: 0.26, clearcoat: 0.24, clearcoatRoughness: 0.24,
@@ -867,7 +867,7 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
     .then((horse) => {
       // Disable self-shadowing on horse scan -> eliminates ALL 5-6 black shadow-acne pinhole dots!
       horse.traverse((o) => { if (o instanceof THREE.Mesh) { o.receiveShadow = false; o.castShadow = true; } });
-      horse.position.set(0, -0.81, 0); // Rests solidly on top of turned bronze stem (y=1.34)!
+      horse.position.set(0, -0.76, 0); // Rests solidly on top of turned bronze stem (y=1.10)!
       horse.rotation.y = Math.PI * 0.58;
       prismCore.add(horse);
     })
@@ -878,13 +878,13 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   // Sanctuary concentric vertical halos positioned BEHIND the horse (ZERO intersection or visual crossing!)
   const vR1 = new THREE.Mesh(track(new THREE.TorusGeometry(1.38, 0.030, 14, 72)), mats.brass);
   vR1.rotation.y = Math.PI / 2;
-  vR1.position.set(-1.35, 0.18, 0);
+  vR1.position.set(-1.35, 0.34, 0);
   const vR2 = new THREE.Mesh(track(new THREE.TorusGeometry(1.66, 0.022, 14, 72)), mats.bronze);
   vR2.rotation.y = Math.PI / 2;
-  vR2.position.set(-1.38, 0.18, 0);
+  vR2.position.set(-1.38, 0.34, 0);
   const vR3 = new THREE.Mesh(track(new THREE.TorusGeometry(1.94, 0.016, 10, 72)), softVaultGlowMat);
   vR3.rotation.y = Math.PI / 2;
-  vR3.position.set(-1.42, 0.18, 0);
+  vR3.position.set(-1.42, 0.34, 0);
   prismGroup.add(prismCore, vR1, vR2, vR3);
   group.add(prismGroup);
 
@@ -932,7 +932,7 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
       emblemCore.rotation.x = Math.sin(time * 0.8) * 0.4;
 
       // Vault kinetic installation (horse gently rotates, upright sanctuary halos stay framed cleanly behind!)
-      prismGroup.position.y = 2.15;
+      prismGroup.position.y = 1.86;
       prismCore.rotation.y = time * 0.32;
       void vR1; void vR2; void vR3;
     },

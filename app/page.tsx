@@ -1982,6 +1982,9 @@ export default function Museum() {
 
   const mapX = (wx: number) => (wx + 56) * 4;
   const mapY = (wz: number) => (wz + 40) * 4;
+  const ISLAND_MAP_Y = -112;
+  const mapRadarY = (wz: number) =>
+    wz >= -63.5 ? mapY(wz) : -94 - ((-63.5 - Math.max(-124, wz)) / (112 - 63.5)) * 18;
   const activeFloor: -1 | 0 | 1 = isBelow(player2D.y) ? -1 : player2D.y >= DIMENSIONS.MEZZ_Y * 0.55 ? 1 : 0;
 
   return (
@@ -2135,7 +2138,7 @@ export default function Museum() {
 
           {toast && <div className="kh-toast">{toast}</div>}
 
-          {showLockHint && !pointerLocked && !minimapOpen && !searchOpen && !tourActive && !photoMode && !activePrompt && (
+          {showLockHint && !pointerLocked && !minimapOpen && !searchOpen && !tourActive && !photoMode && !activePrompt && !inBoatActive && !telescopeActive && !sittingActive && !cabinetOpen && !trailOpen && !guestOpen && catalogSpread === null && !lift && (
             <div className="kh-lock-hint">Klick ins Bild für Maus-Steuerung · ESC löst Maus · Space Hüpfen · C Ducken</div>
           )}
 
@@ -2189,7 +2192,7 @@ export default function Museum() {
             </div>
             {cornerMapVisible && (
               <svg
-                viewBox={activeFloor === -1 ? '142 188 152 120' : '0 -80 448 440'}
+                viewBox={activeFloor === -1 ? '142 188 152 120' : '0 -122 448 484'}
                 className="kh-corner-svg"
                 onClick={() => {
                   stateRef.current.minimap = true;
@@ -2200,29 +2203,18 @@ export default function Museum() {
               >
                 {activeFloor !== -1 && (
                   <>
-                    <rect x="0" y="-80" width="448" height="72" fill="#3a546d" opacity="0.5" />
-                    <text x="115" y="-58" textAnchor="middle" className="kh-corner-label" style={{ fill: '#dbe8f5' }}>ALPENSEE</text>
-                    {/* Lake Island Pavilion silhouette */}
-                    <g transform="translate(362, -52)">
-                      <ellipse cx="0" cy="0" rx="22" ry="12" fill="#4f6d4a" opacity="0.88" />
-                      <rect x="-5" y="-4" width="10" height="8" fill="#8f7354" stroke="#e8decb" strokeWidth="0.8" />
-                      <text x="0" y="21" textAnchor="middle" className="kh-corner-label" style={{ fill: '#dbe8f5', fontSize: '7px' }}>INSEL</text>
-                    </g>
-                    {/* North Terrace & Wooden Pier */}
-                    <rect x={mapX(-17.4)} y={mapY(-48.3)} width={34.8 * 4} height={11.3 * 4} fill="#b9b2a4" opacity="0.85" />
-                    <rect x={mapX(12.1)} y={mapY(-40.2)} width={3.6 * 4} height={2.1 * 4} fill="#5b4634" stroke="#d4af68" strokeWidth="0.9" />
-                    <rect x={mapX(-2.5)} y={mapY(-63.5)} width={5.0 * 4} height={15.2 * 4} fill="#8a6d4e" />
-                    {/* South Forecourt Plaza & Fountain */}
-                    <rect x={mapX(-21.0)} y={mapY(25.0)} width={42.0 * 4} height={20.0 * 4} fill="#a8a296" opacity="0.72" />
-                    <circle cx={mapX(0)} cy={mapY(38.5)} r={3.2 * 4} fill="#4d7a8c" />
-                    {/* WC Temple & Discovered Secret Vault */}
-                    <rect x={mapX(8.5)} y={mapY(17.0)} width={9.0 * 4} height={7.8 * 4} fill="#4a5866" stroke="#c9a667" strokeWidth="1.5" />
-                    {vaultFound && (
-                      <rect x={mapX(-17.5)} y={mapY(17.0)} width={9.0 * 4} height={7.8 * 4} fill="#3d3018" stroke="#f0c869" strokeWidth="2" />
-                    )}
+                    <rect x="0" y="-122" width="448" height="114" fill="#3a546d" opacity="0.52" />
+                    <text x="115" y="-96" textAnchor="middle" className="kh-corner-label" style={{ fill: '#dbe8f5' }}>ALPENSEE</text>
                   </>
                 )}
                 <g transform="translate(0, 12)">
+                  {activeFloor !== -1 && (
+                    <g transform={`translate(${mapX(34)}, ${ISLAND_MAP_Y})`}>
+                      <ellipse cx="0" cy="0" rx="22" ry="11" fill="#4f6d4a" opacity="0.88" />
+                      <rect x="-5" y="-4" width="10" height="8" fill="#8f7354" stroke="#e8decb" strokeWidth="0.8" />
+                      <text x="0" y="20" textAnchor="middle" className="kh-corner-label" style={{ fill: '#dbe8f5', fontSize: '7px' }}>INSEL</text>
+                    </g>
+                  )}
                   {activeFloor === -1 ? (
                     <>
                       {/* Sammlerkabinett */}
@@ -2252,6 +2244,18 @@ export default function Museum() {
                       <rect x={mapX(30)} y={mapY(-13)} width={12 * 4} height={14 * 4} fill="#0c1220" stroke="#c3a46e" strokeWidth="1.5" />
                       {activeFloor === 0 ? (
                         <>
+                          {/* North Terrace, Seecafé & Wooden Pier */}
+                          <rect x={mapX(-17.4)} y={mapY(-48.3)} width={34.8 * 4} height={11.3 * 4} fill="#b9b2a4" opacity="0.85" />
+                          <rect x={mapX(12.1)} y={mapY(-40.2)} width={3.6 * 4} height={2.1 * 4} fill="#5b4634" stroke="#d4af68" strokeWidth="0.9" />
+                          <rect x={mapX(-2.5)} y={mapY(-63.5)} width={5.0 * 4} height={15.2 * 4} fill="#8a6d4e" />
+                          {/* South Forecourt Plaza & Fountain */}
+                          <rect x={mapX(-21.0)} y={mapY(25.0)} width={42.0 * 4} height={20.0 * 4} fill="#a8a296" opacity="0.72" />
+                          <circle cx={mapX(0)} cy={mapY(38.5)} r={3.2 * 4} fill="#4d7a8c" />
+                          {/* WC Temple & Discovered Secret Vault */}
+                          <rect x={mapX(8.5)} y={mapY(17.0)} width={9.0 * 4} height={7.8 * 4} fill="#4a5866" stroke="#c9a667" strokeWidth="1.5" />
+                          {vaultFound && (
+                            <rect x={mapX(-17.5)} y={mapY(17.0)} width={9.0 * 4} height={7.8 * 4} fill="#3d3018" stroke="#f0c869" strokeWidth="2" />
+                          )}
                           <rect x={mapX(-10)} y={mapY(-37)} width={20 * 4} height={27 * 4} fill="#e2dbd0" stroke="#8a7e6e" />
                           <rect x={mapX(-13.7)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#c8bdaa" />
                           <rect x={mapX(10.3)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#c8bdaa" />
@@ -2275,7 +2279,7 @@ export default function Museum() {
                     </>
                   )}
                   {/* Subtle FOV vision cone + player directional arrow */}
-                  <g transform={`translate(${mapX(player2D.x)}, ${mapY(player2D.z)}) rotate(${(-player2D.yaw * 180) / Math.PI})${activeFloor === -1 ? ' scale(0.45)' : ''}`}>
+                  <g transform={`translate(${mapX(player2D.x)}, ${activeFloor === -1 ? mapY(player2D.z) : mapRadarY(player2D.z)}) rotate(${(-player2D.yaw * 180) / Math.PI})${activeFloor === -1 ? ' scale(0.45)' : ''}`}>
                     <path d="M 0 0 L -24 -42 A 48 48 0 0 1 24 -42 Z" fill="rgba(201,75,56,0.28)" />
                     <polygon points="0,-13 7,8 0,4 -7,8" fill="#d44a35" stroke="#fff" strokeWidth="1.8" />
                   </g>
@@ -2635,25 +2639,27 @@ export default function Museum() {
               </div>
             </div>
 
-            <svg viewBox={minimapFloor === -1 ? '142 188 152 120' : '0 -82 448 444'} className="kh-map-svg">
+            <svg viewBox={minimapFloor === -1 ? '142 188 152 120' : '0 -116 448 478'} className="kh-map-svg">
               {minimapFloor === -1 ? (
                 <text x="218" y="198" textAnchor="middle" style={{ fontSize: '4.2px', letterSpacing: '0.9px', fill: '#c8bfb0', fontWeight: 600 }}>
                   UNTERGESCHOSS · −9 M
                 </text>
               ) : (
                 <>
-                  <rect x="0" y="-82" width="448" height="104" fill="#46627a" opacity="0.55" />
-                  <text x="116" y="-64" textAnchor="middle" className="kh-map-label-sm" style={{ fill: '#e8f1f8' }}>
+                  <rect x="0" y="-116" width="448" height="138" fill="#46627a" opacity="0.55" />
+                  <text x="118" y="-92" textAnchor="middle" className="kh-map-label-sm" style={{ fill: '#e8f1f8' }}>
                     ALPENPANORAMA &amp; SEE
                   </text>
-                  <g transform="translate(362, -52)">
-                    <ellipse cx="0" cy="0" rx="22" ry="9" fill="#53724d" opacity="0.9" />
-                    <rect x="-4" y="-3" width="8" height="6" fill="#8f7354" stroke="#efe6d5" strokeWidth="0.7" />
-                    <text x="39" y="3" textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#e8f1f8' }}>INSEL</text>
-                  </g>
                 </>
               )}
               <g transform={minimapFloor === -1 ? 'translate(0, 12)' : 'translate(0, 18)'}>
+                {minimapFloor !== -1 && (
+                  <g transform={`translate(${mapX(34)}, ${ISLAND_MAP_Y})`}>
+                    <ellipse cx="0" cy="0" rx="22" ry="9" fill="#53724d" opacity="0.9" />
+                    <rect x="-4" y="-3" width="8" height="6" fill="#8f7354" stroke="#efe6d5" strokeWidth="0.7" />
+                    <text x="0" y="17" textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#e8f1f8' }}>SEEPAVILLON</text>
+                  </g>
+                )}
                 {minimapFloor === -1 ? (
                   <>
                     {/* Sammlerkabinett */}
@@ -2799,7 +2805,7 @@ export default function Museum() {
                 })}
 
                 {activeFloor === minimapFloor && (
-                  <g transform={`translate(${mapX(player2D.x)}, ${mapY(player2D.z)}) rotate(${(-player2D.yaw * 180) / Math.PI})${minimapFloor === -1 ? ' scale(0.48)' : ''}`}>
+                  <g transform={`translate(${mapX(player2D.x)}, ${minimapFloor === -1 ? mapY(player2D.z) : mapRadarY(player2D.z)}) rotate(${(-player2D.yaw * 180) / Math.PI})${minimapFloor === -1 ? ' scale(0.48)' : ''}`}>
                     <polygon points="0,-10 5,6 0,3 -5,6" fill="#c94b38" stroke="#fff" strokeWidth="1" />
                   </g>
                 )}
