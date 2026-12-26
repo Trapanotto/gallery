@@ -151,7 +151,7 @@ const CATALOG_SPREADS: Array<{
       ['Fassade', 'Geschliffener Jura-Kalkstein'],
       ['Sockel & Becken', 'Valser Quarzit, spaltrau'],
       ['Kuppel', 'Patinierte Zink-Bronze'],
-      ['Ebenen', '2 (EG 0 m · Mezzanin +5.6 m)'],
+      ['Ebenen', '3 (UG −9 m · EG 0 m · Mezzanin +5.6 m)'],
     ],
     plateWing: 'helvetia',
     plateOffset: 0,
@@ -481,12 +481,7 @@ export default function Museum() {
     }
   }, [updatePhotoParams]);
 
-  const openArtwork = useCallback((art: ArtItem) => {
-    stateRef.current.inspecting = true;
-    stateRef.current.keys.clear();
-    if (document.pointerLockElement) document.exitPointerLock?.();
-    setSelectedArt(art);
-    setZoomed(false);
+  const stampVisitedArtwork = useCallback((art: ArtItem) => {
     const stamped = stamp(trailRef.current, art.id, new Date());
     setFreshStamp(stamped ? art.id : null);
     if (stamped) { applyTrail(stamped); actionsRef.current.stampSound?.(); }
@@ -497,6 +492,15 @@ export default function Museum() {
       return next;
     });
   }, [applyTrail]);
+
+  const openArtwork = useCallback((art: ArtItem) => {
+    stateRef.current.inspecting = true;
+    stateRef.current.keys.clear();
+    if (document.pointerLockElement) document.exitPointerLock?.();
+    setSelectedArt(art);
+    setZoomed(false);
+    stampVisitedArtwork(art);
+  }, [stampVisitedArtwork]);
 
   const closeArtwork = useCallback(() => {
     stateRef.current.inspecting = false;
@@ -513,13 +517,9 @@ export default function Museum() {
       const next = orderedArt[(idx + dir + orderedArt.length) % orderedArt.length];
       setSelectedArt(next);
       setZoomed(false);
-      setVisited((prev) => {
-        const s = new Set(prev);
-        s.add(next.id);
-        return s;
-      });
+      stampVisitedArtwork(next);
     },
-    [selectedArt, orderedArt],
+    [selectedArt, orderedArt, stampVisitedArtwork],
   );
   useEffect(() => {
     changeArtworkRef.current = changeArtwork;
@@ -1012,6 +1012,9 @@ export default function Museum() {
           lighting?.resetTemporalHistory();
           artworksSys?.updateProgressiveTextures(camera.position);
           setPlayer2D({ x: st.playerX, y: st.playerY, z: st.playerZ, yaw: st.yaw });
+          const zInfo = getCurrentZone(st.playerX, st.playerY, st.playerZ);
+          st.currentZoneId = zInfo.id;
+          setZone(zInfo);
         };
 
         actionsRef.current.teleportToLandmark = (lm) => {
@@ -2066,7 +2069,7 @@ export default function Museum() {
 
           {toast && <div className="kh-toast">{toast}</div>}
 
-          {showLockHint && !pointerLocked && !minimapOpen && !searchOpen && !tourActive && !photoMode && (
+          {showLockHint && !pointerLocked && !minimapOpen && !searchOpen && !tourActive && !photoMode && !activePrompt && (
             <div className="kh-lock-hint">Klick ins Bild für Maus-Steuerung · ESC löst Maus · Space Hüpfen · C Ducken</div>
           )}
 
@@ -2120,7 +2123,7 @@ export default function Museum() {
             </div>
             {cornerMapVisible && (
               <svg
-                viewBox="0 -80 448 440"
+                viewBox={activeFloor === -1 ? '142 188 152 120' : '0 -80 448 440'}
                 className="kh-corner-svg"
                 onClick={() => {
                   stateRef.current.minimap = true;
@@ -2129,45 +2132,45 @@ export default function Museum() {
                   setMinimapFloor(activeFloor);
                 }}
               >
-                <rect x="0" y="-80" width="448" height="72" fill="#3a546d" opacity="0.5" />
-                <text x="115" y="-58" textAnchor="middle" className="kh-corner-label" style={{ fill: '#dbe8f5' }}>ALPENSEE</text>
-                {/* Lake Island Pavilion silhouette */}
-                <g transform="translate(362, -52)">
-                  <ellipse cx="0" cy="0" rx="22" ry="12" fill="#4f6d4a" opacity="0.88" />
-                  <rect x="-5" y="-4" width="10" height="8" fill="#8f7354" stroke="#e8decb" strokeWidth="0.8" />
-                  <text x="0" y="21" textAnchor="middle" className="kh-corner-label" style={{ fill: '#dbe8f5', fontSize: '7px' }}>INSEL</text>
-                </g>
-                {/* North Terrace & Wooden Pier */}
-                <rect x={mapX(-17.4)} y={mapY(-48.3)} width={34.8 * 4} height={11.3 * 4} fill="#b9b2a4" opacity="0.85" />
-                <rect x={mapX(12.1)} y={mapY(-40.2)} width={3.6 * 4} height={2.1 * 4} fill="#5b4634" stroke="#d4af68" strokeWidth="0.9" />
-                <rect x={mapX(-2.5)} y={mapY(-63.5)} width={5.0 * 4} height={15.2 * 4} fill="#8a6d4e" />
-                {/* South Forecourt Plaza & Fountain */}
-                <rect x={mapX(-21.0)} y={mapY(25.0)} width={42.0 * 4} height={20.0 * 4} fill="#a8a296" opacity={activeFloor === -1 ? '0.28' : '0.72'} />
-                <circle cx={mapX(0)} cy={mapY(38.5)} r={3.2 * 4} fill="#4d7a8c" opacity={activeFloor === -1 ? '0.35' : '1'} />
-                {/* WC Temple & Discovered Secret Vault */}
-                <rect x={mapX(8.5)} y={mapY(17.0)} width={9.0 * 4} height={7.8 * 4} fill="#4a5866" stroke="#c9a667" strokeWidth="1.5" opacity={activeFloor === -1 ? '0.25' : '1'} />
-                {vaultFound && activeFloor !== -1 && (
-                  <rect x={mapX(-17.5)} y={mapY(17.0)} width={9.0 * 4} height={7.8 * 4} fill="#3d3018" stroke="#f0c869" strokeWidth="2" />
+                {activeFloor !== -1 && (
+                  <>
+                    <rect x="0" y="-80" width="448" height="72" fill="#3a546d" opacity="0.5" />
+                    <text x="115" y="-58" textAnchor="middle" className="kh-corner-label" style={{ fill: '#dbe8f5' }}>ALPENSEE</text>
+                    {/* Lake Island Pavilion silhouette */}
+                    <g transform="translate(362, -52)">
+                      <ellipse cx="0" cy="0" rx="22" ry="12" fill="#4f6d4a" opacity="0.88" />
+                      <rect x="-5" y="-4" width="10" height="8" fill="#8f7354" stroke="#e8decb" strokeWidth="0.8" />
+                      <text x="0" y="21" textAnchor="middle" className="kh-corner-label" style={{ fill: '#dbe8f5', fontSize: '7px' }}>INSEL</text>
+                    </g>
+                    {/* North Terrace & Wooden Pier */}
+                    <rect x={mapX(-17.4)} y={mapY(-48.3)} width={34.8 * 4} height={11.3 * 4} fill="#b9b2a4" opacity="0.85" />
+                    <rect x={mapX(12.1)} y={mapY(-40.2)} width={3.6 * 4} height={2.1 * 4} fill="#5b4634" stroke="#d4af68" strokeWidth="0.9" />
+                    <rect x={mapX(-2.5)} y={mapY(-63.5)} width={5.0 * 4} height={15.2 * 4} fill="#8a6d4e" />
+                    {/* South Forecourt Plaza & Fountain */}
+                    <rect x={mapX(-21.0)} y={mapY(25.0)} width={42.0 * 4} height={20.0 * 4} fill="#a8a296" opacity="0.72" />
+                    <circle cx={mapX(0)} cy={mapY(38.5)} r={3.2 * 4} fill="#4d7a8c" />
+                    {/* WC Temple & Discovered Secret Vault */}
+                    <rect x={mapX(8.5)} y={mapY(17.0)} width={9.0 * 4} height={7.8 * 4} fill="#4a5866" stroke="#c9a667" strokeWidth="1.5" />
+                    {vaultFound && (
+                      <rect x={mapX(-17.5)} y={mapY(17.0)} width={9.0 * 4} height={7.8 * 4} fill="#3d3018" stroke="#f0c869" strokeWidth="2" />
+                    )}
+                  </>
                 )}
                 <g transform="translate(0, 12)">
                   {activeFloor === -1 ? (
                     <>
-                      {/* Ghosted ground-floor footprint for orientation */}
-                      <rect x={mapX(-54)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#e8e2d6" opacity="0.12" stroke="#8a7e6e" strokeWidth="1" />
-                      <rect x={mapX(18)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#1f242e" opacity="0.22" stroke="#b49257" strokeWidth="1" />
-                      <circle cx={mapX(0)} cy={mapY(0)} r={16.8 * 4} fill="#e2dbd0" opacity="0.12" stroke="#8a7e6e" strokeWidth="1" />
                       {/* Sammlerkabinett */}
-                      <rect x={mapX(CABINET.x)} y={mapY(CABINET.z)} width={CABINET.w * 4} height={CABINET.d * 4} fill="#766047" stroke="#d4af68" strokeWidth="2" />
+                      <rect x={mapX(CABINET.x)} y={mapY(CABINET.z)} width={CABINET.w * 4} height={CABINET.d * 4} fill="#766047" stroke="#d4af68" strokeWidth="1.2" />
                       <rect x={mapX(CABINET.x + 2.3)} y={mapY(CABINET.z + 2.2)} width={3.4 * 4} height={2.6 * 4} fill="#dbe8f5" opacity="0.45" />
                       {/* Connecting passage */}
                       <rect x={mapX(CABINET.x + CABINET_DOOR_SPEC.x0)} y={mapY(CABINET.z + CABINET.d)} width={(CABINET_DOOR_SPEC.x1 - CABINET_DOOR_SPEC.x0) * 4} height={0.8 * 4 + 2} fill="#5e574d" />
                       {/* Schaulager & Restaurierungsatelier */}
-                      <rect x={mapX(DEPOT.x)} y={mapY(DEPOT.z)} width={DEPOT.w * 4} height={DEPOT.d * 4} fill="#394047" stroke="#b9c0c7" strokeWidth="2" />
+                      <rect x={mapX(DEPOT.x)} y={mapY(DEPOT.z)} width={DEPOT.w * 4} height={DEPOT.d * 4} fill="#394047" stroke="#b9c0c7" strokeWidth="1.2" />
                       <rect x={mapX(DEPOT.x)} y={mapY(DEPOT.z)} width={PARTITION * 4} height={DEPOT.d * 4} fill="#4d555e" />
-                      <line x1={mapX(DEPOT.x + PARTITION)} y1={mapY(DEPOT.z)} x2={mapX(DEPOT.x + PARTITION)} y2={mapY(DEPOT.z + 3.95)} stroke="#d4af68" strokeWidth="1.8" />
-                      <line x1={mapX(DEPOT.x + PARTITION)} y1={mapY(DEPOT.z + 6.45)} x2={mapX(DEPOT.x + PARTITION)} y2={mapY(DEPOT.z + DEPOT.d)} stroke="#d4af68" strokeWidth="1.8" />
+                      <line x1={mapX(DEPOT.x + PARTITION)} y1={mapY(DEPOT.z)} x2={mapX(DEPOT.x + PARTITION)} y2={mapY(DEPOT.z + 3.95)} stroke="#d4af68" strokeWidth="1.2" />
+                      <line x1={mapX(DEPOT.x + PARTITION)} y1={mapY(DEPOT.z + 6.45)} x2={mapX(DEPOT.x + PARTITION)} y2={mapY(DEPOT.z + DEPOT.d)} stroke="#d4af68" strokeWidth="1.2" />
                       {Array.from({ length: RACK.count }, (_, ri) => (
-                        <line key={ri} x1={mapX(DEPOT.x + RACK.x(ri))} y1={mapY(DEPOT.z + RACK.z0)} x2={mapX(DEPOT.x + RACK.x(ri))} y2={mapY(DEPOT.z + RACK.z1)} stroke="#cfd6dc" strokeWidth="1.1" />
+                        <line key={ri} x1={mapX(DEPOT.x + RACK.x(ri))} y1={mapY(DEPOT.z + RACK.z0)} x2={mapX(DEPOT.x + RACK.x(ri))} y2={mapY(DEPOT.z + RACK.z1)} stroke="#cfd6dc" strokeWidth="0.9" />
                       ))}
                       {/* South shelves & Lift shaft */}
                       <rect x={mapX(DEPOT.x + 8.2)} y={mapY(DEPOT.z + 10.0)} width={11.0 * 4} height={0.9 * 4} fill="#8c6a43" />
@@ -2206,7 +2209,7 @@ export default function Museum() {
                     </>
                   )}
                   {/* Subtle FOV vision cone + player directional arrow */}
-                  <g transform={`translate(${mapX(player2D.x)}, ${mapY(player2D.z)}) rotate(${(-player2D.yaw * 180) / Math.PI})`}>
+                  <g transform={`translate(${mapX(player2D.x)}, ${mapY(player2D.z)}) rotate(${(-player2D.yaw * 180) / Math.PI})${activeFloor === -1 ? ' scale(0.45)' : ''}`}>
                     <path d="M 0 0 L -24 -42 A 48 48 0 0 1 24 -42 Z" fill="rgba(201,75,56,0.28)" />
                     <polygon points="0,-13 7,8 0,4 -7,8" fill="#d44a35" stroke="#fff" strokeWidth="1.8" />
                   </g>
@@ -2566,41 +2569,42 @@ export default function Museum() {
               </div>
             </div>
 
-            <svg viewBox="0 -82 448 424" className="kh-map-svg">
-              <rect x="0" y="-82" width="448" height="104" fill="#46627a" opacity="0.55" />
-              <text x="190" y="-64" textAnchor="middle" className="kh-map-label-sm" style={{ fill: '#e8f1f8' }}>
-                {minimapFloor === -1 ? 'UNTERGESCHOSS · −9 M UNTER DER EINGANGSHALLE' : 'ALPENPANORAMA & SEE'}
-              </text>
-              {minimapFloor !== -1 && (
-                <g transform="translate(362, -52)">
-                  <ellipse cx="0" cy="0" rx="22" ry="9" fill="#53724d" opacity="0.9" />
-                  <rect x="-4" y="-3" width="8" height="6" fill="#8f7354" stroke="#efe6d5" strokeWidth="0.7" />
-                  <text x="39" y="3" textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#e8f1f8' }}>INSEL</text>
-                </g>
+            <svg viewBox={minimapFloor === -1 ? '142 188 152 120' : '0 -82 448 444'} className="kh-map-svg">
+              {minimapFloor === -1 ? (
+                <text x="218" y="198" textAnchor="middle" style={{ fontSize: '4.2px', letterSpacing: '0.9px', fill: '#c8bfb0', fontWeight: 600 }}>
+                  UNTERGESCHOSS · −9 M
+                </text>
+              ) : (
+                <>
+                  <rect x="0" y="-82" width="448" height="104" fill="#46627a" opacity="0.55" />
+                  <text x="190" y="-64" textAnchor="middle" className="kh-map-label-sm" style={{ fill: '#e8f1f8' }}>
+                    ALPENPANORAMA &amp; SEE
+                  </text>
+                  <g transform="translate(362, -52)">
+                    <ellipse cx="0" cy="0" rx="22" ry="9" fill="#53724d" opacity="0.9" />
+                    <rect x="-4" y="-3" width="8" height="6" fill="#8f7354" stroke="#efe6d5" strokeWidth="0.7" />
+                    <text x="39" y="3" textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#e8f1f8' }}>INSEL</text>
+                  </g>
+                </>
               )}
-              <g transform="translate(0, 18)">
+              <g transform={minimapFloor === -1 ? 'translate(0, 12)' : 'translate(0, 18)'}>
                 {minimapFloor === -1 ? (
                   <>
-                    {/* Ghosted upper footprint for spatial orientation */}
-                    <rect x={mapX(-54)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#ede7dc" opacity="0.1" stroke="#8a7e6e" strokeWidth="1" strokeDasharray="4 3" />
-                    <rect x={mapX(18)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#1d222b" opacity="0.22" stroke="#b49257" strokeWidth="1" strokeDasharray="4 3" />
-                    <circle cx={mapX(0)} cy={mapY(0)} r={16.8 * 4} fill="#e5dfd5" opacity="0.08" stroke="#8a7e6e" strokeWidth="1" strokeDasharray="4 3" />
                     {/* Sammlerkabinett */}
-                    <rect x={mapX(CABINET.x)} y={mapY(CABINET.z)} width={CABINET.w * 4} height={CABINET.d * 4} fill="#766047" stroke="#d4af68" strokeWidth="1.8" />
-                    <rect x={mapX(CABINET.x + 2.3)} y={mapY(CABINET.z + 2.2)} width={3.4 * 4} height={2.6 * 4} fill="#dbe8f5" opacity="0.35" stroke="#c9d9e8" strokeWidth="0.7" />
+                    <rect x={mapX(CABINET.x)} y={mapY(CABINET.z)} width={CABINET.w * 4} height={CABINET.d * 4} fill="#766047" stroke="#d4af68" strokeWidth="1.1" />
+                    <rect x={mapX(CABINET.x + 2.3)} y={mapY(CABINET.z + 2.2)} width={3.4 * 4} height={2.6 * 4} fill="#dbe8f5" opacity="0.35" stroke="#c9d9e8" strokeWidth="0.5" />
                     <rect x={mapX(CABINET.x + 3.0)} y={mapY(CABINET.z + 3.05)} width={2.0 * 4} height={0.9 * 4} fill="#a89477" />
-                    <text x={mapX(CABINET.x + CABINET.w / 2)} y={mapY(CABINET.z + 1.5)} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#f6efe2' }}>KABINETT</text>
                     {/* Connecting door passage */}
                     <rect x={mapX(CABINET.x + CABINET_DOOR_SPEC.x0)} y={mapY(CABINET.z + CABINET.d)} width={(CABINET_DOOR_SPEC.x1 - CABINET_DOOR_SPEC.x0) * 4} height={0.9 * 4} fill="#665846" />
                     {/* Schaulager & Restaurierungsatelier */}
-                    <rect x={mapX(DEPOT.x)} y={mapY(DEPOT.z)} width={DEPOT.w * 4} height={DEPOT.d * 4} fill="#363c44" stroke="#b9c0c7" strokeWidth="1.8" />
+                    <rect x={mapX(DEPOT.x)} y={mapY(DEPOT.z)} width={DEPOT.w * 4} height={DEPOT.d * 4} fill="#363c44" stroke="#b9c0c7" strokeWidth="1.1" />
                     <rect x={mapX(DEPOT.x)} y={mapY(DEPOT.z)} width={PARTITION * 4} height={DEPOT.d * 4} fill="#4a535d" />
                     {/* Glass partition wall with central doorway */}
-                    <line x1={mapX(DEPOT.x + PARTITION)} y1={mapY(DEPOT.z)} x2={mapX(DEPOT.x + PARTITION)} y2={mapY(DEPOT.z + 3.95)} stroke="#d4af68" strokeWidth="1.8" />
-                    <line x1={mapX(DEPOT.x + PARTITION)} y1={mapY(DEPOT.z + 6.45)} x2={mapX(DEPOT.x + PARTITION)} y2={mapY(DEPOT.z + DEPOT.d)} stroke="#d4af68" strokeWidth="1.8" />
+                    <line x1={mapX(DEPOT.x + PARTITION)} y1={mapY(DEPOT.z)} x2={mapX(DEPOT.x + PARTITION)} y2={mapY(DEPOT.z + 3.95)} stroke="#d4af68" strokeWidth="1.2" />
+                    <line x1={mapX(DEPOT.x + PARTITION)} y1={mapY(DEPOT.z + 6.45)} x2={mapX(DEPOT.x + PARTITION)} y2={mapY(DEPOT.z + DEPOT.d)} stroke="#d4af68" strokeWidth="1.2" />
                     {/* 14 sliding painting racks */}
                     {Array.from({ length: RACK.count }, (_, ri) => (
-                      <line key={ri} x1={mapX(DEPOT.x + RACK.x(ri))} y1={mapY(DEPOT.z + RACK.z0)} x2={mapX(DEPOT.x + RACK.x(ri))} y2={mapY(DEPOT.z + RACK.z1)} stroke="#d7dee5" strokeWidth="1.2" />
+                      <line key={ri} x1={mapX(DEPOT.x + RACK.x(ri))} y1={mapY(DEPOT.z + RACK.z0)} x2={mapX(DEPOT.x + RACK.x(ri))} y2={mapY(DEPOT.z + RACK.z1)} stroke="#d7dee5" strokeWidth="0.9" />
                     ))}
                     {/* Studio table, easel, south heavy shelves, plan chests & lift shaft */}
                     <rect x={mapX(DEPOT.x + 2.5)} y={mapY(DEPOT.z + 6.75)} width={2.5 * 4} height={1.2 * 4} fill="#7d6447" />
@@ -2608,7 +2612,7 @@ export default function Museum() {
                     <rect x={mapX(DEPOT.x + 8.2)} y={mapY(DEPOT.z + 10.0)} width={11.0 * 4} height={0.9 * 4} fill="#8f6b42" />
                     <rect x={mapX(DEPOT.x + 9.4)} y={mapY(DEPOT.z + 7.95)} width={2.73 * 4} height={0.9 * 4} fill="#50666e" />
                     <rect x={mapX(DEPOT.x + DEPOT.w - 0.5)} y={mapY(DEPOT.z + LIFT.z - LIFT.w / 2)} width={0.9 * 4} height={LIFT.w * 4} fill="#d4af68" />
-                    <text x={mapX(DEPOT.x + DEPOT.w + 3.2)} y={mapY(DEPOT.z + LIFT.z + 0.6)} textAnchor="start" className="kh-map-label-xs" style={{ fill: '#d4af68' }}>LIFT</text>
+                    <text x={mapX(DEPOT.x + DEPOT.w + 2.2)} y={mapY(DEPOT.z + LIFT.z + 0.4)} textAnchor="start" className="kh-map-label-xs" style={{ fill: '#d4af68', fontSize: '3.6px', letterSpacing: '0.4px' }}>LIFT</text>
                   </>
                 ) : (
                   <>
@@ -2624,6 +2628,13 @@ export default function Museum() {
                         <rect x={mapX(-17.4)} y={mapY(-48.3)} width={34.8 * 4} height={11.3 * 4} fill="#b9b2a4" opacity="0.62" />
                         <rect x={mapX(-2.5)} y={mapY(-63.5)} width={5.0 * 4} height={15.2 * 4} fill="#8a6d4e" />
                         <rect x={mapX(12.1)} y={mapY(-40.2)} width={3.6 * 4} height={2.1 * 4} fill="#5b4634" stroke="#d4af68" strokeWidth="0.9" />
+                        {/* South Forecourt Plaza, Fountain, WC-Tempel & conditional Secret Vault */}
+                        <rect x={mapX(-21.0)} y={mapY(25.0)} width={42.0 * 4} height={20.0 * 4} fill="#a8a296" opacity="0.72" stroke="#8a7e6e" strokeWidth="1" />
+                        <circle cx={mapX(0)} cy={mapY(38.5)} r={3.2 * 4} fill="#4d7a8c" stroke="#645848" strokeWidth="0.9" />
+                        <rect x={mapX(8.5)} y={mapY(17.0)} width={9.0 * 4} height={7.8 * 4} fill="#4a5866" stroke="#c9a667" strokeWidth="1.2" />
+                        {vaultFound && (
+                          <rect x={mapX(-17.5)} y={mapY(17.0)} width={9.0 * 4} height={7.8 * 4} fill="#3d3018" stroke="#f0c869" strokeWidth="1.4" />
+                        )}
                         <rect x={mapX(-10)} y={mapY(-37)} width={20 * 4} height={27 * 4} fill="#e5dfd5" stroke="#8a7e6e" />
                         <rect x={mapX(-13.7)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#cfc4b0" stroke="#7d7261" />
                         <rect x={mapX(10.3)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#cfc4b0" stroke="#7d7261" />
@@ -2649,19 +2660,29 @@ export default function Museum() {
                 )}
 
                 {LANDMARKS.filter((lm) => lm.floor === minimapFloor).map((lm) => {
-                  const ly = lm.id === 'helvetia-gf' || lm.id === 'entry' || lm.id === 'oneiric-gf' || lm.id === 'cabinet' || lm.id === 'seecafe'
-                    ? mapY(lm.pos[2]) - 10
-                    : lm.id === 'depot'
-                      ? mapY(lm.pos[2]) + 28
-                      : mapY(lm.pos[2]) + 14;
-                  const lx =
-                    lm.id === 'stairs-w' ? mapX(lm.pos[0]) + 28 :
-                    lm.id === 'oneiric-gf' ? mapX(lm.pos[0]) + 24 :
-                    lm.id === 'courtyard' ? mapX(lm.pos[0]) - 18 :
-                    lm.id === 'studio' ? mapX(lm.pos[0]) - 16 :
-                    lm.id === 'cabinet' ? mapX(lm.pos[0]) + 12 :
-                    lm.id === 'seecafe' ? mapX(lm.pos[0]) + 18 :
-                    mapX(lm.pos[0]);
+                  const isUG = minimapFloor === -1;
+                  const ly = isUG
+                    ? lm.id === 'cabinet'
+                      ? mapY(lm.pos[2]) - 6
+                      : lm.id === 'studio'
+                        ? mapY(lm.pos[2]) - 6
+                        : mapY(lm.pos[2]) + 7.5
+                    : lm.id === 'helvetia-gf' || lm.id === 'entry' || lm.id === 'oneiric-gf' || lm.id === 'seecafe'
+                      ? mapY(lm.pos[2]) - 10
+                      : lm.id === 'south-plaza'
+                        ? mapY(lm.pos[2]) + 15
+                        : mapY(lm.pos[2]) + 14;
+                  const lx = isUG
+                    ? lm.id === 'cabinet'
+                      ? mapX(lm.pos[0]) - 2
+                      : lm.id === 'studio'
+                        ? mapX(lm.pos[0]) + 1
+                        : mapX(lm.pos[0]) - 1
+                    : lm.id === 'stairs-w' ? mapX(lm.pos[0]) + 28 :
+                      lm.id === 'oneiric-gf' ? mapX(lm.pos[0]) + 24 :
+                      lm.id === 'courtyard' ? mapX(lm.pos[0]) - 18 :
+                      lm.id === 'seecafe' ? mapX(lm.pos[0]) + 18 :
+                      mapX(lm.pos[0]);
                   const labelText =
                     lm.id === 'oneiric-gf' ? 'Spiegelhalle' :
                     lm.id === 'courtyard' ? 'Lichthof' :
@@ -2669,7 +2690,7 @@ export default function Museum() {
                     lm.id === 'studio' ? 'Atelier' :
                     lm.id === 'cabinet' ? 'Kabinett' :
                     lm.label;
-                  const isLightLabel = minimapFloor === -1 || lm.pos[0] > 18 || lm.id === 'wc-temple' || lm.id === 'seecafe' || lm.id === 'lake-pier';
+                  const isLightLabel = isUG || lm.pos[0] > 18 || lm.id === 'wc-temple' || lm.id === 'seecafe' || lm.id === 'lake-pier';
                   return (
                     <g
                       key={lm.id}
@@ -2680,8 +2701,17 @@ export default function Museum() {
                         setMinimapOpen(false);
                       }}
                     >
-                      <circle cx={mapX(lm.pos[0])} cy={mapY(lm.pos[2])} r="5.5" fill="#a8844c" stroke="#fff" strokeWidth="1.4" />
-                      <text x={lx} y={ly} textAnchor="middle" className="kh-map-pin-label" fill={isLightLabel ? '#f1e7d5' : '#222624'}>
+                      <circle cx={mapX(lm.pos[0])} cy={mapY(lm.pos[2])} r={isUG ? 2.6 : 5.5} fill="#a8844c" stroke="#fff" strokeWidth={isUG ? 0.7 : 1.4} />
+                      <text
+                        x={lx}
+                        y={ly}
+                        textAnchor="middle"
+                        className="kh-map-pin-label"
+                        fill={isLightLabel ? '#f1e7d5' : '#222624'}
+                        stroke={isLightLabel ? 'rgba(15,18,24,0.82)' : 'rgba(244,239,230,0.85)'}
+                        strokeWidth={isUG ? 1.2 : 2.2}
+                        style={isUG ? { fontSize: '3.6px' } : undefined}
+                      >
                         {labelText}
                       </text>
                     </g>
@@ -2689,7 +2719,7 @@ export default function Museum() {
                 })}
 
                 {activeFloor === minimapFloor && (
-                  <g transform={`translate(${mapX(player2D.x)}, ${mapY(player2D.z)}) rotate(${(-player2D.yaw * 180) / Math.PI})`}>
+                  <g transform={`translate(${mapX(player2D.x)}, ${mapY(player2D.z)}) rotate(${(-player2D.yaw * 180) / Math.PI})${minimapFloor === -1 ? ' scale(0.48)' : ''}`}>
                     <polygon points="0,-10 5,6 0,3 -5,6" fill="#c94b38" stroke="#fff" strokeWidth="1" />
                   </g>
                 )}

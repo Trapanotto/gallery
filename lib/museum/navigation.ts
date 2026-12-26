@@ -32,7 +32,7 @@ export interface ZoneInfo {
   wing: WingId;
   title: string;
   subtitle: string;
-  floor: 0 | 1;
+  floor: -1 | 0 | 1;
   category?: number;
 }
 
@@ -489,10 +489,10 @@ export function getCurrentZone(x: number, y: number, z: number): ZoneInfo {
   }
 
   if (isBelow(y)) {
-    if (inCabinet(x, z)) return { id: 'cabinet', wing: 'vault', title: 'Kabinett', subtitle: 'Untergeschoss · Bilder nach eigener Wahl', floor: 0 };
+    if (inCabinet(x, z)) return { id: 'cabinet', wing: 'vault', title: 'Kabinett', subtitle: 'Untergeschoss · Bilder nach eigener Wahl', floor: -1 };
     return x < DEPOT.x + PARTITION
-      ? { id: 'studio', wing: 'vault', title: 'Restaurierungsatelier', subtitle: 'Untergeschoss · Schaulager', floor: 0 }
-      : { id: 'depot', wing: 'vault', title: 'Schaulager', subtitle: 'Untergeschoss · Studien und Kisten', floor: 0 };
+      ? { id: 'studio', wing: 'vault', title: 'Restaurierungsatelier', subtitle: 'Untergeschoss · Schaulager', floor: -1 }
+      : { id: 'depot', wing: 'vault', title: 'Schaulager', subtitle: 'Untergeschoss · Studien und Kisten', floor: -1 };
   }
   if (z < -90) {
     return { id: 'pavilion', wing: 'terrace', title: 'Seepavillon', subtitle: 'Insel im Alpensee · Bild des Tages', floor: 0 };
