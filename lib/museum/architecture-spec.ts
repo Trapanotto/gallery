@@ -696,7 +696,7 @@ export interface TourLandmark {
   subtitle: string;
   pos: [number, number, number];
   lookAt: [number, number, number];
-  floor: 0 | 1;
+  floor: -1 | 0 | 1;
 }
 
 export const LANDMARKS: TourLandmark[] = [
@@ -713,5 +713,9 @@ export const LANDMARKS: TourLandmark[] = [
   { id: 'oneiric-upper', label: 'Oneiric OG', subtitle: 'Obere Nachtgalerie', pos: [25.5, 5.6, -15.5], lookAt: [36.0, 7.4, -6.0], floor: 1 },
   { id: 'wc-temple', label: 'WC-Tempel', subtitle: 'Thronsaal & Spa', pos: [12.6, 0, 20.8], lookAt: [15.8, 1.5, 20.8], floor: 0 },
   { id: 'lake-pier', label: 'See-Steg', subtitle: 'Alpensee & Terrasse', pos: [0, -0.85, -58.5], lookAt: [0, 3.0, -140], floor: 0 },
+  { id: 'seecafe', label: 'Seecafé', subtitle: 'Terrassenbar & Espresso', pos: [13.9, 0, -41.6], lookAt: [13.9, 1.4, -39.1], floor: 0 },
   { id: 'south-plaza', label: 'Vorplatz', subtitle: 'Süd-Fassade & Brunnen', pos: [0, -0.6, 34.0], lookAt: [0, 3.2, 20.0], floor: 0 },
+  { id: 'depot', label: 'Schaulager', subtitle: 'Schiebewände & Kisten', pos: [2.8, -9, 23.4], lookAt: [-5.0, -7.5, 23.0], floor: -1 },
+  { id: 'studio', label: 'Restaurierungsatelier', subtitle: 'Staffelei & UV/IR-Licht', pos: [-9.5, -9, 22.8], lookAt: [-12.75, -7.4, 22.8], floor: -1 },
+  { id: 'cabinet', label: 'Sammlerkabinett', subtitle: '8 Werke eigener Wahl', pos: [6.8, -9, 16.1], lookAt: [3.4, -7.5, 10.8], floor: -1 },
 ];

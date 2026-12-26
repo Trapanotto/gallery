@@ -39,6 +39,7 @@ import {
   PAINTING_SLOTS,
   type LightingMood,
   type QualityPreset,
+  type TourLandmark,
   type WeatherMode,
 } from '@/lib/museum/architecture-spec';
 import { getCurrentZone, getSurfaceType, resolveMovement, type ZoneInfo } from '@/lib/museum/navigation';
@@ -48,9 +49,9 @@ import { loadHeightField } from '@/lib/museum/landscape';
 import { GuestBook } from '@/components/guest-book';
 import { readGuestBook } from '@/lib/museum/guest-book';
 import type { Depot } from '@/lib/museum/depot';
-import { LIFT, LIFT_ABOVE, depotAt, isBelow } from '@/lib/museum/depot-spec';
+import { DEPOT, LIFT, LIFT_ABOVE, PARTITION, RACK, depotAt, isBelow } from '@/lib/museum/depot-spec';
 import type { Cabinet } from '@/lib/museum/cabinet';
-import { cabinetAt } from '@/lib/museum/cabinet-spec';
+import { CABINET, DOOR as CABINET_DOOR_SPEC, cabinetAt } from '@/lib/museum/cabinet-spec';
 import { WALL_COLOURS, cabinetFromLink, emptyCabinet, readCabinet, saveCabinet, toggleWork, type CabinetState } from '@/lib/museum/cabinet-store';
 import { CabinetPanel } from '@/components/cabinet-panel';
 import { Stamp, TrailHud, TrailPanel } from '@/components/trail-card';
@@ -80,7 +81,7 @@ declare global {
       setMood: (mood: LightingMood) => void;
       setWeather: (mode: WeatherMode) => void;
       setQuality: (q: QualityPreset) => void;
-      setMinimap: (open: boolean, floor?: 0 | 1) => void;
+      setMinimap: (open: boolean, floor?: -1 | 0 | 1) => void;
       setSearchOpen: (open: boolean) => void;
       setCornerMinimap: (visible: boolean) => void;
       setPhotoMode: (open: boolean, params?: Partial<PhotoParams>) => void;
@@ -324,7 +325,7 @@ export default function Museum() {
   const [orderedArt, setOrderedArt] = useState<ArtItem[]>([]);
   const [visited, setVisited] = useState<Set<string>>(new Set());
   const [minimapOpen, setMinimapOpen] = useState(false);
-  const [minimapFloor, setMinimapFloor] = useState<0 | 1>(0);
+  const [minimapFloor, setMinimapFloor] = useState<-1 | 0 | 1>(0);
   const [tourActive, setTourActive] = useState(false);
   const [player2D, setPlayer2D] = useState<{ x: number; y: number; z: number; yaw: number }>({
     x: 0,
@@ -391,6 +392,7 @@ export default function Museum() {
     requestLock?: () => void;
     interactById?: (id: string) => void;
     teleport?: (pos: [number, number, number], lookAt?: [number, number, number]) => void;
+    teleportToLandmark?: (lm: TourLandmark) => void;
     openArtById?: (id: string) => void;
     openCatalogById?: (id: string) => void;
     closeCatalog?: () => void;
@@ -613,6 +615,46 @@ export default function Museum() {
       env?.updateVisibility(x, z, y);
       artworksSys?.updateVisibility(x, z);
     };
+    let belowLoading: Promise<void> | null = null;
+    const ensureBelowLoaded = async () => {
+      if (depot && cabinetRoom) return;
+      if (belowLoading) return belowLoading;
+      if (!lighting || !artworksSys || !env) return;
+      const st = stateRef.current;
+      const curLighting = lighting;
+      const curArtworks = artworksSys;
+      const curEnv = env;
+      belowLoading = (async () => {
+        // Fetched only by those who go there
+        const [{ createDepot }, { createCabinet }] = await Promise.all([import('@/lib/museum/depot'), import('@/lib/museum/cabinet')]);
+        if (disposed) return;
+        depot = createDepot({
+          noise: curEnv.noise, collection: curArtworks.paintings.map((a) => a.art), compact: st.quality === 'mobile' || st.quality === 'standard',
+          onSfx: (k) => audio.triggerEffect(k), onNote: (t) => showToast(t), onLift: () => { void takeLift(false); },
+        });
+        cabinetRoom = createCabinet({
+          noise: curEnv.noise, collection: curArtworks.paintings.map((a) => a.art), compact: st.quality === 'mobile' || st.quality === 'standard',
+          onEdit: () => actionsRef.current.openCabinet?.(),
+          onColour: () => {
+            const { own, guest } = cabinetRef.current, next = ((guest ?? own).colour + 1) % WALL_COLOURS.length;
+            if (guest) applyCabinet(own, { ...guest, colour: next }); else applyCabinet({ ...own, colour: next });
+            audio.triggerEffect('page');
+            showToast(`Wandstoff: ${WALL_COLOURS[next].name}`);
+          },
+        });
+        actionsRef.current.showCabinet = () => cabinetRoom?.show(cabinetRef.current.guest ?? cabinetRef.current.own, !!cabinetRef.current.guest);
+        actionsRef.current.showCabinet();
+        scene.add(depot.group, cabinetRoom.group);
+        curArtworks.pickables.push(...depot.studies, ...cabinetRoom.pictures);
+        curLighting.refreshGtaoCache();
+        await Promise.all([curLighting.prepareModel(depot.group), curLighting.prepareModel(cabinetRoom.group), depot.ready, cabinetRoom.ready]);
+      })();
+      try {
+        await belowLoading;
+      } finally {
+        belowLoading = null;
+      }
+    };
     const takeLift = async (down: boolean, toCabinet = false) => {
       if (liftBusy || !lighting || !artworksSys || !env) return;
       liftBusy = true;
@@ -627,29 +669,7 @@ export default function Museum() {
       try {
         await pause(860);
         if (down && !depot) {
-          // Fetched only by those who go there
-          const [{ createDepot }, { createCabinet }] = await Promise.all([import('@/lib/museum/depot'), import('@/lib/museum/cabinet')]);
-          if (disposed) return;
-          depot = createDepot({
-            noise: env.noise, collection: artworksSys.paintings.map((a) => a.art), compact: st.quality === 'mobile' || st.quality === 'standard',
-            onSfx: (k) => audio.triggerEffect(k), onNote: (t) => showToast(t), onLift: () => { void takeLift(false); },
-          });
-          cabinetRoom = createCabinet({
-            noise: env.noise, collection: artworksSys.paintings.map((a) => a.art), compact: st.quality === 'mobile' || st.quality === 'standard',
-            onEdit: () => actionsRef.current.openCabinet?.(),
-            onColour: () => {
-              const { own, guest } = cabinetRef.current, next = ((guest ?? own).colour + 1) % WALL_COLOURS.length;
-              if (guest) applyCabinet(own, { ...guest, colour: next }); else applyCabinet({ ...own, colour: next });
-              audio.triggerEffect('page');
-              showToast(`Wandstoff: ${WALL_COLOURS[next].name}`);
-            },
-          });
-          actionsRef.current.showCabinet = () => cabinetRoom?.show(cabinetRef.current.guest ?? cabinetRef.current.own, !!cabinetRef.current.guest);
-          actionsRef.current.showCabinet();
-          scene.add(depot.group, cabinetRoom.group);
-          artworksSys.pickables.push(...depot.studies, ...cabinetRoom.pictures);
-          lighting.refreshGtaoCache();
-          await Promise.all([lighting.prepareModel(depot.group), lighting.prepareModel(cabinetRoom.group), depot.ready, cabinetRoom.ready]);
+          await ensureBelowLoaded();
           if (disposed) return;
         }
         if (down && toCabinet) {
@@ -994,6 +1014,35 @@ export default function Museum() {
           setPlayer2D({ x: st.playerX, y: st.playerY, z: st.playerZ, yaw: st.yaw });
         };
 
+        actionsRef.current.teleportToLandmark = (lm) => {
+          const wasBelow = isBelow(stateRef.current.playerY);
+          const go = () => {
+            actionsRef.current.teleport?.(lm.pos, lm.lookAt);
+            if (wasBelow && lm.floor >= 0) lighting?.refreshShadows();
+          };
+          if (lm.floor === -1 && !depot) {
+            setLift({ shut: true, down: true });
+            void ensureBelowLoaded()
+              .then(() => {
+                if (disposed) return;
+                go();
+                audio.triggerEffect('chime');
+              })
+              .catch((e) => {
+                console.error(e);
+                showToast('Das Untergeschoss konnte gerade nicht geladen werden.');
+              })
+              .finally(() => {
+                if (!disposed) {
+                  setLift({ shut: false, down: true });
+                  setTimeout(() => { if (!disposed) setLift(null); }, 900);
+                }
+              });
+          } else {
+            go();
+          }
+        };
+
         actionsRef.current.openArtById = (id: string) => {
           const found = artworksSys?.paintings.find((p) => p.art.id === id);
           if (found) openArtwork(found.art);
@@ -1253,7 +1302,7 @@ export default function Museum() {
         stateRef.current.minimap = next;
         setMinimapOpen(next);
         if (next && document.pointerLockElement) document.exitPointerLock?.();
-        setMinimapFloor(stateRef.current.playerY >= DIMENSIONS.MEZZ_Y * 0.55 ? 1 : 0);
+        setMinimapFloor(isBelow(stateRef.current.playerY) ? -1 : stateRef.current.playerY >= DIMENSIONS.MEZZ_Y * 0.55 ? 1 : 0);
       }
       if (k === 'f' && stateRef.current.entered) {
         const next = !stateRef.current.search;
@@ -1868,7 +1917,7 @@ export default function Museum() {
 
   const mapX = (wx: number) => (wx + 56) * 4;
   const mapY = (wz: number) => (wz + 40) * 4;
-  const activeFloor: 0 | 1 = player2D.y >= DIMENSIONS.MEZZ_Y * 0.55 ? 1 : 0;
+  const activeFloor: -1 | 0 | 1 = isBelow(player2D.y) ? -1 : player2D.y >= DIMENSIONS.MEZZ_Y * 0.55 ? 1 : 0;
 
   return (
     <main className="kh-shell">
@@ -2058,7 +2107,7 @@ export default function Museum() {
                 }}
                 title="Grossen Grundriss öffnen (M)"
               >
-                <span className="kh-corner-floor">{zone.id === 'depot' || zone.id === 'studio' || zone.id === 'cabinet' ? 'UG · −9 m' : activeFloor === 0 ? 'EG · 0 m' : 'OG · +5.6 m'}</span>
+                <span className="kh-corner-floor">{activeFloor === -1 ? 'UG · −9 m' : activeFloor === 0 ? 'EG · 0 m' : 'OG · +5.6 m'}</span>
                 <span className="kh-corner-expand">Grundriss ↗</span>
               </button>
               <button
@@ -2082,44 +2131,78 @@ export default function Museum() {
               >
                 <rect x="0" y="-80" width="448" height="72" fill="#3a546d" opacity="0.5" />
                 <text x="115" y="-58" textAnchor="middle" className="kh-corner-label" style={{ fill: '#dbe8f5' }}>ALPENSEE</text>
+                {/* Lake Island Pavilion silhouette */}
+                <g transform="translate(362, -52)">
+                  <ellipse cx="0" cy="0" rx="22" ry="12" fill="#4f6d4a" opacity="0.88" />
+                  <rect x="-5" y="-4" width="10" height="8" fill="#8f7354" stroke="#e8decb" strokeWidth="0.8" />
+                  <text x="0" y="21" textAnchor="middle" className="kh-corner-label" style={{ fill: '#dbe8f5', fontSize: '7px' }}>INSEL</text>
+                </g>
                 {/* North Terrace & Wooden Pier */}
                 <rect x={mapX(-17.4)} y={mapY(-48.3)} width={34.8 * 4} height={11.3 * 4} fill="#b9b2a4" opacity="0.85" />
+                <rect x={mapX(12.1)} y={mapY(-40.2)} width={3.6 * 4} height={2.1 * 4} fill="#5b4634" stroke="#d4af68" strokeWidth="0.9" />
                 <rect x={mapX(-2.5)} y={mapY(-63.5)} width={5.0 * 4} height={15.2 * 4} fill="#8a6d4e" />
                 {/* South Forecourt Plaza & Fountain */}
-                <rect x={mapX(-21.0)} y={mapY(25.0)} width={42.0 * 4} height={20.0 * 4} fill="#a8a296" opacity="0.72" />
-                <circle cx={mapX(0)} cy={mapY(38.5)} r={3.2 * 4} fill="#4d7a8c" />
+                <rect x={mapX(-21.0)} y={mapY(25.0)} width={42.0 * 4} height={20.0 * 4} fill="#a8a296" opacity={activeFloor === -1 ? '0.28' : '0.72'} />
+                <circle cx={mapX(0)} cy={mapY(38.5)} r={3.2 * 4} fill="#4d7a8c" opacity={activeFloor === -1 ? '0.35' : '1'} />
                 {/* WC Temple & Discovered Secret Vault */}
-                <rect x={mapX(8.5)} y={mapY(17.0)} width={9.0 * 4} height={7.8 * 4} fill="#4a5866" stroke="#c9a667" strokeWidth="1.5" />
-                {vaultFound && (
+                <rect x={mapX(8.5)} y={mapY(17.0)} width={9.0 * 4} height={7.8 * 4} fill="#4a5866" stroke="#c9a667" strokeWidth="1.5" opacity={activeFloor === -1 ? '0.25' : '1'} />
+                {vaultFound && activeFloor !== -1 && (
                   <rect x={mapX(-17.5)} y={mapY(17.0)} width={9.0 * 4} height={7.8 * 4} fill="#3d3018" stroke="#f0c869" strokeWidth="2" />
                 )}
                 <g transform="translate(0, 12)">
-                  {/* Helvetia */}
-                  <rect x={mapX(-54)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#e8e2d6" stroke="#8a7e6e" strokeWidth="2" />
-                  <rect x={mapX(-42)} y={mapY(-13)} width={12 * 4} height={14 * 4} fill="#a8c298" stroke="#4d6045" strokeWidth="1.5" />
-                  {/* Oneiric */}
-                  <rect x={mapX(18)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#1f242e" stroke="#b49257" strokeWidth="2" />
-                  <rect x={mapX(30)} y={mapY(-13)} width={12 * 4} height={14 * 4} fill="#0c1220" stroke="#c3a46e" strokeWidth="1.5" />
-                  {activeFloor === 0 ? (
+                  {activeFloor === -1 ? (
                     <>
-                      <rect x={mapX(-10)} y={mapY(-37)} width={20 * 4} height={27 * 4} fill="#e2dbd0" stroke="#8a7e6e" />
-                      <rect x={mapX(-13.7)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#c8bdaa" />
-                      <rect x={mapX(10.3)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#c8bdaa" />
-                      <rect x={mapX(-8.5)} y={mapY(16)} width={17 * 4} height={9 * 4} fill="#dad2c4" stroke="#8a7e6e" />
-                      <circle cx={mapX(0)} cy={mapY(0)} r={16.8 * 4} fill="#e2dbd0" stroke="#8a7e6e" strokeWidth="2" />
-                      <rect x={mapX(-19.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#e2dbd0" />
-                      <rect x={mapX(15.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#7e7971" />
-                      <rect x={mapX(-4.4)} y={mapY(14.5)} width={8.8 * 4} height={3.5 * 4} fill="#e2dbd0" />
-                      <rect x={mapX(-9.5)} y={mapY(-14)} width={19 * 4} height={4 * 4} fill="#e2dbd0" />
-                      <circle cx={mapX(0)} cy={mapY(0)} r={4.8 * 4} fill="#6b93a3" stroke="#5b5042" />
+                      {/* Ghosted ground-floor footprint for orientation */}
+                      <rect x={mapX(-54)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#e8e2d6" opacity="0.12" stroke="#8a7e6e" strokeWidth="1" />
+                      <rect x={mapX(18)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#1f242e" opacity="0.22" stroke="#b49257" strokeWidth="1" />
+                      <circle cx={mapX(0)} cy={mapY(0)} r={16.8 * 4} fill="#e2dbd0" opacity="0.12" stroke="#8a7e6e" strokeWidth="1" />
+                      {/* Sammlerkabinett */}
+                      <rect x={mapX(CABINET.x)} y={mapY(CABINET.z)} width={CABINET.w * 4} height={CABINET.d * 4} fill="#766047" stroke="#d4af68" strokeWidth="2" />
+                      <rect x={mapX(CABINET.x + 2.3)} y={mapY(CABINET.z + 2.2)} width={3.4 * 4} height={2.6 * 4} fill="#dbe8f5" opacity="0.45" />
+                      {/* Connecting passage */}
+                      <rect x={mapX(CABINET.x + CABINET_DOOR_SPEC.x0)} y={mapY(CABINET.z + CABINET.d)} width={(CABINET_DOOR_SPEC.x1 - CABINET_DOOR_SPEC.x0) * 4} height={0.8 * 4 + 2} fill="#5e574d" />
+                      {/* Schaulager & Restaurierungsatelier */}
+                      <rect x={mapX(DEPOT.x)} y={mapY(DEPOT.z)} width={DEPOT.w * 4} height={DEPOT.d * 4} fill="#394047" stroke="#b9c0c7" strokeWidth="2" />
+                      <rect x={mapX(DEPOT.x)} y={mapY(DEPOT.z)} width={PARTITION * 4} height={DEPOT.d * 4} fill="#4d555e" />
+                      <line x1={mapX(DEPOT.x + PARTITION)} y1={mapY(DEPOT.z)} x2={mapX(DEPOT.x + PARTITION)} y2={mapY(DEPOT.z + 3.95)} stroke="#d4af68" strokeWidth="1.8" />
+                      <line x1={mapX(DEPOT.x + PARTITION)} y1={mapY(DEPOT.z + 6.45)} x2={mapX(DEPOT.x + PARTITION)} y2={mapY(DEPOT.z + DEPOT.d)} stroke="#d4af68" strokeWidth="1.8" />
+                      {Array.from({ length: RACK.count }, (_, ri) => (
+                        <line key={ri} x1={mapX(DEPOT.x + RACK.x(ri))} y1={mapY(DEPOT.z + RACK.z0)} x2={mapX(DEPOT.x + RACK.x(ri))} y2={mapY(DEPOT.z + RACK.z1)} stroke="#cfd6dc" strokeWidth="1.1" />
+                      ))}
+                      {/* South shelves & Lift shaft */}
+                      <rect x={mapX(DEPOT.x + 8.2)} y={mapY(DEPOT.z + 10.0)} width={11.0 * 4} height={0.9 * 4} fill="#8c6a43" />
+                      <rect x={mapX(DEPOT.x + DEPOT.w - 0.5)} y={mapY(DEPOT.z + LIFT.z - LIFT.w / 2)} width={0.9 * 4} height={LIFT.w * 4} fill="#d4af68" />
                     </>
                   ) : (
                     <>
-                      <rect x={mapX(-18.2)} y={mapY(-26.2)} width={36.4 * 4} height={4.2 * 4} fill="#d7cebe" stroke="#7d7261" />
-                      <path
-                        d={`M ${mapX(-16.8)} ${mapY(-5)} A ${16.8 * 4} ${16.8 * 4} 0 0 0 ${mapX(16.8)} ${mapY(-5)} L ${mapX(12.3)} ${mapY(-5)} A ${12.3 * 4} ${12.3 * 4} 0 0 1 ${mapX(-12.3)} ${mapY(-5)} Z`}
-                        fill="#d7cebe" stroke="#7d7261"
-                      />
+                      {/* Helvetia */}
+                      <rect x={mapX(-54)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#e8e2d6" stroke="#8a7e6e" strokeWidth="2" />
+                      <rect x={mapX(-42)} y={mapY(-13)} width={12 * 4} height={14 * 4} fill="#a8c298" stroke="#4d6045" strokeWidth="1.5" />
+                      {/* Oneiric */}
+                      <rect x={mapX(18)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#1f242e" stroke="#b49257" strokeWidth="2" />
+                      <rect x={mapX(30)} y={mapY(-13)} width={12 * 4} height={14 * 4} fill="#0c1220" stroke="#c3a46e" strokeWidth="1.5" />
+                      {activeFloor === 0 ? (
+                        <>
+                          <rect x={mapX(-10)} y={mapY(-37)} width={20 * 4} height={27 * 4} fill="#e2dbd0" stroke="#8a7e6e" />
+                          <rect x={mapX(-13.7)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#c8bdaa" />
+                          <rect x={mapX(10.3)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#c8bdaa" />
+                          <rect x={mapX(-8.5)} y={mapY(16)} width={17 * 4} height={9 * 4} fill="#dad2c4" stroke="#8a7e6e" />
+                          <circle cx={mapX(0)} cy={mapY(0)} r={16.8 * 4} fill="#e2dbd0" stroke="#8a7e6e" strokeWidth="2" />
+                          <rect x={mapX(-19.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#e2dbd0" />
+                          <rect x={mapX(15.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#7e7971" />
+                          <rect x={mapX(-4.4)} y={mapY(14.5)} width={8.8 * 4} height={3.5 * 4} fill="#e2dbd0" />
+                          <rect x={mapX(-9.5)} y={mapY(-14)} width={19 * 4} height={4 * 4} fill="#e2dbd0" />
+                          <circle cx={mapX(0)} cy={mapY(0)} r={4.8 * 4} fill="#6b93a3" stroke="#5b5042" />
+                        </>
+                      ) : (
+                        <>
+                          <rect x={mapX(-18.2)} y={mapY(-26.2)} width={36.4 * 4} height={4.2 * 4} fill="#d7cebe" stroke="#7d7261" />
+                          <path
+                            d={`M ${mapX(-16.8)} ${mapY(-5)} A ${16.8 * 4} ${16.8 * 4} 0 0 0 ${mapX(16.8)} ${mapY(-5)} L ${mapX(12.3)} ${mapY(-5)} A ${12.3 * 4} ${12.3 * 4} 0 0 1 ${mapX(-12.3)} ${mapY(-5)} Z`}
+                            fill="#d7cebe" stroke="#7d7261"
+                          />
+                        </>
+                      )}
                     </>
                   )}
                   {/* Subtle FOV vision cone + player directional arrow */}
@@ -2445,7 +2528,7 @@ export default function Museum() {
         </div>
       )}
 
-      {/* Full Interactive Two-Level Architectural Floorplan Modal */}
+      {/* Full Interactive Three-Level Architectural Floorplan Modal */}
       {entered && minimapOpen && !selectedArt && (
         <div
           className="kh-minimap-backdrop"
@@ -2461,6 +2544,9 @@ export default function Museum() {
                 <h2>Architektur-Grundriss</h2>
               </div>
               <div className="kh-floor-tabs">
+                <button className={minimapFloor === -1 ? 'is-active' : ''} onClick={() => setMinimapFloor(-1)}>
+                  Untergeschoss (−9 m)
+                </button>
                 <button className={minimapFloor === 0 ? 'is-active' : ''} onClick={() => setMinimapFloor(0)}>
                   Erdgeschoss (0 m)
                 </button>
@@ -2480,69 +2566,122 @@ export default function Museum() {
               </div>
             </div>
 
-            <svg viewBox="0 0 448 280" className="kh-map-svg">
-              <rect x="0" y="0" width="448" height="20" fill="#46627a" opacity="0.55" />
-              <text x="224" y="13.5" textAnchor="middle" className="kh-map-label-sm" style={{ fill: '#e8f1f8' }}>
-                ALPENPANORAMA &amp; SEE
+            <svg viewBox="0 -82 448 424" className="kh-map-svg">
+              <rect x="0" y="-82" width="448" height="104" fill="#46627a" opacity="0.55" />
+              <text x="190" y="-64" textAnchor="middle" className="kh-map-label-sm" style={{ fill: '#e8f1f8' }}>
+                {minimapFloor === -1 ? 'UNTERGESCHOSS · −9 M UNTER DER EINGANGSHALLE' : 'ALPENPANORAMA & SEE'}
               </text>
-              <g transform="translate(0, 12)">
-                <rect x={mapX(-54)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#ede7dc" stroke="#8a7e6e" strokeWidth="1.5" />
-                <rect x={mapX(-42)} y={mapY(-13)} width={12 * 4} height={14 * 4} fill="#b7cba9" stroke="#53664b" strokeWidth="1.2" />
-                <text x={mapX(-36)} y={mapY(-5.5)} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#273425' }}>LICHTHOF</text>
-                <rect x={mapX(18)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#1d222b" stroke="#b49257" strokeWidth="1.5" />
-                <rect x={mapX(30)} y={mapY(-13)} width={12 * 4} height={14 * 4} fill="#0c1220" stroke="#c3a46e" strokeWidth="1.2" />
-                <text x={mapX(36)} y={mapY(-5.5)} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#ebd5a7' }}>SPIEGEL</text>
-
-                {minimapFloor === 0 ? (
+              {minimapFloor !== -1 && (
+                <g transform="translate(362, -52)">
+                  <ellipse cx="0" cy="0" rx="22" ry="9" fill="#53724d" opacity="0.9" />
+                  <rect x="-4" y="-3" width="8" height="6" fill="#8f7354" stroke="#efe6d5" strokeWidth="0.7" />
+                  <text x="39" y="3" textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#e8f1f8' }}>INSEL</text>
+                </g>
+              )}
+              <g transform="translate(0, 18)">
+                {minimapFloor === -1 ? (
                   <>
-                    <rect x={mapX(-10)} y={mapY(-37)} width={20 * 4} height={27 * 4} fill="#e5dfd5" stroke="#8a7e6e" />
-                    <rect x={mapX(-13.7)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#cfc4b0" stroke="#7d7261" />
-                    <rect x={mapX(10.3)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#cfc4b0" stroke="#7d7261" />
-                    <rect x={mapX(-8.5)} y={mapY(16)} width={17 * 4} height={9 * 4} fill="#dcd4c6" stroke="#8a7e6e" />
-                    <circle cx={mapX(0)} cy={mapY(0)} r={16.8 * 4} fill="#e5dfd5" stroke="#8a7e6e" strokeWidth="1.5" />
-                    <rect x={mapX(-19.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#e5dfd5" />
-                    <rect x={mapX(15.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#7e7971" />
-                    <rect x={mapX(-4.4)} y={mapY(14.5)} width={8.8 * 4} height={3.5 * 4} fill="#e5dfd5" />
-                    <rect x={mapX(-9.5)} y={mapY(-14)} width={19 * 4} height={4 * 4} fill="#e5dfd5" />
-                    <circle cx={mapX(0)} cy={mapY(0)} r={4.8 * 4} fill="#769aa8" stroke="#645848" />
+                    {/* Ghosted upper footprint for spatial orientation */}
+                    <rect x={mapX(-54)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#ede7dc" opacity="0.1" stroke="#8a7e6e" strokeWidth="1" strokeDasharray="4 3" />
+                    <rect x={mapX(18)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#1d222b" opacity="0.22" stroke="#b49257" strokeWidth="1" strokeDasharray="4 3" />
+                    <circle cx={mapX(0)} cy={mapY(0)} r={16.8 * 4} fill="#e5dfd5" opacity="0.08" stroke="#8a7e6e" strokeWidth="1" strokeDasharray="4 3" />
+                    {/* Sammlerkabinett */}
+                    <rect x={mapX(CABINET.x)} y={mapY(CABINET.z)} width={CABINET.w * 4} height={CABINET.d * 4} fill="#766047" stroke="#d4af68" strokeWidth="1.8" />
+                    <rect x={mapX(CABINET.x + 2.3)} y={mapY(CABINET.z + 2.2)} width={3.4 * 4} height={2.6 * 4} fill="#dbe8f5" opacity="0.35" stroke="#c9d9e8" strokeWidth="0.7" />
+                    <rect x={mapX(CABINET.x + 3.0)} y={mapY(CABINET.z + 3.05)} width={2.0 * 4} height={0.9 * 4} fill="#a89477" />
+                    <text x={mapX(CABINET.x + CABINET.w / 2)} y={mapY(CABINET.z + 1.5)} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#f6efe2' }}>KABINETT</text>
+                    {/* Connecting door passage */}
+                    <rect x={mapX(CABINET.x + CABINET_DOOR_SPEC.x0)} y={mapY(CABINET.z + CABINET.d)} width={(CABINET_DOOR_SPEC.x1 - CABINET_DOOR_SPEC.x0) * 4} height={0.9 * 4} fill="#665846" />
+                    {/* Schaulager & Restaurierungsatelier */}
+                    <rect x={mapX(DEPOT.x)} y={mapY(DEPOT.z)} width={DEPOT.w * 4} height={DEPOT.d * 4} fill="#363c44" stroke="#b9c0c7" strokeWidth="1.8" />
+                    <rect x={mapX(DEPOT.x)} y={mapY(DEPOT.z)} width={PARTITION * 4} height={DEPOT.d * 4} fill="#4a535d" />
+                    {/* Glass partition wall with central doorway */}
+                    <line x1={mapX(DEPOT.x + PARTITION)} y1={mapY(DEPOT.z)} x2={mapX(DEPOT.x + PARTITION)} y2={mapY(DEPOT.z + 3.95)} stroke="#d4af68" strokeWidth="1.8" />
+                    <line x1={mapX(DEPOT.x + PARTITION)} y1={mapY(DEPOT.z + 6.45)} x2={mapX(DEPOT.x + PARTITION)} y2={mapY(DEPOT.z + DEPOT.d)} stroke="#d4af68" strokeWidth="1.8" />
+                    {/* 14 sliding painting racks */}
+                    {Array.from({ length: RACK.count }, (_, ri) => (
+                      <line key={ri} x1={mapX(DEPOT.x + RACK.x(ri))} y1={mapY(DEPOT.z + RACK.z0)} x2={mapX(DEPOT.x + RACK.x(ri))} y2={mapY(DEPOT.z + RACK.z1)} stroke="#d7dee5" strokeWidth="1.2" />
+                    ))}
+                    {/* Studio table, easel, south heavy shelves, plan chests & lift shaft */}
+                    <rect x={mapX(DEPOT.x + 2.5)} y={mapY(DEPOT.z + 6.75)} width={2.5 * 4} height={1.2 * 4} fill="#7d6447" />
+                    <rect x={mapX(DEPOT.x + 0.72)} y={mapY(DEPOT.z + 4.5)} width={0.4 * 4} height={1.4 * 4} fill="#d4af68" />
+                    <rect x={mapX(DEPOT.x + 8.2)} y={mapY(DEPOT.z + 10.0)} width={11.0 * 4} height={0.9 * 4} fill="#8f6b42" />
+                    <rect x={mapX(DEPOT.x + 9.4)} y={mapY(DEPOT.z + 7.95)} width={2.73 * 4} height={0.9 * 4} fill="#50666e" />
+                    <rect x={mapX(DEPOT.x + DEPOT.w - 0.5)} y={mapY(DEPOT.z + LIFT.z - LIFT.w / 2)} width={0.9 * 4} height={LIFT.w * 4} fill="#d4af68" />
+                    <text x={mapX(DEPOT.x + DEPOT.w + 3.2)} y={mapY(DEPOT.z + LIFT.z + 0.6)} textAnchor="start" className="kh-map-label-xs" style={{ fill: '#d4af68' }}>LIFT</text>
                   </>
                 ) : (
                   <>
-                    <rect x={mapX(-18.2)} y={mapY(-26.2)} width={36.4 * 4} height={4.2 * 4} fill="#d7cebe" stroke="#7d7261" />
-                    <path
-                      d={`M ${mapX(-16.8)} ${mapY(-5)} A ${16.8 * 4} ${16.8 * 4} 0 0 0 ${mapX(16.8)} ${mapY(-5)} L ${mapX(12.3)} ${mapY(-5)} A ${12.3 * 4} ${12.3 * 4} 0 0 1 ${mapX(-12.3)} ${mapY(-5)} Z`}
-                      fill="#d7cebe" stroke="#7d7261"
-                    />
-                    <text x={mapX(0)} y={mapY(-23.2)} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#222624' }}>SKYBRIDGE</text>
+                    <rect x={mapX(-54)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#ede7dc" stroke="#8a7e6e" strokeWidth="1.5" />
+                    <rect x={mapX(-42)} y={mapY(-13)} width={12 * 4} height={14 * 4} fill="#b7cba9" stroke="#53664b" strokeWidth="1.2" />
+                    <text x={mapX(-36)} y={mapY(-5.5)} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#273425' }}>LICHTHOF</text>
+                    <rect x={mapX(18)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#1d222b" stroke="#b49257" strokeWidth="1.5" />
+                    <rect x={mapX(30)} y={mapY(-13)} width={12 * 4} height={14 * 4} fill="#0c1220" stroke="#c3a46e" strokeWidth="1.2" />
+                    <text x={mapX(36)} y={mapY(-5.5)} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#ebd5a7' }}>SPIEGEL</text>
+
+                    {minimapFloor === 0 ? (
+                      <>
+                        <rect x={mapX(-17.4)} y={mapY(-48.3)} width={34.8 * 4} height={11.3 * 4} fill="#b9b2a4" opacity="0.62" />
+                        <rect x={mapX(-2.5)} y={mapY(-63.5)} width={5.0 * 4} height={15.2 * 4} fill="#8a6d4e" />
+                        <rect x={mapX(12.1)} y={mapY(-40.2)} width={3.6 * 4} height={2.1 * 4} fill="#5b4634" stroke="#d4af68" strokeWidth="0.9" />
+                        <rect x={mapX(-10)} y={mapY(-37)} width={20 * 4} height={27 * 4} fill="#e5dfd5" stroke="#8a7e6e" />
+                        <rect x={mapX(-13.7)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#cfc4b0" stroke="#7d7261" />
+                        <rect x={mapX(10.3)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#cfc4b0" stroke="#7d7261" />
+                        <rect x={mapX(-8.5)} y={mapY(16)} width={17 * 4} height={9 * 4} fill="#dcd4c6" stroke="#8a7e6e" />
+                        <circle cx={mapX(0)} cy={mapY(0)} r={16.8 * 4} fill="#e5dfd5" stroke="#8a7e6e" strokeWidth="1.5" />
+                        <rect x={mapX(-19.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#e5dfd5" />
+                        <rect x={mapX(15.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#7e7971" />
+                        <rect x={mapX(-4.4)} y={mapY(14.5)} width={8.8 * 4} height={3.5 * 4} fill="#e5dfd5" />
+                        <rect x={mapX(-9.5)} y={mapY(-14)} width={19 * 4} height={4 * 4} fill="#e5dfd5" />
+                        <circle cx={mapX(0)} cy={mapY(0)} r={4.8 * 4} fill="#769aa8" stroke="#645848" />
+                      </>
+                    ) : (
+                      <>
+                        <rect x={mapX(-18.2)} y={mapY(-26.2)} width={36.4 * 4} height={4.2 * 4} fill="#d7cebe" stroke="#7d7261" />
+                        <path
+                          d={`M ${mapX(-16.8)} ${mapY(-5)} A ${16.8 * 4} ${16.8 * 4} 0 0 0 ${mapX(16.8)} ${mapY(-5)} L ${mapX(12.3)} ${mapY(-5)} A ${12.3 * 4} ${12.3 * 4} 0 0 1 ${mapX(-12.3)} ${mapY(-5)} Z`}
+                          fill="#d7cebe" stroke="#7d7261"
+                        />
+                        <text x={mapX(0)} y={mapY(-23.2)} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#222624' }}>SKYBRIDGE</text>
+                      </>
+                    )}
                   </>
                 )}
 
                 {LANDMARKS.filter((lm) => lm.floor === minimapFloor).map((lm) => {
-                  const ly = lm.id === 'helvetia-gf' || lm.id === 'entry' || lm.id === 'oneiric-gf'
+                  const ly = lm.id === 'helvetia-gf' || lm.id === 'entry' || lm.id === 'oneiric-gf' || lm.id === 'cabinet' || lm.id === 'seecafe'
                     ? mapY(lm.pos[2]) - 10
-                    : mapY(lm.pos[2]) + 14;
+                    : lm.id === 'depot'
+                      ? mapY(lm.pos[2]) + 28
+                      : mapY(lm.pos[2]) + 14;
                   const lx =
                     lm.id === 'stairs-w' ? mapX(lm.pos[0]) + 28 :
                     lm.id === 'oneiric-gf' ? mapX(lm.pos[0]) + 24 :
                     lm.id === 'courtyard' ? mapX(lm.pos[0]) - 18 :
+                    lm.id === 'studio' ? mapX(lm.pos[0]) - 16 :
+                    lm.id === 'cabinet' ? mapX(lm.pos[0]) + 12 :
+                    lm.id === 'seecafe' ? mapX(lm.pos[0]) + 18 :
                     mapX(lm.pos[0]);
                   const labelText =
                     lm.id === 'oneiric-gf' ? 'Spiegelhalle' :
                     lm.id === 'courtyard' ? 'Lichthof' :
                     lm.id === 'stairs-w' ? 'Treppe' :
+                    lm.id === 'studio' ? 'Atelier' :
+                    lm.id === 'cabinet' ? 'Kabinett' :
                     lm.label;
+                  const isLightLabel = minimapFloor === -1 || lm.pos[0] > 18 || lm.id === 'wc-temple' || lm.id === 'seecafe' || lm.id === 'lake-pier';
                   return (
                     <g
                       key={lm.id}
                       className="kh-map-pin"
                       onClick={() => {
-                        actionsRef.current.teleport?.(lm.pos, lm.lookAt);
+                        actionsRef.current.teleportToLandmark?.(lm);
                         stateRef.current.minimap = false;
                         setMinimapOpen(false);
                       }}
                     >
                       <circle cx={mapX(lm.pos[0])} cy={mapY(lm.pos[2])} r="5.5" fill="#a8844c" stroke="#fff" strokeWidth="1.4" />
-                      <text x={lx} y={ly} textAnchor="middle" className="kh-map-pin-label" fill={lm.pos[0] > 18 || lm.id === 'wc-temple' ? '#f1e7d5' : '#222624'}>
+                      <text x={lx} y={ly} textAnchor="middle" className="kh-map-pin-label" fill={isLightLabel ? '#f1e7d5' : '#222624'}>
                         {labelText}
                       </text>
                     </g>
@@ -2563,7 +2702,7 @@ export default function Museum() {
                 <button
                   key={lm.id}
                   onClick={() => {
-                    actionsRef.current.teleport?.(lm.pos, lm.lookAt);
+                    actionsRef.current.teleportToLandmark?.(lm);
                     stateRef.current.minimap = false;
                     setMinimapOpen(false);
                   }}
