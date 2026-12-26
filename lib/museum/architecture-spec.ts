@@ -282,7 +282,10 @@ export const FURNITURE: FurnitureSpec[] = (() => {
   add('desk-chair', 5.9, 0.024, 17.35, 0.5, 'shared');
   add('umbrella-stand', -3.9, 0, 24.2, 0, 'shared');
   for (const s of [-1, 1]) {
-    for (const z of [18.2, 23.8]) add(z > 20 ? 'pot' : 'plant', s * 7.2, 0, z > 20 && s > 0 ? 22.0 : z, s * 5 + z * 0.3, 'shared', { variant: s < 0 ? 1 : 2 });
+    for (const z of [18.2, 23.8]) {
+      const pz = z > 20 && s > 0 ? 22.0 : z < 20 && s < 0 ? 16.95 : z;
+      add(z > 20 ? 'pot' : 'plant', s * 7.2, 0, pz, s * 5 + z * 0.3, 'shared', { variant: s < 0 ? 1 : 2 });
+    }
     // Rotunda: trees between the columns, a reading corner either side of the entrance
     add('tree', s * 13.3, 0, 7.0, s, 'shared');
     add('rug', s * 7.6, 0, 13.0, -s * 0.52, 'shared', { variant: s < 0 ? 1 : 2, w: 2.6, d: 2.1 });

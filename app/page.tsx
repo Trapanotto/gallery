@@ -2691,7 +2691,9 @@ export default function Museum() {
                   <>
                     <rect x={mapX(-54)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#ede7dc" stroke="#8a7e6e" strokeWidth="1.5" />
                     <rect x={mapX(-42)} y={mapY(-13)} width={12 * 4} height={14 * 4} fill="#b7cba9" stroke="#53664b" strokeWidth="1.2" />
-                    <text x={mapX(-36)} y={mapY(-5.5)} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#273425' }}>LICHTHOF</text>
+                    {minimapFloor === 1 && (
+                      <text x={mapX(-36)} y={mapY(-5.5)} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#273425' }}>LICHTHOF</text>
+                    )}
                     <rect x={mapX(18)} y={mapY(-28)} width={36 * 4} height={42 * 4} fill="#1d222b" stroke="#b49257" strokeWidth="1.5" />
                     <rect x={mapX(30)} y={mapY(-13)} width={12 * 4} height={14 * 4} fill="#0c1220" stroke="#c3a46e" strokeWidth="1.2" />
                     <text x={mapX(36)} y={mapY(-5.5)} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#ebd5a7' }}>SPIEGEL</text>
@@ -2713,7 +2715,7 @@ export default function Museum() {
                         <rect x={mapX(10.3)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#cfc4b0" stroke="#7d7261" />
                         <rect x={mapX(-8.5)} y={mapY(16)} width={17 * 4} height={9 * 4} fill="#dcd4c6" stroke="#8a7e6e" />
                         <rect x={mapX(LIFT_ABOVE.x - 0.45)} y={mapY(LIFT_ABOVE.z - 0.65)} width={0.9 * 4} height={1.3 * 4} fill="#d4af68" />
-                        <text x={mapX(LIFT_ABOVE.x - 1.1)} y={mapY(LIFT_ABOVE.z) + 1.5} textAnchor="end" className="kh-map-label-xs" style={{ fill: '#6b4f20', fontSize: '5px' }}>LIFT</text>
+                        <text x={mapX(LIFT_ABOVE.x - 0.15)} y={mapY(LIFT_ABOVE.z) + 7.2} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#6b4f20', fontSize: '5px' }}>LIFT</text>
                         <circle cx={mapX(0)} cy={mapY(0)} r={16.8 * 4} fill="#e5dfd5" stroke="#8a7e6e" strokeWidth="1.5" />
                         <rect x={mapX(-19.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#e5dfd5" />
                         <rect x={mapX(15.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#7e7971" />
@@ -2748,11 +2750,11 @@ export default function Museum() {
                         : lm.id === 'rotunda-balcony'
                           ? mapY(lm.pos[2]) + 15
                           : lm.id === 'courtyard'
-                            ? mapY(lm.pos[2]) + 13
+                            ? mapY(lm.pos[2]) - 10
                             : lm.id === 'wc-temple'
                               ? mapY(lm.pos[2]) + 11.5
                               : lm.id === 'south-plaza'
-                                ? mapY(lm.pos[2]) + 11
+                                ? mapY(lm.pos[2]) - 9
                                 : mapY(lm.pos[2]) + 14;
                   const lx = isUG
                     ? lm.id === 'cabinet'
@@ -2766,7 +2768,7 @@ export default function Museum() {
                       lm.id === 'helvetia-upper' ? mapX(lm.pos[0]) - 22 :
                       lm.id === 'courtyard' ? mapX(lm.pos[0]) :
                       lm.id === 'wc-temple' ? mapX(13.2) :
-                      lm.id === 'south-plaza' ? mapX(lm.pos[0]) + 4 :
+                      lm.id === 'south-plaza' ? mapX(lm.pos[0]) + 10 :
                       lm.id === 'seecafe' ? mapX(lm.pos[0]) + 18 :
                       mapX(lm.pos[0]);
                   const labelText =

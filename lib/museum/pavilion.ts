@@ -278,22 +278,34 @@ export function createPavilion(outdoor: OutdoorUniforms, compact: boolean) {
   paper.width = 512; paper.height = 640;
   const paperTex = track(new THREE.CanvasTexture(paper));
   paperTex.colorSpace = THREE.SRGBColorSpace;
+  paperTex.anisotropy = 8;
   shared.tPaper.value = paperTex;
   shared.tPicture.value = paperTex;
   let entry: GuestEntry | null = null;
   const write = (art: ArtItem | null) => {
     const c = paper.getContext('2d')!;
-    c.fillStyle = '#efe9db'; c.fillRect(0, 0, 512, 640);
-    c.fillStyle = '#2b2723'; c.textAlign = 'left';
+    c.fillStyle = '#f5efe2'; c.fillRect(0, 0, 512, 320);
+    c.strokeStyle = '#9a8462'; c.lineWidth = 4; c.strokeRect(14, 14, 484, 292);
+    c.fillStyle = '#9e7b44'; c.fillRect(36, 36, 72, 6);
+    c.fillStyle = '#5c4b32'; c.textAlign = 'left'; c.font = '700 21px Arial, sans-serif';
+    c.fillText('BILD DES TAGES · SEEPAVILLON', 36, 72);
     if (art) {
+      c.fillStyle = '#14110e'; c.font = '700 46px Georgia, serif';
       const words = art.title.split(' ');
-      let line = '', y = 66;
-      c.font = '600 40px Georgia, serif';
-      for (const w of words) { if (c.measureText(`${line} ${w}`).width > 440) { c.fillText(line, 36, y); y += 46; line = w; } else line = line ? `${line} ${w}` : w; }
-      c.fillText(line, 36, y);
-      c.fillStyle = '#7a6d5c'; c.font = '26px Arial, sans-serif';
-      c.fillText('Bild des Tages', 36, y + 56);
-      c.fillText(new Date().toLocaleDateString('de-CH', { day: 'numeric', month: 'long', year: 'numeric' }), 36, y + 92);
+      let line = '', y = 132;
+      for (const w of words) {
+        if (line && c.measureText(`${line} ${w}`).width > 436) {
+          c.fillText(line, 36, y);
+          y += 50;
+          line = w;
+          if (y > 232) break;
+        } else {
+          line = line ? `${line} ${w}` : w;
+        }
+      }
+      if (y <= 232 && line) c.fillText(line, 36, y);
+      c.fillStyle = '#3d342a'; c.font = '600 24px Georgia, serif';
+      c.fillText(new Date().toLocaleDateString('de-CH', { day: 'numeric', month: 'long', year: 'numeric' }), 36, 276);
     }
     // The open guest book in the lower half
     c.fillStyle = '#e9e1cf'; c.fillRect(0, 320, 512, 320);

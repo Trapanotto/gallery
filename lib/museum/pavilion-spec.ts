@@ -149,7 +149,7 @@ export function pavilionFloor(wx: number, wz: number, pad = 0): number | null {
   if (inside(-2.6 - p, -1.7 + p, 1.95 - p, 2.85 + p)) return null; // guest book
   if (inside(-2.5 - p, -0.1 + p, 3.3, 3.85 + p * 0.6)) return null;
   if (inside(-2.9 + p, 2.9 - p, -3.9 + p, 3.1 - p)) return 0;
-  if (inside(DOOR.x[0] + p * 0.7, DOOR.x[1] - p * 0.7, 2.6, 3.9)) return 0;
+  if (inside(DOOR.x[0] + p * 0.35, DOOR.x[1] - p * 0.35, 2.5, 4.05)) return 0;
   if (inside(-3.4, 3.4, 3.36 + p, 4.9)) return Math.abs(Math.abs(x) - 3.3) < 0.1 + p && z > 4.4 - p ? null : 0;
   if (inside(-3.3 - p, 3.3 + p, -4.3 - p, 3.5 + p)) return null; // walls
   if (inside(-0.5, 2.9, 4.8, 5.4)) return -0.2;

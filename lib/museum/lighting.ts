@@ -441,7 +441,7 @@ export function createLightingSystem(
   // Dedicated low plinth fill on the Oneiric SE vitrine (shifted clear of right-wall rose frame!)
   addPoint('#ffdfb5', 18, 14, 43.5, 1.75, 6.0, 1.65);
   // Secondary soft vault flank bounce so Secret Vault walls show rich stone depth (no harsh orb!)
-  addPoint('#ffdfa8', 14, 16, -11.2, 3.6, 20.9, 1.5);
+  addPoint('#ffdfa8', 7.5, 16, -11.2, 3.6, 20.9, 1.6);
 
   // Subtle warm-neutral uplight fills under Oneiric GF perimeter + rebalanced lateral partition flank bounce (secondary lights toggle on Mid/Mobile!)
   const secondaryFillLights: THREE.PointLight[] = [];
@@ -451,7 +451,7 @@ export function createLightingSystem(
   secondaryFillLights.push(addPoint('#d8cbb8', 9, 18, 27.2, 3.0, -4.5, 1.6));
   secondaryFillLights.push(addPoint('#d8cbb8', 5, 18, 43.2, 3.0, -7.5, 1.6));
   // Subtle warm upper-back corner fill lifting Secret Vault dark slate corners out of #030201 crush
-  secondaryFillLights.push(addPoint('#cbbda8', 9, 14, -13.2, 4.4, 20.9, 1.5));
+  secondaryFillLights.push(addPoint('#cbbda8', 4, 14, -13.2, 4.4, 20.9, 1.5));
 
   // Dedicated Museum Pin-Spot on the Oneiric Corner Vitrine narrowed cleanly onto vessel (zero background painting glare!)
   const vitrinePinSpot = new THREE.SpotLight('#fff0d2', 20, 12, Math.PI * 0.155, 0.62, 1.8);
@@ -484,7 +484,7 @@ export function createLightingSystem(
   const wcMirrorArea = makeArea('#ffdfb2', 2.4, 2.2, 2.4, 11.8, 2.55, 24.3, 11.8, 1.6, 20.5);
   // Soft wide backlit architectural niche RectAreaLight (zero fuzzy point-light orb in WC mirror!)
   makeArea('#ffdfb0', 0.7, 1.7, 3.4, 11.8, 2.4, 17.42, 11.8, 2.4, 17.0);
-  const vaultArea = makeArea('#ffd794', 2.6, 5.2, 5.2, -13.2, 5.1, 20.9, -13.2, 1.0, 20.9);
+  const vaultArea = makeArea('#ffd794', 1.9, 5.2, 5.2, -13.2, 5.1, 20.9, -13.2, 1.0, 20.9);
   // Soft wide grazing wall-washers in Secret Vault (eliminates bare white-blue glare orbs!)
   makeArea('#ffd9a0', 26, 8.2, 0.16, -13.2, 5.46, 24.36, -13.2, 0, 24.62);
   makeArea('#ffd9a0', 26, 8.2, 0.16, -13.2, 5.46, 17.48, -13.2, 0, 17.22);
@@ -824,10 +824,10 @@ export function createLightingSystem(
       scene.environmentRotation.set(0, 0.45, 0);
       oculusArea.color.set('#eef6ff'); oculusArea.intensity = 1.9;
       helvArea.color.set('#fff8ec'); helvArea.intensity = 1.2;
-      oneiricArea.color.set('#ffe2be'); oneiricArea.intensity = 3.2;
+      oneiricArea.color.set('#ffe6c8'); oneiricArea.intensity = 2.1;
       porticoArea.intensity = 1.4;
       wcMirrorArea.intensity = 2.6;
-      vaultArea.intensity = 3.0;
+      vaultArea.intensity = 1.9;
       vitrinePinSpot.intensity = 20;
       arch.godRayMat.uniforms.uColor.value.set('#fff0d2');
       arch.godRayMat.uniforms.uOpacity.value = 0.13;
@@ -841,11 +841,11 @@ export function createLightingSystem(
       rotWarmRing.forEach((l) => { l.color.set('#fff0dc'); l.intensity = 44; });
       apseLights.forEach((l) => { l.color.set('#e6eff7'); l.intensity = 34; });
       helvLights.forEach((l) => { l.color.set('#fff0d6'); l.intensity = 26; });
-      oneiricLights.forEach((l) => { l.color.set('#e8ecf4'); l.intensity = 28; });
+      oneiricLights.forEach((l) => { l.color.set('#f6e4cc'); l.intensity = 22; });
       oneiricVaultSpot.color.set('#fff1dc');
       oneiricVaultSpot.intensity = 125;
       arch.coveMaterials.forEach((m) => { m.emissiveIntensity = 0.85; });
-      baseMoodRotRing = 44; baseMoodRotHero = 235; baseMoodHelv = 26; baseMoodOneiric = 28; baseMoodOneiricSpot = 125; baseMoodCove = 0.85;
+      baseMoodRotRing = 44; baseMoodRotHero = 235; baseMoodHelv = 26; baseMoodOneiric = 22; baseMoodOneiricSpot = 125; baseMoodCove = 0.85;
       gradePass.uniforms.uWarmTint.value.set(1.01, 1.0, 0.98);
       gradePass.uniforms.uCoolShadow.value.set(0.97, 0.99, 1.02);
       gradePass.uniforms.uContrast.value = 1.20;
@@ -869,7 +869,7 @@ export function createLightingSystem(
       oneiricArea.color.set('#ffca8c'); oneiricArea.intensity = 3.8;
       porticoArea.intensity = 1.6;
       wcMirrorArea.intensity = 2.6;
-      vaultArea.intensity = 3.4;
+      vaultArea.intensity = 2.1;
       vitrinePinSpot.intensity = 20;
       arch.godRayMat.uniforms.uColor.value.set('#ffb466');
       arch.godRayMat.uniforms.uOpacity.value = 0.135;
@@ -898,20 +898,20 @@ export function createLightingSystem(
       bloom.threshold = 1.28;
     } else {
       // Lifted Evening Vernissage: velvety rich twilight gala — ZERO dead #000000 crushed black!
-      moodBaseExposure = 1.02;
+      moodBaseExposure = 1.04;
       renderer.toneMappingExposure = moodBaseExposure;
       sunLight.intensity = 0.95;
       hemi.color.set('#5c7eb2');
       hemi.groundColor.set('#443728');
-      hemi.intensity = 0.52;
-      scene.environmentIntensity = 0.30;
+      hemi.intensity = 0.30;
+      scene.environmentIntensity = 0.26;
       scene.environmentRotation.set(0, 2.40, 0);
       oculusArea.color.set('#84a8d9'); oculusArea.intensity = 0.85;
       helvArea.color.set('#ffdcb0'); helvArea.intensity = 1.1;
-      oneiricArea.color.set('#ffc88a'); oneiricArea.intensity = 3.6;
+      oneiricArea.color.set('#ffc88a'); oneiricArea.intensity = 2.8;
       porticoArea.intensity = 1.9;
-      wcMirrorArea.intensity = 2.8;
-      vaultArea.intensity = 3.6;
+      wcMirrorArea.intensity = 2.4;
+      vaultArea.intensity = 2.2;
       vitrinePinSpot.intensity = 20;
       arch.godRayMat.uniforms.uColor.value.set('#84a8d9');
       arch.godRayMat.uniforms.uOpacity.value = 0.040;
@@ -933,7 +933,7 @@ export function createLightingSystem(
       baseMoodRotRing = 58; baseMoodRotHero = 290; baseMoodHelv = 46; baseMoodOneiric = 38; baseMoodOneiricSpot = 115; baseMoodCove = 1.55;
       gradePass.uniforms.uWarmTint.value.set(1.04, 0.99, 0.92);
       gradePass.uniforms.uCoolShadow.value.set(0.94, 0.98, 1.06);
-      gradePass.uniforms.uContrast.value = 1.12;
+      gradePass.uniforms.uContrast.value = 1.16;
       gradePass.uniforms.uSaturation.value = 1.10;
       bloom.strength = 0.12;
       bloom.radius = 0.44;

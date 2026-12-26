@@ -761,7 +761,11 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   const emblemRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.22, 0.025, 10, 32)), mats.brass);
   const emblemCore = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.095, 0)), goldGlowMat);
   emblemCore.position.z = 0.05;
-  emblemGroup.add(emblemPlate, emblemRing, emblemCore);
+  const emblemHit = new THREE.Mesh(
+    track(new THREE.BoxGeometry(0.64, 0.64, 0.16)),
+    track(new THREE.MeshBasicMaterial({ visible: false })),
+  );
+  emblemGroup.add(emblemPlate, emblemRing, emblemCore, emblemHit);
   group.add(emblemGroup);
 
   let vaultOpen = false;
@@ -780,10 +784,10 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   };
   interactables.push({
     id: 'vault-key',
-    mesh: emblemPlate,
+    mesh: emblemHit,
     title: 'Geheim-Siegel',
     getLabel: () => (vaultOpen ? 'Schatzkammer versiegeln' : 'Verborgenen Mechanismus auslösen'),
-    maxDist: 4.8,
+    maxDist: 5.2,
     onInteract: toggleVault,
   });
   interactables.push({
@@ -797,7 +801,11 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
 
   // Inside the Vault: Altar Plinth, 3 Counter-Rotating Golden Rings, Upward Light Cone & Levitating Crystal Prism!
   const vaultCenter = new THREE.Vector3(-13.2, 0, 20.9);
-  const altar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.95, 1.15, 0.74, 48)), cloneValser(2, 0.22));
+  const altarMat = cloneValser(2, 0.32);
+  altarMat.color.set('#46423d');
+  altarMat.roughness = 0.78;
+  altarMat.envMapIntensity = 0.22;
+  const altar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.95, 1.15, 0.74, 48)), altarMat);
   altar.position.set(vaultCenter.x, 0.37, vaultCenter.z);
   const altarRim = new THREE.Mesh(track(new THREE.TorusGeometry(0.96, 0.032, 10, 48)), mats.brass);
   altarRim.rotation.x = Math.PI / 2;
@@ -860,8 +868,8 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
     targetHeight: 1.52,
     castShadow: true,
     materialOverride: () => new THREE.MeshPhysicalMaterial({
-      color: '#cfa04c', metalness: 0.90, roughness: 0.26, clearcoat: 0.24, clearcoatRoughness: 0.24,
-      envMapIntensity: 1.4, side: THREE.DoubleSide,
+      color: '#cfa04c', metalness: 0.88, roughness: 0.33, clearcoat: 0.08, clearcoatRoughness: 0.30,
+      envMapIntensity: 0.98, side: THREE.DoubleSide,
     }),
   })
     .then((horse) => {
