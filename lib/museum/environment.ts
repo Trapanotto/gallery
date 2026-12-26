@@ -278,16 +278,9 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       bollardLights.push(bLight);
     }
   }
-  // Textured subtle alpine snow caps on bench, 6 bollards & docked rowboat thwarts (synced to boat!)
+  // Textured subtle alpine snow caps on benches, 6 bollards & docked rowboat thwarts (synced to boat!)
   const snowEdgeMat = new THREE.MeshStandardMaterial({ color: '#d4d0ca', roughness: 0.94, metalness: 0.0, envMapIntensity: 0.12 });
-  const snowTrimGroup = new THREE.Group();
-  const benchSnow = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.011, 0.34), snowEdgeMat);
-  benchSnow.position.set(0, -0.376, -62.5);
-  snowTrimGroup.add(benchSnow);
-  const snowSeats = new THREE.Group(); // its own group: the pier's is not drawn from the forecourt
-  snowSeats.visible = false;
-  // A settled cushion of snow on the seats of the terrace and the forecourt, thinner towards the edges
-  for (const [bx, by, bz, w, d] of [[-8, 0.53, -43.5, 3.2, 0.85], [8, 0.53, -43.5, 3.2, 0.85], [-9.5, -0.083, 36, 3.2, 0.7], [9.5, -0.083, 36, 3.2, 0.7]]) {
+  const makeSnowCushion = (bx: number, by: number, bz: number, w: number, d: number) => {
     const geo = new THREE.PlaneGeometry(w - 0.03, d - 0.03, 48, 12).rotateX(-Math.PI / 2);
     const p = geo.attributes.position;
     for (let i = 0; i < p.count; i++) {
@@ -300,7 +293,15 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     const cushion = new THREE.Mesh(geo, snowEdgeMat);
     cushion.position.set(bx, by, bz);
     cushion.receiveShadow = true;
-    snowSeats.add(cushion);
+    return cushion;
+  };
+  const snowTrimGroup = new THREE.Group();
+  snowTrimGroup.add(makeSnowCushion(0, -0.32, -62.5, 3.0, 0.8));
+  const snowSeats = new THREE.Group(); // its own group: the pier's is not drawn from the forecourt
+  snowSeats.visible = false;
+  // A settled cushion of snow on the seats of the terrace and the forecourt, thinner towards the edges
+  for (const [bx, by, bz, w, d] of [[-8, 0.53, -43.5, 3.2, 0.85], [8, 0.53, -43.5, 3.2, 0.85], [-9.5, -0.083, 36, 3.2, 0.7], [9.5, -0.083, 36, 3.2, 0.7]]) {
+    snowSeats.add(makeSnowCushion(bx, by, bz, w, d));
   }
   const bolCapSnowGeo = new THREE.BoxGeometry(0.165, 0.032, 0.165);
   for (const [px, pz] of [[-2.48, -52.5], [2.48, -52.5], [-2.48, -57.5], [2.48, -57.5], [-2.48, -63.2], [2.48, -63.2]]) {

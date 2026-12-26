@@ -27,6 +27,7 @@ export interface SanctuarySystem {
   interactables: InteractiveTarget[];
   getState: () => SanctuaryState;
   setCallbacks: (cbs: { onSfx?: (k: SoundEffectKind) => void; onVaultDiscovered?: () => void }) => void;
+  setMirrorConfig: (size: number, interval: number) => void;
   update: (dt: number, time: number, playerPos: THREE.Vector3) => void;
   dispose: () => void;
 }
@@ -260,7 +261,7 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
         void main() {
           float edge = pow(abs(dot(vNormalV, vViewDir)), 3.2);
           float vert = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
-          gl_FragColor = vec4(uColor, edge * vert * 0.095);
+          gl_FragColor = vec4(uColor, edge * vert * 0.072);
         }
       `,
     }),
@@ -603,6 +604,7 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
     clipBias: 0.008,
     textureWidth: 512,
     textureHeight: 512,
+    multisample: 0,
     color: 0x9aa4ae,
   });
   mirrorPane.position.set(11.8, 2.55, 24.515);
@@ -923,6 +925,14 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
       prismGroup.position.y = 2.15;
       prismCore.rotation.y = time * 0.32;
       void vR1; void vR2; void vR3;
+    },
+    setMirrorConfig: (size: number, interval: number) => {
+      mirror.setInterval(interval);
+      const rt = mirrorPane.getRenderTarget();
+      if (rt.width !== size || rt.height !== size) {
+        rt.setSize(size, size);
+        mirror.refresh();
+      }
     },
     dispose: () => {
       mirror.dispose();

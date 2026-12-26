@@ -69,43 +69,51 @@ export function setFurnitureLive(on: boolean): void {
 const FURNISHED = (o: THREE.Object3D) => Boolean(o.userData.inFloorMirror);
 const MOVING = (o: THREE.Object3D) => Boolean(o.userData.mirrorMover);
 
-/** Draws at most one face of one room per frame. */
+/** Draws at most one face of one room per frame, prioritizing the active room. */
 export function renderRoomPictures(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, dt: number): void {
   if (renderer.shadowMap.needsUpdate) return;
+  let best: Entry | null = null;
+  let bestPrio = -1;
   for (const p of pictures) {
     if (!p.wanted || !p.mesh?.visible) continue;
     p.clock += dt;
-    if (p.face === 0) {
-      if (!p.due.length || p.clock < p.due[0]) continue;
-      if (p.ready.value && !(p.o.zone ?? p.o.room).containsPoint(camera.position)) continue;
+    if (p.face > 0) {
+      if (bestPrio < 3) { best = p; bestPrio = 3; }
+      continue;
     }
-    if (!p.cube) {
-      p.cube = new THREE.CubeCamera(p.o.near ?? 0.2, p.o.far ?? 90, p.target);
-      p.cube.position.copy(p.o.eye);
-      p.cube.coordinateSystem = renderer.coordinateSystem;
-      p.cube.updateCoordinateSystem();
-      p.cube.updateMatrixWorld(true);
-    }
-    const last = p.face === 5;
-    const furnished = p.o.water || !furnitureLive;
-    const shown = hideFor(scene, p.o.outdoors ? 'skipLakeReflector' : 'skipReflector', furnished ? FURNISHED : undefined,
-      (o) => ((p.o.water || furnitureLive) && MOVING(o)) || (!furnished && FURNISHED(o)) || Boolean(p.o.without?.(o)));
-    const target = renderer.getRenderTarget();
-    p.target.texture.generateMipmaps = last && p.o.soft !== false;
-    try {
-      renderer.setRenderTarget(p.target, p.face);
-      renderer.render(scene, p.cube.children[p.face] as THREE.PerspectiveCamera);
-    } finally {
-      shown();
-      renderer.setRenderTarget(target);
-    }
-    p.face = (p.face + 1) % 6;
-    if (last) {
-      p.due.shift();
-      if (!p.due.length && p.o.every) p.due.push(p.clock + p.o.every * (compactMode ? 2.2 : 1));
-      p.ready.value = 1;
-    }
-    return;
+    if (!p.due.length || p.clock < p.due[0]) continue;
+    const inside = (p.o.zone ?? p.o.room).containsPoint(camera.position);
+    if (p.ready.value && !inside) continue;
+    const prio = inside ? 2 : 1;
+    if (prio > bestPrio) { best = p; bestPrio = prio; }
+  }
+  if (!best) return;
+  const p = best;
+  if (!p.cube) {
+    p.cube = new THREE.CubeCamera(p.o.near ?? 0.2, p.o.far ?? 90, p.target);
+    p.cube.position.copy(p.o.eye);
+    p.cube.coordinateSystem = renderer.coordinateSystem;
+    p.cube.updateCoordinateSystem();
+    p.cube.updateMatrixWorld(true);
+  }
+  const last = p.face === 5;
+  const furnished = p.o.water || !furnitureLive;
+  const shown = hideFor(scene, p.o.outdoors ? 'skipLakeReflector' : 'skipReflector', furnished ? FURNISHED : undefined,
+    (o) => ((p.o.water || furnitureLive) && MOVING(o)) || (!furnished && FURNISHED(o)) || Boolean(p.o.without?.(o)));
+  const target = renderer.getRenderTarget();
+  p.target.texture.generateMipmaps = last && p.o.soft !== false;
+  try {
+    renderer.setRenderTarget(p.target, p.face);
+    renderer.render(scene, p.cube.children[p.face] as THREE.PerspectiveCamera);
+  } finally {
+    shown();
+    renderer.setRenderTarget(target);
+  }
+  p.face = (p.face + 1) % 6;
+  if (last) {
+    p.due.shift();
+    if (!p.due.length && p.o.every) p.due.push(p.clock + p.o.every * (compactMode ? 2.2 : 1));
+    p.ready.value = 1;
   }
 }
 

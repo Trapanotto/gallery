@@ -50,7 +50,7 @@ export function createSeecafe(sfx: (kind: SoundEffectKind) => void) {
       c.textAlign = 'right'; c.fillText(b, 596, y, 120);
     });
     c.strokeStyle = '#d9a75a'; c.lineWidth = 3; c.beginPath(); c.moveTo(44, 324); c.bezierCurveTo(200, 316, 400, 330, 596, 320); c.stroke();
-  }), 0.95, 0.76, -0.95, 1.78, -0.905, 0.1);
+  }), 0.95, 0.76, -1.04, 1.76, -0.905, 0.1);
 
   const china = track(new THREE.MeshStandardMaterial({ color: '#ece6da', roughness: 0.24, envMapIntensity: 0.9, side: THREE.DoubleSide }));
   const brown = track(new THREE.MeshStandardMaterial({ color: '#4a2a14', roughness: 0.18, envMapIntensity: 0.9 }));

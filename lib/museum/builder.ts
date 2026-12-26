@@ -998,26 +998,31 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   const curbBrass = new THREE.Mesh(curbBrassGeo, mats.brass);
   curbBrass.position.y = 0.283;
   group.add(curbBrass);
-  // Recessed slotted dark-bronze perimeter overflow drain grate ring (inspired by Afterlight pool coping detail!)
-  const drainRingGeo = trackGeo(new THREE.RingGeometry(DIMENSIONS.ROTUNDA_POOL_CURB_R - 0.04, DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.14, 128));
+  // Recessed slotted dark-bronze perimeter overflow drain grate ring (strictly outside stone curb!)
+  const drainRingGeo = trackGeo(new THREE.RingGeometry(DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.058, DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.152, 96));
   drainRingGeo.rotateX(-Math.PI / 2);
-  const drainRingMat = trackMat(new THREE.MeshStandardMaterial({ color: '#0f0e0d', metalness: 0, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+  const drainRingMat = trackMat(new THREE.MeshStandardMaterial({ color: '#1c1916', metalness: 0, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
   const drainRing = new THREE.Mesh(drainRingGeo, drainRingMat);
   drainRing.position.y = 0.008;
   drainRing.receiveShadow = true;
   group.add(drainRing);
-  const slats = 420;
-  const slatInst = new THREE.InstancedMesh(trackGeo(new THREE.BoxGeometry(0.125, 0.006, 0.026)), mats.bronzeDark, slats);
+  const slats = 480;
+  const slatInst = new THREE.InstancedMesh(trackGeo(new THREE.BoxGeometry(0.084, 0.012, 0.034)), mats.bronzeDark, slats);
   const slatAt = new THREE.Object3D();
   for (let i = 0; i < slats; i++) {
     const a = (i / slats) * Math.PI * 2;
-    slatAt.position.set(Math.cos(a) * (DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.07), 0.012, Math.sin(a) * (DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.07));
+    slatAt.position.set(Math.cos(a) * (DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.105), 0.011, Math.sin(a) * (DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.105));
     slatAt.rotation.set(0, -a, 0);
     slatAt.updateMatrix();
     slatInst.setMatrixAt(i, slatAt.matrix);
   }
   slatInst.receiveShadow = true;
   group.add(slatInst);
+  const drainOuterRimGeo = trackGeo(new THREE.TorusGeometry(DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.156, 0.008, 8, 96));
+  drainOuterRimGeo.rotateX(Math.PI / 2);
+  const drainOuterRim = new THREE.Mesh(drainOuterRimGeo, mats.brass);
+  drainOuterRim.position.y = 0.003;
+  group.add(drainOuterRim);
   // Rotunda Palladian Stone & Brass Floor Inlays (16 warm honed-stone keystones linked by a delicate brass ring + 16 brass compass diamonds!)
   const inlayStoneMat = trackMat(new THREE.MeshStandardMaterial({ color: '#8f8577', roughness: 0.78, metalness: 0.02, envMapIntensity: 0.25 }));
   const inlayKeyRingGeo = trackGeo(new THREE.RingGeometry(6.775, 6.825, 96));
@@ -1345,6 +1350,11 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     addBox(3.08, 0.3, 4.76, s * 16.21, linkTop + 0.15, -24.08, mats.travertineDark, true, true);
     addBox(2.2, 0.03, 0.12, s * 16.21, linkTop - 0.012, -24.1, warmCoveMat);
     addBox(3.08, linkTop - linkY, 0.03, s * 16.21, (linkTop + linkY) / 2, -26.3, mats.glassLowIron, false, false);
+    const linkShade = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.12, linkTop - linkY + 0.2)), sunStop);
+    linkShade.position.set(s * 16.21, (linkTop + linkY) / 2, -26.32);
+    linkShade.castShadow = true;
+    linkShade.userData.skipGTAO = linkShade.userData.skipReflector = linkShade.userData.skipLakeReflector = true;
+    group.add(linkShade);
     addBox(3.08, 0.42, 0.24, s * 16.21, linkY - 0.21, -26.32, mats.travertineDark, true, true);
     for (const x of [14.72, 16.21, 17.7]) addBox(0.06, linkTop - linkY, 0.12, s * x, (linkTop + linkY) / 2, -26.3, mats.bronzeDark, true, true);
     addBox(3.08, 0.07, 0.12, s * 16.21, linkTop - 0.035, -26.3, mats.bronzeDark, true, true);
@@ -2156,7 +2166,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   hallShape.lineTo(-apseX, 27.7);
   hallShape.lineTo(apseX, 27.7);
   hallShape.closePath();
-  hallShape.holes.push(new THREE.Path().absarc(0, 0, DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.08, 0, Math.PI * 2, true));
+  hallShape.holes.push(new THREE.Path().absarc(0, 0, DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.164, 0, Math.PI * 2, true));
   const rotFloorRefl = createPolishedFloor({
     geometry: new THREE.ShapeGeometry(hallShape, 48), height: 0.01, position: [0, 0], roughness: 0.075, strength: 1.25,
     room: { min: [-16.6, 0, -28], max: [16.6, 14, 16.6], eye: [0, 2.4, -7.5] },
@@ -2836,7 +2846,11 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       }
       terraceView.setSize(floorFace);
       const poolScale = preset === 'mobile' ? 0.5 : profile.floorReflections ? 2 : 1;
-      for (const p of pools) p.setMirrorConfig?.(profile.poolMirrorEnabled, profile.poolUpdateInterval, Math.round((p === pools[1] ? 256 : 512) * poolScale));
+      for (const p of pools) {
+        const size = Math.round((p === pools[1] ? 256 : 512) * poolScale);
+        p.setMirrorConfig?.(profile.poolMirrorEnabled, profile.poolUpdateInterval, p === pools[0] && preset === 'mobile' ? Math.max(384, size) : size);
+      }
+      sanctuary.setMirrorConfig(preset === 'mobile' ? 256 : preset === 'standard' ? 384 : 512, preset === 'mobile' ? 4 : preset === 'standard' ? 2 : 1);
       for (const md of microDecorMeshes) md.visible = profile.showMicroDecor;
       dustGeo.setDrawRange(0, Math.max(1, Math.floor(dustCount * profile.dustRatio)));
     },

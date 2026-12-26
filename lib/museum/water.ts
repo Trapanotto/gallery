@@ -196,7 +196,20 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
           vec3 fallbackRefl = mix(darkRefl, brightRefl, isBrightPool) * (0.72 + 0.42 * fresnel);
           reflCol = mix(fallbackRefl, reflCol, uReady);
         }
-        vec4 moving = clamp(texture2DProj(tDiffuse, ruv), vec4(0.0), vec4(1.8, 1.8, 1.8, 1.0));
+        vec4 moving;
+        if (uCompact > 0.5) {
+          vec2 uvC = clamp(ruv.xy / max(0.0001, ruv.w), vec2(0.002), vec2(0.998));
+          vec2 o = vec2(0.0014, 0.0009);
+          moving = 0.25 * (
+            texture2D(tDiffuse, clamp(uvC + vec2( o.x,  o.y), vec2(0.002), vec2(0.998))) +
+            texture2D(tDiffuse, clamp(uvC + vec2(-o.x,  o.y), vec2(0.002), vec2(0.998))) +
+            texture2D(tDiffuse, clamp(uvC + vec2( o.x, -o.y), vec2(0.002), vec2(0.998))) +
+            texture2D(tDiffuse, clamp(uvC + vec2(-o.x, -o.y), vec2(0.002), vec2(0.998)))
+          );
+          moving = clamp(moving, vec4(0.0), vec4(1.8, 1.8, 1.8, 1.0));
+        } else {
+          moving = clamp(texture2DProj(tDiffuse, ruv), vec4(0.0), vec4(1.8, 1.8, 1.8, 1.0));
+        }
         reflCol = reflCol * (1.0 - moving.a) + moving.rgb;
 
         // Serene dual-layer interference caustic web (HDR-clamped so dome reflection stays crystal-clear!)

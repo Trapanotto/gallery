@@ -570,7 +570,7 @@ export function createDepot({ noise, collection, compact, onSfx, onLift, onNote 
   const racks: Array<{ root: THREE.Group; grid: THREE.Mesh; handle: THREE.Mesh; z: number }> = [];
   const studies: THREE.Mesh[] = [];
   const hidden = track(new THREE.MeshBasicMaterial({ visible: false }));
-  const handleGeo = track(new THREE.BoxGeometry(0.62, 3.2, 0.5)), unit = track(new THREE.PlaneGeometry(1, 1));
+  const handleGeo = track(new THREE.BoxGeometry(0.46, 3.2, RACK.out + 0.65)), unit = track(new THREE.PlaneGeometry(1, 1));
   const depth = RACK.z1 - RACK.z0, tall = RACK.y1 - RACK.y0;
   const gridGeo = track(new THREE.PlaneGeometry(depth, tall).rotateY(Math.PI / 2));
   for (const [name, n] of [['aKind', 1], ['aTint', 3], ['aTexel', 2]] as Array<[string, number]>) gridGeo.setAttribute(name, new THREE.BufferAttribute(new Float32Array(4 * n), n));
@@ -623,7 +623,7 @@ export function createDepot({ noise, collection, compact, onSfx, onLift, onNote 
     const hang = new THREE.Mesh(g, studyMat), grid = new THREE.Mesh(gridGeo, meshMat);
     grid.position.set(0, RACK.y0 + tall / 2, depth / 2);
     const handle = new THREE.Mesh(handleGeo, hidden);
-    handle.position.set(0, 1.7, depth);
+    handle.position.set(0, 1.7, depth - RACK.out * 0.45);
     root.add(hang, grid, handle);
     group.add(root);
     racks.push({ root, grid, handle, z: 0 });
@@ -658,11 +658,15 @@ export function createDepot({ noise, collection, compact, onSfx, onLift, onNote 
         vec2 slope = vec2( relief( vUv + vec2( e, 0.0 ), near ) - h, relief( vUv + vec2( 0.0, e ), near ) - h ) / e * 0.0040;
         vec2 light = air( vP + n * 0.1, n );
         vec3 col = paint * lamplight( light ) * ( 1.0 - 0.35 * clamp( slope.y - slope.x * 0.3, -1.0, 1.0 ) );
-        // Raking lamp from the left: only what stands up catches it
-        float reach = 1.0 / ( 1.0 + 1.3 * vUv.x * vUv.x );
-        float rake = max( 0.0, 0.26 - slope.x * 0.85 ) * reach;
-        vec3 flat3 = mix( paint, vec3( dot( paint, vec3( 0.3, 0.59, 0.11 ) ) + 0.06 ), 0.30 ); // the surface speaks louder than the colour
-        col += ( flat3 + 0.02 ) * vec3( 1.0, 0.84, 0.62 ) * rake * 4.6 * uMode.x + vec3( 1.0, 0.86, 0.66 ) * smoothstep( 0.25, 1.1, -slope.x ) * 0.11 * reach * uMode.x;
+        // Raking lamp from the left: crisp grazing impasto ridges, canvas weave & craquelure shadows
+        float reach = 1.0 / ( 1.0 + 1.15 * vUv.x * vUv.x );
+        float reliefSlope = slope.x * 4.2;
+        float graze = clamp( 0.34 - reliefSlope * 0.72, 0.0, 1.35 ) * reach;
+        float ridgeHighlight = smoothstep( 0.14, 0.85, -reliefSlope ) * reach;
+        float troughShadow = smoothstep( 0.10, 0.82, reliefSlope ) * reach;
+        vec3 flat3 = mix( paint, vec3( dot( paint, vec3( 0.3, 0.59, 0.11 ) ) + 0.04 ), 0.38 );
+        vec3 raked = flat3 * ( 0.28 + 2.35 * graze ) * ( 1.0 - 0.52 * troughShadow ) + vec3( 0.14, 0.105, 0.06 ) * ridgeHighlight;
+        col = mix( col, raked * vec3( 1.04, 0.92, 0.76 ), uMode.x );
         // Ultraviolet: old varnish glows, whatever was painted over it later stays dark
         float varnish = 0.55 + 0.45 * texture2D( tNoise, m * vec2( 0.5, 1.3 ) + 0.2 ).r, patches = 0.0;
         for ( int i = 0; i < 7; i ++ ) { // fills along an old tear, and a few spots

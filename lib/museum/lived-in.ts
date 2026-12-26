@@ -1021,12 +1021,12 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
         for (const x of [-1.2, 0, 1.2]) box(0.07, 0.1, 2.2, x, -0.045, 0, 'wood');
       }, 0, slope);
       box(3.7, 0.28, 0.03, 0, 2.37, 1.12, 'matte', '#4a564e');
-      // Two enamel lamps, with their light on the counter and the boards behind
-      for (const x of [-0.85, 0.75]) {
-        bar([x, 1.98, 0.3], [x, 2.62, 0.3], 0.004, 'dark');
-        put(new THREE.CylinderGeometry(0.035, 0.15, 0.13, 32, 1, true).translate(x, 1.93, 0.3), 'gloss', '#4a564e');
-        put(new THREE.CylinderGeometry(0.032, 0.146, 0.126, 32, 1, true).translate(x, 1.928, 0.3), 'shade');
-        put(new THREE.SphereGeometry(0.036, 16, 12).translate(x, 1.89, 0.3), 'shade');
+      // Two enamel lamps shifted clear of the chalkboard menu and raised slightly
+      for (const x of [-0.28, 0.78]) {
+        bar([x, 2.12, 0.3], [x, 2.62, 0.3], 0.004, 'dark');
+        put(new THREE.CylinderGeometry(0.035, 0.15, 0.13, 32, 1, true).translate(x, 2.07, 0.3), 'gloss', '#4a564e');
+        put(new THREE.CylinderGeometry(0.032, 0.146, 0.126, 32, 1, true).translate(x, 2.068, 0.3), 'shade');
+        put(new THREE.SphereGeometry(0.036, 16, 12).translate(x, 2.03, 0.3), 'shade');
         flat(2.0, 1.1, x, 1.048, 0.42, 'glow'); flat(1.2, 0.8, x, 1.05, 0.42, 'glow'); flat(2.8, 1.0, x, 0.924, -0.68, 'glow'); flat(2.6, 2.2, x, 0.03, 1.5, 'glow');
         put(new THREE.PlaneGeometry(2.4, 2.0).translate(x, 1.5, -0.915), 'glow', '#ffffff', true);
       }
