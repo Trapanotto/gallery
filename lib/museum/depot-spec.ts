@@ -158,7 +158,7 @@ export function depotFloor(wx: number, wz: number, pad = 0, pulled = -1): number
   if (x < pad || x > DEPOT.w - pad || z > DEPOT.d - pad) return null;
   if (hit(PARTITION - 0.04, PARTITION + 0.04, 0, OPENING[0]) || hit(PARTITION - 0.04, PARTITION + 0.04, OPENING[1], DEPOT.d)) return null;
   if (hit(RACK.x(0) - 0.35, RACK.x(RACK.count - 1) + 0.35, 0, 3.75)) return null;
-  if (pulled >= 0 && hit(RACK.x(pulled) - 0.08, RACK.x(pulled) + 0.08, 3.5, RACK.z1 + RACK.out)) return null;
+  if (pulled >= 0 && hit(RACK.x(pulled) - 0.16, RACK.x(pulled) + 0.16, 3.5, RACK.z1 + RACK.out)) return null;
   if (hit(8.1, 19.3, 9.95, 11) || hit(9.38, 12.15, 7.92, 8.88) || hit(19.7, 21.0, 8.26, 9.28) || hit(17.7, 19.4, 0, 0.8) || hit(17.9, 19.5, 2.1, 2.5)) return null;
   if (hit(14.7, 15.1, 7.0, 7.4)) return null;
   if (hit(2.5, 5.0, 6.75, 7.95) || hit(0.7, 6.5, 0, 0.78) || hit(0.6, 6.4, 10.36, 11) || hit(0, 1.35, EASEL.z - 0.75, EASEL.z + 0.75) || hit(1.85, 2.45, 7.2, 7.6)) return null;

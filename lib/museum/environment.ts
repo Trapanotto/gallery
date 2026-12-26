@@ -278,16 +278,42 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       bollardLights.push(bLight);
     }
   }
-  // Textured subtle alpine snow caps on benches, 6 bollards & docked rowboat thwarts (synced to boat!)
-  const snowEdgeMat = new THREE.MeshStandardMaterial({ color: '#d4d0ca', roughness: 0.94, metalness: 0.0, envMapIntensity: 0.12 });
+  // Textured subtle alpine snow caps on benches, 6 bollards, telescope & docked rowboat thwarts (synced to boat!)
+  const snowNormCan = document.createElement('canvas');
+  snowNormCan.width = snowNormCan.height = 128;
+  const snCtx = snowNormCan.getContext('2d')!;
+  const snImg = snCtx.createImageData(128, 128);
+  for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+    const n1 = Math.sin(x * 0.24 + y * 0.13) * Math.cos(y * 0.29 - x * 0.11);
+    const n2 = (hash2D(x, y, 17.7) - 0.5) * 0.9;
+    const i = (y * 128 + x) * 4;
+    snImg.data[i] = Math.round(128 + (n1 * 10 + n2 * 14));
+    snImg.data[i + 1] = Math.round(128 + (n1 * 8 - n2 * 14));
+    snImg.data[i + 2] = 246;
+    snImg.data[i + 3] = 255;
+  }
+  snCtx.putImageData(snImg, 0, 0);
+  const snowNormTex = new THREE.CanvasTexture(snowNormCan);
+  snowNormTex.wrapS = snowNormTex.wrapT = THREE.RepeatWrapping;
+  snowNormTex.repeat.set(3, 1);
+  const snowEdgeMat = new THREE.MeshStandardMaterial({
+    color: '#e5e3dd',
+    roughness: 0.82,
+    metalness: 0.0,
+    normalMap: snowNormTex,
+    normalScale: new THREE.Vector2(0.28, 0.28),
+    envMapIntensity: 0.24,
+  });
   const makeSnowCushion = (bx: number, by: number, bz: number, w: number, d: number) => {
-    const geo = new THREE.PlaneGeometry(w - 0.03, d - 0.03, 48, 12).rotateX(-Math.PI / 2);
+    const pw = w + 0.03, pd = d + 0.03;
+    const geo = new THREE.PlaneGeometry(pw, pd, 48, 14).rotateX(-Math.PI / 2);
     const p = geo.attributes.position;
     for (let i = 0; i < p.count; i++) {
-      const u = Math.abs(p.getX(i)) / ((w - 0.03) / 2), v = Math.abs(p.getZ(i)) / ((d - 0.03) / 2);
-      const rim = Math.min(1, (1 - u) * w * 3.2, (1 - v) * d * 3.2);
-      const lumps = 0.8 + 0.2 * Math.sin(p.getX(i) * 4.1 + bx) * Math.sin(p.getZ(i) * 6.3 + bz);
-      p.setY(i, 0.004 + 0.062 * Math.sqrt(Math.max(0, rim)) * lumps);
+      const u = Math.abs(p.getX(i)) / (pw / 2), v = Math.abs(p.getZ(i)) / (pd / 2);
+      const rim = Math.min(1, (1 - u) * pw * 2.8, (1 - v) * pd * 2.8);
+      const lumps = 0.82 + 0.18 * Math.sin(p.getX(i) * 4.1 + bx) * Math.sin(p.getZ(i) * 6.3 + bz);
+      const edgeDrape = rim < 0.28 ? -0.014 * (1 - rim / 0.28) : 0;
+      p.setY(i, edgeDrape + 0.058 * Math.pow(Math.max(0, rim), 0.58) * lumps);
     }
     geo.computeVertexNormals();
     const cushion = new THREE.Mesh(geo, snowEdgeMat);
@@ -297,16 +323,20 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   };
   const snowTrimGroup = new THREE.Group();
   snowTrimGroup.add(makeSnowCushion(0, -0.32, -62.5, 3.0, 0.8));
+  const telSnowCap = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 8).scale(0.9, 0.34, 3.1), snowEdgeMat);
+  telSnowCap.position.set(1.92, 0.742, -62.25);
+  telSnowCap.rotation.x = -0.12;
+  snowTrimGroup.add(telSnowCap);
   const snowSeats = new THREE.Group(); // its own group: the pier's is not drawn from the forecourt
   snowSeats.visible = false;
   // A settled cushion of snow on the seats of the terrace and the forecourt, thinner towards the edges
   for (const [bx, by, bz, w, d] of [[-8, 0.53, -43.5, 3.2, 0.85], [8, 0.53, -43.5, 3.2, 0.85], [-9.5, -0.083, 36, 3.2, 0.7], [9.5, -0.083, 36, 3.2, 0.7]]) {
     snowSeats.add(makeSnowCushion(bx, by, bz, w, d));
   }
-  const bolCapSnowGeo = new THREE.BoxGeometry(0.165, 0.032, 0.165);
+  const bolCapSnowGeo = new THREE.SphereGeometry(0.105, 14, 10).scale(1, 0.34, 1);
   for (const [px, pz] of [[-2.48, -52.5], [2.48, -52.5], [-2.48, -57.5], [2.48, -57.5], [-2.48, -63.2], [2.48, -63.2]]) {
     const bc = new THREE.Mesh(bolCapSnowGeo, snowEdgeMat);
-    bc.position.set(px, 0.038, pz);
+    bc.position.set(px, 0.028, pz);
     snowTrimGroup.add(bc);
   }
   snowTrimGroup.visible = false;
@@ -384,7 +414,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   // Turned dark-bronze & polished-brass Alpine Panorama Telescope (interactive!)
   const telGroup = new THREE.Group();
   telGroup.position.set(1.92, -0.85, -62.2);
-  const telBrassMat = new THREE.MeshStandardMaterial({ color: '#c49d56', metalness: 0.90, roughness: 0.24 });
+  const telBrassMat = new THREE.MeshStandardMaterial({ color: '#a88446', metalness: 0.88, roughness: 0.30 });
   const telBase = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.08, 16), bronzeRailMat);
   telBase.position.y = 0.04;
   const telPole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.068, 1.38, 14), bronzeRailMat);
@@ -1655,16 +1685,20 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   plazaBfInst.userData.skipReflector = true;
   southOutdoorGroup.add(plazaBfInst);
 
-  // 48 tiny warm twinkling distant Alpine chalet / lakeside village lights along far shoreline
-  const vLightCount = 48;
-  const vlPos = new Float32Array(vLightCount * 3);
-  for (let i = 0; i < vLightCount; i++) {
-    const side = i % 2 === 0 ? -1 : 1;
-    vlPos[i * 3] = side * (36 + hash2D(i, 1, 18.2) * 142);
-    vlPos[i * 3 + 2] = -150 - hash2D(i, 3, 67.4) * 190;
-    vlPos[i * 3] = side * (70 + hash2D(i, 1, 18.2) * 130);
-    vlPos[i * 3 + 1] = Math.max(field.at(vlPos[i * 3], vlPos[i * 3 + 2]), -1) + 2.4;
+  // Warm distant Alpine hamlet window & eave lights anchored directly to actual chalet/chapel sites
+  const vlCoords: number[] = [];
+  for (let si = 0; si < landscape.sites.length; si++) {
+    const [sx, sz] = landscape.sites[si];
+    const baseY = Math.max(field.at(sx, sz), -1.2);
+    const nLights = si < 5 ? 4 : 2;
+    for (let li = 0; li < nLights; li++) {
+      const ox = (hash2D(si, li, 11.3) - 0.5) * 4.8;
+      const oz = (hash2D(si, li, 27.9) - 0.5) * 3.8 + 1.8;
+      const oy = 1.8 + hash2D(si, li, 43.1) * 2.8;
+      vlCoords.push(sx + ox, baseY + oy, sz + oz);
+    }
   }
+  const vlPos = new Float32Array(vlCoords);
   const vlGeo = new THREE.BufferGeometry();
   vlGeo.setAttribute('position', new THREE.BufferAttribute(vlPos, 3));
   const vlDotCan = document.createElement('canvas');
@@ -1676,7 +1710,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   vlg.addColorStop(1, 'rgba(255,180,80,0)');
   vlCtx.fillStyle = vlg; vlCtx.fillRect(0, 0, 32, 32);
   const vlDotTex = new THREE.CanvasTexture(vlDotCan);
-  const vlMat = new THREE.PointsMaterial({ color: '#ffcb74', map: vlDotTex, size: 1.15, transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending });
+  const vlMat = new THREE.PointsMaterial({ color: '#ffcb74', map: vlDotTex, size: 0.9, transparent: true, opacity: 0.0, depthWrite: false, blending: THREE.AdditiveBlending });
   const vlPoints = new THREE.Points(vlGeo, vlMat);
   vlPoints.userData.skipGTAO = true;
   vlPoints.userData.skipReflector = true;
@@ -1693,7 +1727,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     landscape.setMood(mood);
     seecafe.setNight(mood === 'evening' ? 1 : mood === 'golden' ? 0.3 : 0);
     vlPoints.visible = mood === 'evening';
-    vlMat.opacity = mood === 'evening' ? 0.92 : 0.0;
+    vlMat.opacity = mood === 'evening' ? 0.72 : 0.0;
     birdInst.visible = mood !== 'evening';
     blindMat.emissive.set(mood === 'evening' ? '#ffb45e' : mood === 'golden' ? '#a89484' : '#a3aaae');
     blindMat.emissiveIntensity = mood === 'evening' ? 0.85 : 0.3;
@@ -1719,11 +1753,11 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   // So does the boat, which carries its snow on the thwarts
   boatGroup.traverse((o) => { if (o instanceof THREE.Mesh) o.material.userData.weathered = true; });
   for (const part of [group, southOutdoorGroup, northPierGroup, extDomeGroup]) weather(part);
-  const weatherCount = 1600;
+  const weatherCount = 1800;
   const wPos = new Float32Array(weatherCount * 3);
   const wSeed = new Float32Array(weatherCount);
   for (let i = 0; i < weatherCount; i++) {
-    const zonePick = i % 3;
+    const zonePick = i % 4;
     if (zonePick === 0) {
       // North Lake Terrace & Pier
       wPos[i * 3] = ((i * 7.3) % 44) - 22;
@@ -1734,11 +1768,16 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       wPos[i * 3] = ((i * 9.1) % 44) - 22;
       wPos[i * 3 + 1] = ((i * 2.1) % 13) - 0.5;
       wPos[i * 3 + 2] = 26 + ((i * 5.3) % 24);
-    } else {
+    } else if (zonePick === 2) {
       // Helvetia Open-Sky Botanical Courtyard
       wPos[i * 3] = -42 + ((i * 3.7) % 12);
       wPos[i * 3 + 1] = (i * 1.3) % 11;
       wPos[i * 3 + 2] = -13 + ((i * 4.1) % 14);
+    } else {
+      // Camera-following lake/pier/island snowfall volume
+      wPos[i * 3] = ((i * 5.9) % 44) - 22;
+      wPos[i * 3 + 1] = ((i * 1.7) % 14) - 1.2;
+      wPos[i * 3 + 2] = -60 + (((i * 6.1) % 44) - 22);
     }
     wSeed[i] = (i * 0.618) % 1;
   }
@@ -1748,8 +1787,8 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   wDotCan.width = wDotCan.height = 32;
   const wctx = wDotCan.getContext('2d')!;
   const wg = wctx.createRadialGradient(16, 16, 0, 16, 16, 16);
-  wg.addColorStop(0, 'rgba(255,255,255,0.58)');
-  wg.addColorStop(0.4, 'rgba(255,255,255,0.24)');
+  wg.addColorStop(0, 'rgba(255,255,255,0.95)');
+  wg.addColorStop(0.42, 'rgba(255,255,255,0.52)');
   wg.addColorStop(1, 'rgba(255,255,255,0)');
   wctx.fillStyle = wg;
   wctx.fillRect(0, 0, 32, 32);
@@ -1823,8 +1862,8 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
         weatherMat.blending = THREE.AdditiveBlending;
       } else {
         weatherMat.color.set('#f4f8ff');
-        weatherMat.size = 0.14;
-        weatherMat.opacity = 0.68;
+        weatherMat.size = 0.24;
+        weatherMat.opacity = 0.86;
         weatherMat.blending = THREE.NormalBlending;
       }
       weatherMat.needsUpdate = true;
@@ -1842,6 +1881,8 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   let curSunCol = new THREE.Color(MOOD_PRESETS.morning.sunColor);
   let curHorizon = new THREE.Color(MOOD_PRESETS.morning.skyHorizon);
   let lastEnvTime = 0;
+  let lastCamX = 0;
+  let lastCamZ = 0;
   const aground = (x: number, z: number) => {
     if (Math.hypot(x - ISLAND.x, z - ISLAND.z) > 19) return false;
     const [lx, lz] = toLocal(x, z);
@@ -1985,6 +2026,8 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       landscape.setQualityTier(preset);
     },
     updateVisibility: (camX: number, camZ: number, camY = 0) => {
+      lastCamX = camX;
+      lastCamZ = camZ;
       // Entrance door and lake window can be seen from the whole axis; what the camera looks away from is culled
       const onAxis = Math.abs(camX) < 18 && camZ > -37 && camZ < 25;
       const inSouthView = camZ > 17.5 || onAxis;
@@ -2170,7 +2213,13 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
           } else {
             arr[i * 3 + 1] -= 0.025 + s * 0.022;
             arr[i * 3] += Math.sin(time * 0.6 + s * 18) * 0.008;
-            if (arr[i * 3 + 1] < -0.9) arr[i * 3 + 1] = 12.5;
+            if (arr[i * 3 + 1] < -1.2) arr[i * 3 + 1] = 12.5;
+            if (i % 4 === 3 && lastCamZ < -45) {
+              while (arr[i * 3] - lastCamX > 22) arr[i * 3] -= 44;
+              while (arr[i * 3] - lastCamX < -22) arr[i * 3] += 44;
+              while (arr[i * 3 + 2] - lastCamZ > 22) arr[i * 3 + 2] -= 44;
+              while (arr[i * 3 + 2] - lastCamZ < -22) arr[i * 3 + 2] += 44;
+            }
           }
         }
         attr.needsUpdate = true;
@@ -2290,6 +2339,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       vlGeo.dispose();
       vlDotTex.dispose();
       vlMat.dispose();
+      snowNormTex.dispose();
       lake.dispose();
     },
   };

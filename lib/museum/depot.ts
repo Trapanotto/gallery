@@ -156,6 +156,7 @@ export interface Depot {
   /** Resolves when all pictures are there, or after a few seconds. */
   ready: Promise<void>;
   pulled: () => number;
+  nudgeVisitor: (wx: number, wz: number, radius: number, dt: number) => [number, number];
   update: (dt: number) => void;
   dispose: () => void;
 }
@@ -377,11 +378,16 @@ export function createDepot({ noise, collection, compact, onSfx, onLift, onNote 
   for (const y of [0.35, 2.5]) k.box(0.05, 0.07, 0.8, E.x - 0.16, y, E.z, S.wood);
   k.box(0.16, 0.04, 1.2, E.x + 0.02, E.y - E.size / 2 - 0.03, E.z, S.wood);
   k.rod(0.02, 1.5, E.x - 0.1, 1.0, E.z, S.steel, 0xb9b4a8);
-  // Raking lamp on its stand, left of the painting
-  k.rod(0.16, 0.03, 1.3, 0.015, E.z + 1.18, S.dark, 0x2b2d30, 0.16, 28);
-  k.rod(0.014, 1.7, 1.3, 0.86, E.z + 1.18, S.dark, 0x2b2d30);
-  k.put(new THREE.CylinderGeometry(0.05, 0.10, 0.2, 24, 1, true).rotateX(Math.PI / 2), S.dark, 0x2b2d30, new THREE.Matrix4().makeRotationY(0.22).setPosition(1.25, 1.66, E.z + 1.1));
-  k.put(new THREE.CircleGeometry(0.088, 28).rotateY(Math.PI), X.glow, 0xff9d55, new THREE.Matrix4().makeRotationY(0.22).setPosition(1.232, 1.66, E.z + 1.03));
+  // Articulated conservation raking lamp on weighted stand with yoke, rear cap, snoot rim & power cord
+  k.rod(0.18, 0.028, 1.3, 0.014, E.z + 1.18, S.dark, 0x2a2d32, 0.145, 28);
+  k.rod(0.014, 1.66, 1.3, 0.84, E.z + 1.18, S.dark, 0x2b2d30);
+  k.rod(0.024, 0.075, 1.3, 1.05, E.z + 1.18, S.steel, 0x9aa0a6, 0.024, 16);
+  k.box(0.022, 0.14, 0.022, 1.3, 1.63, E.z + 1.18, S.dark, 0x353940);
+  k.box(0.18, 0.022, 0.022, 1.25, 1.56, E.z + 1.16, S.dark, 0x353940);
+  k.put(new THREE.CylinderGeometry(0.054, 0.098, 0.22, 28, 1, false).rotateX(Math.PI / 2), S.dark, 0x32363c, new THREE.Matrix4().makeRotationY(0.22).setPosition(1.25, 1.66, E.z + 1.11));
+  k.put(new THREE.TorusGeometry(0.098, 0.008, 8, 28), S.steel, 0x8f949a, new THREE.Matrix4().makeRotationY(0.22).setPosition(1.229, 1.66, E.z + 1.005));
+  k.put(new THREE.CircleGeometry(0.088, 28).rotateY(Math.PI), X.glow, 0xff9d55, new THREE.Matrix4().makeRotationY(0.22).setPosition(1.228, 1.66, E.z + 1.008));
+  k.tube([[1.27, 1.56, E.z + 1.20], [1.34, 1.18, E.z + 1.24], [1.33, 0.52, E.z + 1.22], [1.36, 0.014, E.z + 1.32], [1.15, 0.012, E.z + 1.56]], 0.007, S.dark, 0x1d1f22);
   // Work bench: microscope with arm, monitor, lamp, jars of brushes
   k.box(0.9, 0.5, 0.03, 2.35, 1.29, 0.28, S.dark, 0x1c1d1f, 0.01);
   k.put(new THREE.PlaneGeometry(0.44, 0.44), X.glow, 0x000000, face(0, 2.35, 1.3, 0.2965));
@@ -435,8 +441,8 @@ export function createDepot({ noise, collection, compact, onSfx, onLift, onNote 
   k.lathe([[0, 0], [0.05, 0], [0.052, 0.1], [0.046, 0.105], [0, 0.08]], 4.35, 0.93, 7.78, X.gloss, '#c8d2d0');
   for (let i = 0; i < 9; i++) k.put(new THREE.SphereGeometry(0.022, 10, 8), X.cloth, '#f4f1ea', new THREE.Matrix4().setPosition(4.35 + Math.cos(i * 2.4) * 0.026, 1.03 + (i % 3) * 0.014, 7.78 + Math.sin(i * 2.4) * 0.026));
   for (let i = 0; i < 7; i++) k.tube([[4.12 + rnd() * 0.12, 0.934, 7.72 + rnd() * 0.12], [4.2 + rnd() * 0.12, 0.934, 7.6 + rnd() * 0.14]], 0.0022, S.wood, 0xe9d6b0, false);
-  // Paint has gone where paint goes
-  for (let i = 0; i < 26; i++) { const r2 = 0.006 + rnd() * rnd() * 0.03; k.put(new THREE.CircleGeometry(r2, 10).rotateX(-Math.PI / 2).scale(1, 1, 0.7 + rnd() * 0.6), X.matte, ['#1f3f93', '#d99a1c', '#a83324', '#e8e4da', '#2c7a58', '#3f2c22'][i % 6], new THREE.Matrix4().setPosition(1.3 + rnd() * 1.6, 0.0025, E.z - 0.8 + rnd() * 1.7)); }
+  // Subtle dried paint smudges tucked cleanly under the easel tray
+  for (let i = 0; i < 8; i++) { const r2 = 0.009 + rnd() * 0.018; k.put(new THREE.CircleGeometry(r2, 12).rotateX(-Math.PI / 2).scale(1.25, 1, 0.7 + rnd() * 0.45), X.matte, ['#6d6558', '#7a6848', '#5e564e', '#847b6c'][i % 4], new THREE.Matrix4().setPosition(0.92 + rnd() * 0.52, 0.0025, E.z - 0.52 + rnd() * 1.05)); }
   // On the plan chest a picture is being packed: tissue half folded over it, gloves on top, the condition report
   k.box(0.86, 0.035, 0.66, 11.4, 0.975, 8.38, S.wood, 0x9a6a3a, 0.004, 0.08);
   k.box(0.76, 0.004, 0.56, 11.4, 0.9935, 8.38, X.cloth, '#d8cdb6', 0, 0.08);
@@ -466,7 +472,8 @@ export function createDepot({ noise, collection, compact, onSfx, onLift, onNote 
   for (const [x, z, tx, ty, tz] of [[3.4, 5.9, 2.0, 2.2, 6.0], [5.6, 6.4, 4.6, 1.75, 7.2]] as Array<[number, number, number, number, number]>) {
     k.rod(0.09, 0.3, x, 4.05, z, S.steel, 0xe9e6de);
     k.tube([[x, 3.95, z], [(x + tx) / 2 + 0.35, 3.1, (z + tz) / 2], [tx + 0.15, ty + 0.55, tz], [tx, ty + 0.12, tz]], 0.055, S.steel, 0xe9e6de);
-    k.put(new THREE.CylinderGeometry(0.06, 0.17, 0.16, 28, 1, true), S.dark, 0x2b2d30, new THREE.Matrix4().setPosition(tx, ty + 0.05, tz));
+    k.put(new THREE.CylinderGeometry(0.06, 0.17, 0.16, 28, 1, true), S.dark, 0x3a3e44, new THREE.Matrix4().setPosition(tx, ty + 0.05, tz));
+    k.put(new THREE.TorusGeometry(0.17, 0.008, 8, 28).rotateX(Math.PI / 2), S.steel, 0x9aa0a6, new THREE.Matrix4().setPosition(tx, ty - 0.03, tz));
   }
   // An apron and a coat on hooks by the glass wall
   for (const [z, c] of [[1.75, '#e9e7e0'], [2.15, '#33454c']] as Array<[number, string]>) {
@@ -658,15 +665,15 @@ export function createDepot({ noise, collection, compact, onSfx, onLift, onNote 
         vec2 slope = vec2( relief( vUv + vec2( e, 0.0 ), near ) - h, relief( vUv + vec2( 0.0, e ), near ) - h ) / e * 0.0040;
         vec2 light = air( vP + n * 0.1, n );
         vec3 col = paint * lamplight( light ) * ( 1.0 - 0.35 * clamp( slope.y - slope.x * 0.3, -1.0, 1.0 ) );
-        // Raking lamp from the left: crisp grazing impasto ridges, canvas weave & craquelure shadows
-        float reach = 1.0 / ( 1.0 + 1.15 * vUv.x * vUv.x );
-        float reliefSlope = slope.x * 4.2;
-        float graze = clamp( 0.34 - reliefSlope * 0.72, 0.0, 1.35 ) * reach;
-        float ridgeHighlight = smoothstep( 0.14, 0.85, -reliefSlope ) * reach;
-        float troughShadow = smoothstep( 0.10, 0.82, reliefSlope ) * reach;
-        vec3 flat3 = mix( paint, vec3( dot( paint, vec3( 0.3, 0.59, 0.11 ) ) + 0.04 ), 0.38 );
-        vec3 raked = flat3 * ( 0.28 + 2.35 * graze ) * ( 1.0 - 0.52 * troughShadow ) + vec3( 0.14, 0.105, 0.06 ) * ridgeHighlight;
-        col = mix( col, raked * vec3( 1.04, 0.92, 0.76 ), uMode.x );
+        // Raking lamp from the left: crisp grazing impasto ridges, canvas weave, craquelure & beam falloff
+        float reach = pow( clamp( 1.12 - vUv.x * 0.78, 0.0, 1.0 ), 1.85 );
+        float reliefSlope = slope.x * 5.2;
+        float graze = clamp( 0.30 - reliefSlope * 0.78, 0.0, 1.45 ) * reach;
+        float ridgeHighlight = smoothstep( 0.12, 0.80, -reliefSlope ) * reach;
+        float troughShadow = smoothstep( 0.08, 0.76, reliefSlope ) * reach;
+        vec3 flat3 = mix( paint, vec3( dot( paint, vec3( 0.3, 0.59, 0.11 ) ) + 0.03 ), 0.42 );
+        vec3 raked = flat3 * ( 0.14 + 2.55 * graze ) * ( 1.0 - 0.58 * troughShadow ) + vec3( 0.17, 0.125, 0.072 ) * ridgeHighlight;
+        col = mix( col, raked * vec3( 1.05, 0.91, 0.74 ), uMode.x );
         // Ultraviolet: old varnish glows, whatever was painted over it later stays dark
         float varnish = 0.55 + 0.45 * texture2D( tNoise, m * vec2( 0.5, 1.3 ) + 0.2 ).r, patches = 0.0;
         for ( int i = 0; i < 7; i ++ ) { // fills along an old tear, and a few spots
@@ -717,9 +724,10 @@ export function createDepot({ noise, collection, compact, onSfx, onLift, onNote 
     fragmentShader: /* glsl */ `${SHARED_GLSL}${HEAD}
       void main() {
         vec3 V = normalize( cameraPosition - vP - vec3( ${f(DEPOT.x)}, ${f(DEPOT.y)}, ${f(DEPOT.z)} ) ), n = normalize( gl_FrontFacing ? vN : -vN ), R = reflect( -V, n );
-        float F = 0.04 + 0.96 * pow( 1.0 - clamp( dot( n, V ), 0.0, 1.0 ), 5.0 ); F = 2.0 * F / ( 1.0 + F );
+        float F = 0.068 + 0.932 * pow( 1.0 - clamp( dot( n, V ), 0.0, 1.0 ), 5.0 ); F = 2.0 * F / ( 1.0 + F );
         vec3 p = vP + R * 2.5;
-        gl_FragColor = vec4( F * ( lamplight( air( p, -R ) ) * 0.34 + strips( vP, R, 0.004 ) ), F );
+        vec3 tint = vec3( 0.74, 0.82, 0.85 ) * 0.045;
+        gl_FragColor = vec4( F * ( lamplight( air( p, -R ) ) * 0.34 + strips( vP, R, 0.004 ) ) + tint, max( F, 0.055 ) );
       }`,
   })));
   glass.renderOrder = 6;
@@ -740,7 +748,7 @@ export function createDepot({ noise, collection, compact, onSfx, onLift, onNote 
   interactables.push(
     { id: 'studio-light', mesh: hit(0.2, E.size, E.size, E.x, E.y, E.z), title: subject.title, getLabel: () => MODES[mode].next, maxDist: 4.6, onInteract: () => {
       mode = (mode + 1) % MODES.length;
-      const [lamps, studio] = [[1, 1], [0.35, 0.10], [0.12, 0.0], [0.5, 0.35]][mode];
+      const [lamps, studio] = [[1, 1], [0.16, 0.025], [0.12, 0.0], [0.5, 0.35]][mode];
       wanted.splice(0, 5, lamps, studio, mode === 1 ? 1 : 0, mode === 2 ? 1 : 0, mode === 3 ? 1 : 0);
       onSfx('switch'); onNote(MODES[mode].note);
     } },
@@ -752,6 +760,20 @@ export function createDepot({ noise, collection, compact, onSfx, onLift, onNote 
     group, interactables, studies,
     ready: Promise.race([Promise.all(waiting).then(() => {}), new Promise<void>((r) => { setTimeout(r, 9000); })]),
     pulled: () => out,
+    nudgeVisitor: (wx, wz, radius, dt) => {
+      if (out < 0) return [wx, wz];
+      const rx = DEPOT.x + RACK.x(out);
+      const rzEnd = DEPOT.z + RACK.z1 + racks[out].z;
+      if (wz > DEPOT.z + 3.45 && wz < rzEnd + radius + 0.08 && Math.abs(wx - rx) < radius + 0.22) {
+        const dir = wx >= rx ? 1 : -1;
+        const targetX = Math.max(
+          DEPOT.x + PARTITION + 0.55,
+          Math.min(DEPOT.x + DEPOT.w - 0.65, rx + dir * (radius + 0.24)),
+        );
+        return [THREE.MathUtils.lerp(wx, targetX, Math.min(1, dt * 10)), wz];
+      }
+      return [wx, wz];
+    },
     update: (dt) => {
       const u = uniforms, k2 = 1 - Math.exp(-dt * 3.2);
       u.uLamps.value.x += (wanted[0] - u.uLamps.value.x) * k2; u.uLamps.value.y += (wanted[1] - u.uLamps.value.y) * k2;

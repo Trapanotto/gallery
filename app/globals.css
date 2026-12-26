@@ -350,21 +350,25 @@ body,
 .kh-minimap-header h2 {
   margin: 0;
   font-family: var(--kh-serif);
-  font-size: 28px;
+  font-size: 25px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .kh-floor-tabs {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 6px;
 }
 
 .kh-floor-tabs button {
-  padding: 7px 13px;
+  padding: 7px 11px;
   font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  white-space: nowrap;
   color: #e4ddcf;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.14);

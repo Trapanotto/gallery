@@ -391,6 +391,7 @@ export default function Museum() {
     toggleAudio?: () => void;
     requestLock?: () => void;
     interactById?: (id: string) => void;
+    clearPrompt?: () => void;
     teleport?: (pos: [number, number, number], lookAt?: [number, number, number]) => void;
     teleportToLandmark?: (lm: TourLandmark) => void;
     openArtById?: (id: string) => void;
@@ -475,7 +476,10 @@ export default function Museum() {
     const next = force !== undefined ? force : !stateRef.current.photoMode;
     stateRef.current.photoMode = next;
     setPhotoMode(next);
-    if (next && document.pointerLockElement) document.exitPointerLock?.();
+    if (next) {
+      actionsRef.current.clearPrompt?.();
+      if (document.pointerLockElement) document.exitPointerLock?.();
+    }
     if (!next) {
       updatePhotoParams({ dofEnabled: false, fov: 58, exposure: 1.0 });
     }
@@ -496,6 +500,7 @@ export default function Museum() {
   const openArtwork = useCallback((art: ArtItem) => {
     stateRef.current.inspecting = true;
     stateRef.current.keys.clear();
+    actionsRef.current.clearPrompt?.();
     if (document.pointerLockElement) document.exitPointerLock?.();
     setSelectedArt(art);
     setZoomed(false);
@@ -661,6 +666,7 @@ export default function Museum() {
       const st = stateRef.current, pause = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
       st.keys.clear();
       st.sitting = null;
+      actionsRef.current.clearPrompt?.();
       setSittingActive(false);
       setLift({ shut: false, down });
       audio.triggerEffect('door');
@@ -868,6 +874,7 @@ export default function Museum() {
           onInteract: () => {
             stateRef.current.catalogOpen = true;
             stateRef.current.keys.clear();
+            actionsRef.current.clearPrompt?.();
             setGuestOpen(true);
             if (document.pointerLockElement) document.exitPointerLock?.();
           },
@@ -976,8 +983,21 @@ export default function Museum() {
           a.click();
         };
 
+        const clearPrompt = () => {
+          const st = stateRef.current;
+          st.nearbyArtId = null;
+          st.nearbyInteractId = null;
+          st.nearbyBenchIdx = null;
+          st.promptKey = '';
+          frameIndex = 0;
+          setNearbyArt(null);
+          setActivePrompt(null);
+        };
+        actionsRef.current.clearPrompt = clearPrompt;
+
         actionsRef.current.teleport = (pos, lookAt) => {
           const st = stateRef.current;
+          clearPrompt();
           st.manualCam = false;
           st.tour = false;
           st.sitting = null;
@@ -1055,6 +1075,7 @@ export default function Museum() {
           const idx = CATALOG_ID_MAP[id] ?? 0;
           stateRef.current.catalogOpen = true;
           stateRef.current.keys.clear();
+          actionsRef.current.clearPrompt?.();
           if (document.pointerLockElement) document.exitPointerLock?.();
           setCatalogSpread(idx);
           audio.triggerEffect('page');
@@ -1071,6 +1092,7 @@ export default function Museum() {
         actionsRef.current.openTrails = () => {
           stateRef.current.catalogOpen = true;
           stateRef.current.keys.clear();
+          actionsRef.current.clearPrompt?.();
           if (document.pointerLockElement) document.exitPointerLock?.();
           setTrailOpen(true);
           audio.triggerEffect('page');
@@ -1078,6 +1100,7 @@ export default function Museum() {
         actionsRef.current.openCabinet = () => {
           stateRef.current.catalogOpen = true;
           stateRef.current.keys.clear();
+          actionsRef.current.clearPrompt?.();
           if (document.pointerLockElement) document.exitPointerLock?.();
           setCabinetOpen(true);
           audio.triggerEffect('page');
@@ -1112,6 +1135,7 @@ export default function Museum() {
           enter: () => enterMuseum(),
           lift: (down) => takeLift(down),
           setCamera: (pos, lookAt) => {
+            clearPrompt();
             stateRef.current.manualCam = true;
             stateRef.current.tour = false;
             setTourActive(false);
@@ -1264,6 +1288,20 @@ export default function Museum() {
         setSearchOpen(false);
         return;
       }
+      if (k === 'escape' && stateRef.current.minimap) {
+        stateRef.current.minimap = false;
+        setMinimapOpen(false);
+        return;
+      }
+      if (k === 'escape' && stateRef.current.photoMode) {
+        togglePhotoMode(false);
+        return;
+      }
+      if (k === 'escape' && stateRef.current.sitting) {
+        stateRef.current.sitting = null;
+        setSittingActive(false);
+        return;
+      }
       if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
         e.preventDefault();
       }
@@ -1304,14 +1342,20 @@ export default function Museum() {
         const next = !stateRef.current.minimap;
         stateRef.current.minimap = next;
         setMinimapOpen(next);
-        if (next && document.pointerLockElement) document.exitPointerLock?.();
+        if (next) {
+          actionsRef.current.clearPrompt?.();
+          if (document.pointerLockElement) document.exitPointerLock?.();
+        }
         setMinimapFloor(isBelow(stateRef.current.playerY) ? -1 : stateRef.current.playerY >= DIMENSIONS.MEZZ_Y * 0.55 ? 1 : 0);
       }
       if (k === 'f' && stateRef.current.entered) {
         const next = !stateRef.current.search;
         stateRef.current.search = next;
         setSearchOpen(next);
-        if (next && document.pointerLockElement) document.exitPointerLock?.();
+        if (next) {
+          actionsRef.current.clearPrompt?.();
+          if (document.pointerLockElement) document.exitPointerLock?.();
+        }
       }
       if (k === 'l' && stateRef.current.entered) cycleMood();
       if (k === 'g' && stateRef.current.entered) cycleWeather();
@@ -1444,7 +1488,8 @@ export default function Museum() {
           return;
         }
         raycaster.setFromCamera(centerNDC, camera);
-        const hit = raycaster.intersectObjects(artworksSys.pickables, false)[0];
+        collectPickables();
+        const hit = raycaster.intersectObjects(visiblePickables, false)[0];
         if (hit && hit.distance <= 8.5 && hit.object.userData.art) {
           openArtwork(hit.object.userData.art as ArtItem);
         }
@@ -1747,6 +1792,17 @@ export default function Museum() {
       env?.update(st.simTime);
       arch?.update(dt, st.simTime, currentSunDir, currentSunCol, camera.position);
       depot?.update(dt);
+      if (depot && isBelow(st.playerY) && !st.manualCam) {
+        const [nx, nz] = depot.nudgeVisitor(st.playerX, st.playerZ, DIMENSIONS.PLAYER_RADIUS, dt);
+        if (nx !== st.playerX || nz !== st.playerZ) {
+          st.playerX = nx;
+          st.playerZ = nz;
+          if (!st.sitting) {
+            camera.position.x = nx;
+            camera.position.z = nz;
+          }
+        }
+      }
       cabinetRoom?.update(dt);
       showSurroundings();
 
@@ -1997,7 +2053,10 @@ export default function Museum() {
                 const next = !searchOpen;
                 stateRef.current.search = next;
                 setSearchOpen(next);
-                if (next && document.pointerLockElement) document.exitPointerLock?.();
+                if (next) {
+                  actionsRef.current.clearPrompt?.();
+                  if (document.pointerLockElement) document.exitPointerLock?.();
+                }
               }}
               title="Werke suchen & hinspringen (F)"
             >
@@ -2034,6 +2093,7 @@ export default function Museum() {
                 const next = !minimapOpen;
                 stateRef.current.minimap = next;
                 setMinimapOpen(next);
+                if (next) actionsRef.current.clearPrompt?.();
                 setMinimapFloor(activeFloor);
               }}
               title="Grundriss & Teleport (M)"
@@ -2577,7 +2637,7 @@ export default function Museum() {
               ) : (
                 <>
                   <rect x="0" y="-82" width="448" height="104" fill="#46627a" opacity="0.55" />
-                  <text x="190" y="-64" textAnchor="middle" className="kh-map-label-sm" style={{ fill: '#e8f1f8' }}>
+                  <text x="116" y="-64" textAnchor="middle" className="kh-map-label-sm" style={{ fill: '#e8f1f8' }}>
                     ALPENPANORAMA &amp; SEE
                   </text>
                   <g transform="translate(362, -52)">
@@ -2606,6 +2666,7 @@ export default function Museum() {
                     {Array.from({ length: RACK.count }, (_, ri) => (
                       <line key={ri} x1={mapX(DEPOT.x + RACK.x(ri))} y1={mapY(DEPOT.z + RACK.z0)} x2={mapX(DEPOT.x + RACK.x(ri))} y2={mapY(DEPOT.z + RACK.z1)} stroke="#d7dee5" strokeWidth="0.9" />
                     ))}
+                    <text x={mapX(DEPOT.x + RACK.x(6.5))} y={mapY(DEPOT.z + RACK.z1) + 4.8} textAnchor="middle" style={{ fontSize: '2.8px', letterSpacing: '0.45px', fill: '#aeb8c2', fontWeight: 600 }}>14 GEMÄLDEGITTER</text>
                     {/* Studio table, easel, south heavy shelves, plan chests & lift shaft */}
                     <rect x={mapX(DEPOT.x + 2.5)} y={mapY(DEPOT.z + 6.75)} width={2.5 * 4} height={1.2 * 4} fill="#7d6447" />
                     <rect x={mapX(DEPOT.x + 0.72)} y={mapY(DEPOT.z + 4.5)} width={0.4 * 4} height={1.4 * 4} fill="#d4af68" />
@@ -2639,6 +2700,8 @@ export default function Museum() {
                         <rect x={mapX(-13.7)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#cfc4b0" stroke="#7d7261" />
                         <rect x={mapX(10.3)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#cfc4b0" stroke="#7d7261" />
                         <rect x={mapX(-8.5)} y={mapY(16)} width={17 * 4} height={9 * 4} fill="#dcd4c6" stroke="#8a7e6e" />
+                        <rect x={mapX(LIFT_ABOVE.x - 0.45)} y={mapY(LIFT_ABOVE.z - 0.65)} width={0.9 * 4} height={1.3 * 4} fill="#d4af68" />
+                        <text x={mapX(LIFT_ABOVE.x)} y={mapY(LIFT_ABOVE.z) - 4.5} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#7a5c28', fontSize: '5.5px' }}>LIFT</text>
                         <circle cx={mapX(0)} cy={mapY(0)} r={16.8 * 4} fill="#e5dfd5" stroke="#8a7e6e" strokeWidth="1.5" />
                         <rect x={mapX(-19.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#e5dfd5" />
                         <rect x={mapX(15.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#7e7971" />
@@ -2669,9 +2732,11 @@ export default function Museum() {
                         : mapY(lm.pos[2]) + 7.5
                     : lm.id === 'helvetia-gf' || lm.id === 'entry' || lm.id === 'oneiric-gf' || lm.id === 'seecafe'
                       ? mapY(lm.pos[2]) - 10
-                      : lm.id === 'south-plaza'
-                        ? mapY(lm.pos[2]) + 15
-                        : mapY(lm.pos[2]) + 14;
+                      : lm.id === 'wc-temple'
+                        ? mapY(lm.pos[2]) + 11.5
+                        : lm.id === 'south-plaza'
+                          ? mapY(lm.pos[2]) - 8
+                          : mapY(lm.pos[2]) + 14;
                   const lx = isUG
                     ? lm.id === 'cabinet'
                       ? mapX(lm.pos[0]) - 2
@@ -2681,6 +2746,7 @@ export default function Museum() {
                     : lm.id === 'stairs-w' ? mapX(lm.pos[0]) + 28 :
                       lm.id === 'oneiric-gf' ? mapX(lm.pos[0]) + 24 :
                       lm.id === 'courtyard' ? mapX(lm.pos[0]) - 18 :
+                      lm.id === 'wc-temple' ? mapX(13.2) :
                       lm.id === 'seecafe' ? mapX(lm.pos[0]) + 18 :
                       mapX(lm.pos[0]);
                   const labelText =

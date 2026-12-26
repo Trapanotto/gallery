@@ -1007,7 +1007,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   drainRing.receiveShadow = true;
   group.add(drainRing);
   const slats = 480;
-  const slatInst = new THREE.InstancedMesh(trackGeo(new THREE.BoxGeometry(0.084, 0.012, 0.034)), mats.bronzeDark, slats);
+  const slatInst = new THREE.InstancedMesh(trackGeo(new THREE.BoxGeometry(0.084, 0.012, 0.039)), mats.bronzeDark, slats);
   const slatAt = new THREE.Object3D();
   for (let i = 0; i < slats; i++) {
     const a = (i / slats) * Math.PI * 2;
@@ -1188,11 +1188,12 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
 
   addContactShadow(0, 0, 0, DIMENSIONS.ROTUNDA_POOL_CURB_R * 2.25, DIMENSIONS.ROTUNDA_POOL_CURB_R * 2.25);
 
-  // Subtle wet dark-stone inner waterline ring hiding basin wall seam
+  // Subtle wet dark-stone inner waterline ring hiding basin wall seam (matte to avoid cyan grazing line)
+  const wetRimMat = trackMat(new THREE.MeshStandardMaterial({ color: '#1b1d20', roughness: 0.88, metalness: 0.0, envMapIntensity: 0.08 }));
   const wetRimGeo = trackGeo(new THREE.TorusGeometry(DIMENSIONS.ROTUNDA_POOL_R - 0.02, 0.06, 12, 96));
   wetRimGeo.rotateX(Math.PI / 2);
-  const wetRim = new THREE.Mesh(wetRimGeo, mats.basaltWall);
-  wetRim.position.y = -0.02;
+  const wetRim = new THREE.Mesh(wetRimGeo, wetRimMat);
+  wetRim.position.y = -0.035;
   group.add(wetRim);
 
   // Central seamless honed sculpture island rising out of the water
@@ -1213,7 +1214,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   // Real-time planar reflective water disk tucked flush inside basalt basin wall (silky mirror from steep Skybridge angle!)
   const rotWaterGeo = new THREE.CircleGeometry(DIMENSIONS.ROTUNDA_POOL_R + 0.08, 48);
   const around = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1));
-  const rotPicture = createRoomPicture({ room: around(-16.6, -0.04, -28, 16.6, 14, 16.6), eye: new THREE.Vector3(0, 0.6, 0), face: 512, water: true, zone: around(-17, 0, -28, 17, 14, 17) });
+  const rotPicture = createRoomPicture({ room: around(-16.8, -0.04, -36.8, 16.8, 19.8, 16.8), eye: new THREE.Vector3(0, 0.6, 0), face: 512, water: true, zone: around(-17.5, 0, -37.0, 17.5, 19.8, 17.5) });
   disposables.push(rotPicture);
   const rotWater = createReflectivePool({
     geometry: rotWaterGeo,
@@ -1345,6 +1346,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     addBox(0.75, wallTop - linkTop, 4.2, s * 14.3, (wallTop + linkTop) / 2, -24.1, mats.travertine, true, true);
     for (const z of [-26.17, -22.03]) addBox(0.83, linkTop - linkY, 0.07, s * 14.3, (linkTop + linkY) / 2, z, mats.bronzeDark, false, true);
     addBox(0.83, 0.07, 4.2, s * 14.3, linkTop - 0.035, -24.1, mats.bronzeDark, false, true);
+    addBox(0.22, 0.035, 3.6, s * 14.12, linkTop - 0.05, -24.1, warmCoveMat);
+    for (const z of [-26.10, -22.10]) addBox(0.06, linkTop - linkY - 0.08, 0.045, s * 14.08, (linkTop + linkY) / 2, z, mats.brass);
     // The link itself: glazed towards the lake, stone towards the plaza, flat roof
     addBox(3.08, linkTop - linkY + 0.4, 0.3, s * 16.21, (linkTop + linkY - 0.4) / 2, -21.85, mats.travertine, true, true);
     addBox(3.08, 0.3, 4.76, s * 16.21, linkTop + 0.15, -24.08, mats.travertineDark, true, true);
@@ -1580,6 +1583,19 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     const sgMesh = new THREE.Mesh(sgGeo, mats.glassLowIron);
     sgMesh.userData.skipGTAO = true;
     group.add(sgMesh);
+    // Slim sloped bronze glazing shoe + intermediate stanchion posts for clear balustrade legibility
+    const shoeCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(innerX, 0.14, pStart.z),
+      new THREE.Vector3(innerX, DIMENSIONS.MEZZ_Y + 0.06, pEnd.z),
+    ]);
+    group.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(shoeCurve, 6, 0.034, 6, false)), mats.bronzeDark));
+    for (let k = 1; k <= 5; k++) {
+      const t = k / 6;
+      const sz = THREE.MathUtils.lerp(pStart.z, pEnd.z, t);
+      const yBot = THREE.MathUtils.lerp(0.14, DIMENSIONS.MEZZ_Y + 0.06, t);
+      const yTop = THREE.MathUtils.lerp(pStart.y - 0.02, pEnd.y - 0.02, t);
+      addBox(0.04, Math.max(0.4, yTop - yBot), 0.04, innerX, (yBot + yTop) / 2, sz, mats.bronzeDark);
+    }
   }
 
   // North Alpine Mezzanine Skybridge (y = 5.6m, z in [-26.2, -22.0], x in [-18.2, +18.2])
@@ -2169,7 +2185,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   hallShape.holes.push(new THREE.Path().absarc(0, 0, DIMENSIONS.ROTUNDA_POOL_CURB_R + 0.164, 0, Math.PI * 2, true));
   const rotFloorRefl = createPolishedFloor({
     geometry: new THREE.ShapeGeometry(hallShape, 48), height: 0.01, position: [0, 0], roughness: 0.075, strength: 1.25,
-    room: { min: [-16.6, 0, -28], max: [16.6, 14, 16.6], eye: [0, 2.4, -7.5] },
+    room: { min: [-16.8, 0, -36.8], max: [16.8, 19.8, 16.8], eye: [0, 2.4, -7.5] },
   });
   group.add(rotFloorRefl.mesh);
   floorReflectors.push(rotFloorRefl);

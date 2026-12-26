@@ -208,11 +208,11 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   addBox(8.8, 0.10, 0.10, 13.0, H - 0.04, 24.60, mats.bronzeDark);
   addBox(0.10, 0.10, 7.6, 17.25, H - 0.04, 20.9, mats.bronzeDark);
 
-  // Four Valser Quartzite corner pilasters + brass collar inlays (ZERO mismatched beige pillar seam!)
+  // Four Valser Quartzite corner pilasters + brass collar inlays aligned 1:1 with dado reveals (1.25 & 4.10m)
   for (const [px, pz] of [[9.1, 17.45], [16.9, 17.45], [16.9, 24.35], [9.1, 24.35]]) {
     addBox(0.42, H, 0.42, px, H / 2, pz, wcWallSide, true, true);
-    addBox(0.46, 0.06, 0.46, px, 0.42, pz, mats.brass);
-    addBox(0.46, 0.06, 0.46, px, H - 0.42, pz, mats.brass);
+    addBox(0.46, 0.055, 0.46, px, 1.25, pz, mats.brass);
+    addBox(0.46, 0.055, 0.46, px, 4.10, pz, mats.brass);
   }
 
   // Golden Halo Ceiling Dome Coffer centered over the Throne Pedestal
@@ -431,6 +431,9 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   const cistern = new THREE.Mesh(track(new THREE.BoxGeometry(0.92, 1.22, 0.30)), wcVanityMat);
   cistern.position.set(0, 0.61, -0.34);
   cistern.castShadow = true;
+  const cisternPlinth = new THREE.Mesh(track(new THREE.BoxGeometry(0.955, 0.048, 0.335)), mats.bronzeDark);
+  cisternPlinth.position.set(0, 0.024, -0.34);
+  throne.add(cisternPlinth);
   const cisternCap = new THREE.Mesh(track(new THREE.BoxGeometry(0.94, 0.036, 0.32)), mats.brass);
   cisternCap.position.set(0, 1.23, -0.34);
   // Warm recessed LED cove lip sitting cleanly flush beneath overhanging brass cap!
@@ -618,9 +621,16 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   // The room's own walls and fittings stay visible in its mirror
   const mirror = registerMirror(mirrorPane, { keep: inSanctuary, interval: 1 });
   // Slim bronze spa tray + pyramid of 3 softly rolled white linen cylinder towels
+  const vanityAoMat = track(new THREE.MeshBasicMaterial({ map: wcShadowTex, transparent: true, depthWrite: false, opacity: 0.46, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+  const trayAo = new THREE.Mesh(track(new THREE.PlaneGeometry(0.36, 0.36).rotateX(-Math.PI / 2)), vanityAoMat);
+  trayAo.position.set(12.60, 0.861, 24.22);
+  trayAo.userData.skipGTAO = true;
+  const soapAo = new THREE.Mesh(track(new THREE.PlaneGeometry(0.14, 0.14).rotateX(-Math.PI / 2)), vanityAoMat);
+  soapAo.position.set(11.02, 0.861, 24.22);
+  soapAo.userData.skipGTAO = true;
   const towelTray = new THREE.Mesh(track(new THREE.BoxGeometry(0.26, 0.016, 0.28)), mats.bronzeDark);
   towelTray.position.set(12.60, 0.868, 24.22);
-  group.add(towelTray);
+  group.add(trayAo, soapAo, towelTray);
   const towelMat = track(new THREE.MeshStandardMaterial({ color: '#ddd5c7', roughness: 0.98, metalness: 0.0 }));
   const towelGeo = track(new THREE.CylinderGeometry(0.046, 0.046, 0.24, 18));
   towelGeo.rotateX(Math.PI / 2);

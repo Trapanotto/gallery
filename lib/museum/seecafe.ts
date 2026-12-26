@@ -38,6 +38,11 @@ export function createSeecafe(sfx: (kind: SoundEffectKind) => void) {
   });
   const sign = panel(lettering('#4a564e'), 2.0, 0.25, 0, 2.37, 1.137, 0.08);
   sign.emissiveMap = lettering('#000000'); // only the letters light up
+  const boardFrameMat = track(new THREE.MeshStandardMaterial({ color: '#3e3024', roughness: 0.72, metalness: 0.04 }));
+  boardFrameMat.userData.skipAutoPbr = true;
+  const boardFrame = new THREE.Mesh(track(new THREE.BoxGeometry(1.01, 0.82, 0.024)), boardFrameMat);
+  boardFrame.position.set(-1.04, 1.76, -0.919);
+  group.add(boardFrame);
   const board = panel(sheet(640, 512, (c) => {
     c.fillStyle = '#23272a'; c.fillRect(0, 0, 640, 512);
     // A board that has been wiped many times

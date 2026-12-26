@@ -335,12 +335,12 @@ const LEAF_FRAGMENT = `${SHADOW_FRAGMENT_PARS}${OUTDOOR_GLSL}
     // One twig in five keeps its withered leaves through the winter
     if ( uSnow * uSheds > 0.5 && fract( vAo * 313.7 ) > 0.20 ) discard;
     vec3 albedo = texture2D( tLeaf, vUv ).rgb * vTint;
-    albedo = mix( albedo, mix( albedo * 0.62, dot( albedo, vec3( 0.5 ) ) * vec3( 0.95, 0.58, 0.30 ), uSheds ), uSnow );
+    albedo = mix( albedo, mix( albedo * 0.62, dot( albedo, vec3( 0.5 ) ) * vec3( 0.54, 0.45, 0.37 ), uSheds ), uSnow );
     vec3 px = dFdx( vWp ), py = dFdy( vWp ); vec2 ux = dFdx( vUv ), uy = dFdy( vUv );
     vec3 T = normalize( px * uy.y - py * ux.y + 1e-6 ), B = normalize( py * ux.x - px * uy.x + 1e-6 );
     vec2 t = ( d.rg * 2.0 - 1.0 ) * ( 1.0 - clamp( lod * 0.2, 0.0, 0.8 ) );
     vec3 n = normalize( normalize( vN ) + ( T * t.x + B * t.y ) * 0.55 );
-    albedo = mix( albedo, vec3( 0.76, 0.80, 0.85 ), uSnow * smoothstep( 0.52, 0.82, n.y ) * smoothstep( 0.35, 0.8, vAo ) * mix( 0.85, 0.35, uSheds ) );
+    albedo = mix( albedo, vec3( 0.76, 0.80, 0.85 ), uSnow * smoothstep( 0.52, 0.82, n.y ) * smoothstep( 0.35, 0.8, vAo ) * mix( 0.85, 0.58, uSheds ) );
     float vis = vVis * getShadowMask();
     vec3 col = leafLight( albedo, n, normalize( cameraPosition - vWp ), vis, vAo ) + albedo * dot( uString, uMood ) * vec3( 1.0, 0.56, 0.24 ) * vAo * vAo;
     gl_FragColor = vec4( aerial( col, vWp ), 1.0 );
@@ -470,6 +470,8 @@ export interface Landscape {
   update: (time: number) => void;
   /** Called once the forest has been planted, so shadows can be redrawn. */
   onPlanted: (cb: () => void) => void;
+  /** World-space positions of far-shore hamlet buildings (chalets, chapel, boathouse, barns). */
+  sites: Array<[number, number, number]>;
   dispose: () => void;
 }
 
@@ -999,6 +1001,7 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
     setQualityTier: (preset) => { density = DENSITY[preset]; applyDensity(); },
     update: (time) => { outdoor.uTime.value = time; },
     onPlanted: (cb) => { if (planted) cb(); else listeners.push(cb); },
+    sites: hamlet.sites,
     dispose: () => {
       disposed = true;
       disposables.forEach((d) => d.dispose());

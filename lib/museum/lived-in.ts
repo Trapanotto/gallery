@@ -1064,6 +1064,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
       for (let i = 0; i < 6; i++) { const x = -0.05 + i * 0.2 + (i % 2) * 0.03; if (i === 3) { at(x, 1.996, -0.82, () => bowl('#8a8f86')); continue; } rod(0.05, 0.13, x, 2.06, -0.82, 'gloss', ['#e2d6bd', '#4a2f1c', '#c08a4a', '', '#e2d6bd', '#7d2f28'][i], 0.05, 22); rod(0.053, 0.022, x, 2.135, -0.82, 'wood', undefined, 0.053, 22); }
       // On the counter: cake under glass, sugar, napkins, a jug of water, the tip jar
       at(-0.95, 1.046, 0.42, () => {
+        shadow(0.42, 0.42);
         rod(0.17, 0.014, 0, 0.09, 0, 'gloss', '#ece6da', 0.17, 40); rod(0.03, 0.085, 0, 0.042, 0, 'gloss', '#ece6da', 0.05, 24);
         const cake = (from: number, sweep: number, r: number, y: number, h: number, c: string) => put(new THREE.CylinderGeometry(r, r, h, 40, 1, false, from, sweep).translate(0, y, 0), 'matte', c);
         cake(0, 4.6, 0.135, 0.12, 0.046, '#a8703c'); cake(0, 4.6, 0.136, 0.147, 0.012, '#6d3f1f');
@@ -1385,7 +1386,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     for (let x = 0; x < 1024; x += 4) {
       const reach = 0.72 + 0.12 * Math.sin((x / 1024) * 6.2832 * 3) + 0.08 * Math.sin((x / 1024) * 6.2832 * 7 + 1);
       const g = ctx.createLinearGradient(0, wall ? 128 : 0, 0, wall ? 128 - 128 * reach : 128 * reach);
-      const a = wall ? 0.2 : 0.42;
+      const a = wall ? 0.12 : 0.42;
       g.addColorStop(0, `rgba(26,20,15,${a})`); g.addColorStop(0.18, `rgba(26,20,15,${a * 0.45})`); g.addColorStop(1, 'rgba(26,20,15,0)');
       ctx.fillStyle = g; ctx.fillRect(x, 0, 4, 128);
     }
@@ -1409,7 +1410,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     copy: track(new THREE.MeshStandardMaterial({ map: copyTex, roughness: 0.6, envMapIntensity: 0.5 })),
     cloth,
     matte: track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, envMapIntensity: 0.6 })),
-    gloss: track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, envMapIntensity: 0.9 })),
+    gloss: track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.15, envMapIntensity: 1.15 })),
     wood: mats.oakBench,
     wear: decal(wearTex, 1),
     'wear-dark': decal(wearTex, 0.16), // unlit marks would glow on black stone
