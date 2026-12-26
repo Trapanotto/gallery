@@ -5,6 +5,9 @@
  * - Subtle material-aware footsteps on Travertine/Basalt vs warm Smoked Oak
  */
 import type { SurfaceType } from './navigation.ts';
+import { inCabinet } from './cabinet-spec.ts';
+import { isBelow } from './depot-spec.ts';
+import { toLocal } from './pavilion-spec.ts';
 
 export type SoundEffectKind = 'door' | 'secret' | 'flush' | 'faucet' | 'chime' | 'bell' | 'switch' | 'splash' | 'oar' | 'page' | 'stamp' | 'coffee' | 'cup';
 
@@ -106,6 +109,21 @@ export function createMuseumAudio(): MuseumAudio {
 
   const update = (x: number, y: number, z: number, _dt: number) => {
     if (!enabled || !ctx || !waterGain || !hallFilter || !hallGain) return;
+    // Underground storage & collector's cabinet: silent from upstairs pools, hush concrete vs fabric
+    if (isBelow(y)) {
+      waterGain.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
+      hallFilter.frequency.setTargetAtTime(inCabinet(x, z) ? 145 : 195, ctx.currentTime, 0.35);
+      return;
+    }
+    // Alpine lake island pavilion: timber shelter indoors, gentle shoreline lap outside
+    if (z < -90) {
+      const [lx, lz] = toLocal(x, z);
+      const inPav = Math.abs(lx) < 2.9 && lz > -3.9 && lz < 3.5;
+      const shoreLevel = inPav ? 0.015 : 0.042;
+      waterGain.gain.setTargetAtTime(shoreLevel, ctx.currentTime, 0.15);
+      hallFilter.frequency.setTargetAtTime(inPav ? 245 : 460, ctx.currentTime, 0.35);
+      return;
+    }
     // Distance to nearest water pool
     const dRot = Math.hypot(x, y, z);
     const dHelv = Math.hypot(x + 36, y, z + 6);
@@ -163,9 +181,10 @@ export function createMuseumAudio(): MuseumAudio {
   };
 
   const triggerEffect = (kind: SoundEffectKind) => {
-    if (!ensureInit() || !ctx || !masterGain) return;
+    if (!enabled || !ensureInit() || !ctx || !masterGain) return;
     if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
     const now = ctx.currentTime;
+    const out = masterGain;
     if (kind === 'flush') {
       const buf = createNoiseBuffer(ctx, 2.6);
       const src = ctx.createBufferSource();
@@ -177,7 +196,7 @@ export function createMuseumAudio(): MuseumAudio {
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.32, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 2.6);
-      src.connect(lp).connect(g).connect(ctx.destination);
+      src.connect(lp).connect(g).connect(out);
       src.start(now);
     } else if (kind === 'secret') {
       const buf = createNoiseBuffer(ctx, 1.4);
@@ -190,7 +209,7 @@ export function createMuseumAudio(): MuseumAudio {
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.28, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 1.4);
-      src.connect(lp).connect(g).connect(ctx.destination);
+      src.connect(lp).connect(g).connect(out);
       src.start(now);
     } else if (kind === 'chime') {
       for (const [f, d] of [[523.25, 0], [659.25, 0.12], [783.99, 0.24], [1046.5, 0.36]]) {
@@ -201,7 +220,7 @@ export function createMuseumAudio(): MuseumAudio {
         g.gain.setValueAtTime(0.001, now + d);
         g.gain.exponentialRampToValueAtTime(0.09, now + d + 0.04);
         g.gain.exponentialRampToValueAtTime(0.0001, now + d + 1.4);
-        osc.connect(g).connect(ctx.destination);
+        osc.connect(g).connect(out);
         osc.start(now + d);
         osc.stop(now + d + 1.5);
       }
@@ -215,7 +234,7 @@ export function createMuseumAudio(): MuseumAudio {
         g.gain.setValueAtTime(0.001, now);
         g.gain.linearRampToValueAtTime(amp, now + 0.006);
         g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-        osc.connect(g).connect(ctx.destination);
+        osc.connect(g).connect(out);
         osc.start(now);
         osc.stop(now + dur + 0.05);
       }
@@ -230,7 +249,7 @@ export function createMuseumAudio(): MuseumAudio {
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.16, now);
       g.gain.exponentialRampToValueAtTime(0.0001, now + 0.025);
-      src.connect(hp).connect(g).connect(ctx.destination);
+      src.connect(hp).connect(g).connect(out);
       src.start(now);
       src.stop(now + 0.03);
     } else if (kind === 'splash') {
@@ -242,7 +261,7 @@ export function createMuseumAudio(): MuseumAudio {
       const og = ctx.createGain();
       og.gain.setValueAtTime(0.14, now);
       og.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
-      osc.connect(og).connect(ctx.destination);
+      osc.connect(og).connect(out);
       osc.start(now);
       osc.stop(now + 0.12);
       const buf = createNoiseBuffer(ctx, 0.42);
@@ -257,7 +276,7 @@ export function createMuseumAudio(): MuseumAudio {
       ng.gain.setValueAtTime(0.001, now);
       ng.gain.linearRampToValueAtTime(0.14, now + 0.03);
       ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
-      src.connect(bp).connect(ng).connect(ctx.destination);
+      src.connect(bp).connect(ng).connect(out);
       src.start(now);
       src.stop(now + 0.4);
     } else if (kind === 'oar') {
@@ -274,7 +293,7 @@ export function createMuseumAudio(): MuseumAudio {
       g.gain.setValueAtTime(0.001, now);
       g.gain.linearRampToValueAtTime(0.18, now + 0.08);
       g.gain.exponentialRampToValueAtTime(0.0001, now + 0.46);
-      src.connect(lp).connect(g).connect(ctx.destination);
+      src.connect(lp).connect(g).connect(out);
       src.start(now);
       src.stop(now + 0.48);
     } else if (kind === 'stamp') {
@@ -282,14 +301,14 @@ export function createMuseumAudio(): MuseumAudio {
       const osc = ctx.createOscillator(), g = ctx.createGain();
       osc.frequency.setValueAtTime(150, now); osc.frequency.exponentialRampToValueAtTime(62, now + 0.09);
       g.gain.setValueAtTime(0.34, now); g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
-      osc.connect(g).connect(ctx.destination); osc.start(now); osc.stop(now + 0.18);
+      osc.connect(g).connect(out); osc.start(now); osc.stop(now + 0.18);
     } else if (kind === 'cup') {
       // China set down on china
       for (const [f, amp, dur, late] of [[2350, 0.05, 0.22, 0], [3720, 0.035, 0.16, 0], [2510, 0.028, 0.15, 0.07]]) {
         const osc = ctx.createOscillator(), g = ctx.createGain();
         osc.frequency.value = f;
         g.gain.setValueAtTime(0.0001, now + late); g.gain.linearRampToValueAtTime(amp, now + late + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, now + late + dur);
-        osc.connect(g).connect(ctx.destination); osc.start(now + late); osc.stop(now + late + dur + 0.02);
+        osc.connect(g).connect(out); osc.start(now + late); osc.stop(now + late + dur + 0.02);
       }
     } else if (kind === 'coffee') {
       // Grinder, then the pump and the hiss of the brew
@@ -298,7 +317,7 @@ export function createMuseumAudio(): MuseumAudio {
         src.buffer = createNoiseBuffer(ctx, 1); src.loop = true;
         filter.type = type; filter.frequency.value = f; filter.Q.value = q;
         g.gain.setValueAtTime(0.0001, now + from); g.gain.linearRampToValueAtTime(amp, now + from + 0.12); g.gain.setValueAtTime(amp, now + to - 0.3); g.gain.linearRampToValueAtTime(0.0001, now + to);
-        src.connect(filter).connect(g).connect(ctx.destination); src.start(now + from); src.stop(now + to + 0.05);
+        src.connect(filter).connect(g).connect(out); src.start(now + from); src.stop(now + to + 0.05);
       }
     } else if (kind === 'page') {
       // Crisp soft paper page-turn rustle
@@ -314,7 +333,7 @@ export function createMuseumAudio(): MuseumAudio {
       g.gain.setValueAtTime(0.001, now);
       g.gain.linearRampToValueAtTime(0.11, now + 0.02);
       g.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
-      src.connect(bp).connect(g).connect(ctx.destination);
+      src.connect(bp).connect(g).connect(out);
       src.start(now);
       src.stop(now + 0.13);
     } else if (kind === 'door' || kind === 'faucet') {
@@ -327,7 +346,7 @@ export function createMuseumAudio(): MuseumAudio {
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.09, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
-      src.connect(bp).connect(g).connect(ctx.destination);
+      src.connect(bp).connect(g).connect(out);
       src.start(now);
     }
   };

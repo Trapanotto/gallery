@@ -621,6 +621,32 @@ body,
   z-index: 21;
 }
 
+.kh-touch-actions {
+  display: none;
+  position: absolute;
+  right: 22px;
+  bottom: calc(154px + env(safe-area-inset-bottom));
+  gap: 8px;
+  z-index: 16;
+}
+
+.kh-touch-pill {
+  padding: 9px 14px;
+  background: rgba(16, 19, 24, 0.82);
+  border: 1px solid rgba(201, 166, 103, 0.45);
+  color: #f6f2ea;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  touch-action: manipulation;
+}
+
+.kh-touch-pill.is-active {
+  background: rgba(180, 144, 85, 0.34);
+  border-color: #d9ba7b;
+  color: #fff;
+}
+
 @media (pointer: coarse) {
   .kh-zone-badge,
   .kh-tool-btn,
@@ -630,6 +656,9 @@ body,
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     background: rgba(16, 19, 24, 0.84);
+  }
+  .kh-touch-actions {
+    display: flex;
   }
   .kh-mobile-sticks {
     display: flex;

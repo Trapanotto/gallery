@@ -466,7 +466,7 @@ export function resolveMovement(
 }
 
 export function getSurfaceType(x: number, y: number, z: number): SurfaceType {
-  if (isBelow(y)) return 'stone';
+  if (isBelow(y)) return inCabinet(x, z) ? 'wood' : 'stone';
   if (z < -90) {
     const [lx, lz] = toLocal(x, z);
     return Math.abs(lx) < 2.9 && lz > -3.9 && lz < 3.1 ? 'wood' : lz > 10.8 || (Math.abs(lx) < 3.55 && lz < 4.9) ? 'stone' : 'gravel';

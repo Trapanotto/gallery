@@ -300,6 +300,8 @@ export default function Museum() {
   const [cornerMapVisible, setCornerMapVisible] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 640 : true));
   const [inBoatActive, setInBoatActive] = useState(false);
   const [telescopeActive, setTelescopeActive] = useState(false);
+  const [sittingActive, setSittingActive] = useState(false);
+  const [crouchingActive, setCrouchingActive] = useState(false);
   const [activePrompt, setActivePrompt] = useState<{ title: string; subtitle: string; cta: string; kind: 'art' | 'obj' | 'bench' } | null>(null);
   const [photoMode, setPhotoMode] = useState(false);
   const [photoParams, setPhotoParams] = useState<PhotoParams>({
@@ -392,6 +394,7 @@ export default function Museum() {
     openArtById?: (id: string) => void;
     openCatalogById?: (id: string) => void;
     closeCatalog?: () => void;
+    exitPosture?: () => void;
     showCabinet?: () => void;
     openCabinet?: () => void;
     openTrails?: () => void;
@@ -616,6 +619,7 @@ export default function Museum() {
       const st = stateRef.current, pause = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
       st.keys.clear();
       st.sitting = null;
+      setSittingActive(false);
       setLift({ shut: false, down });
       audio.triggerEffect('door');
       await pause(40);
@@ -763,6 +767,7 @@ export default function Museum() {
             st.inBoat = true;
             st.telescope = false;
             st.sitting = null;
+            setSittingActive(false);
             st.yaw = 0.0;
             st.pitch = -0.22;
             setInBoatActive(true);
@@ -773,6 +778,7 @@ export default function Museum() {
             st.telescope = true;
             st.inBoat = false;
             st.sitting = null;
+            setSittingActive(false);
             st.telescopeBaseYaw = 0.0;
             st.yaw = 0.0;
             st.pitch = 0.08;
@@ -955,6 +961,7 @@ export default function Museum() {
           st.manualCam = false;
           st.tour = false;
           st.sitting = null;
+          setSittingActive(false);
           if (st.inBoat || env?.boatAtIsland()) {
             env?.resetBoatToPier();
           }
@@ -1120,9 +1127,10 @@ export default function Museum() {
             if (stateRef.current.jumpOffset < 0.02) {
               stateRef.current.jumpVel = 5.4;
               stateRef.current.sitting = null;
+              setSittingActive(false);
             }
           },
-          setCrouch: (on) => { stateRef.current.crouching = on; },
+          setCrouch: (on) => { stateRef.current.crouching = on; setCrouchingActive(on); },
           stepTime: (dt) => {
             stateRef.current.simTime += dt;
             env?.update(stateRef.current.simTime);
@@ -1214,6 +1222,7 @@ export default function Museum() {
           setTourActive(false);
         }
         stateRef.current.sitting = null;
+        setSittingActive(false);
         if (stateRef.current.telescope) {
           stateRef.current.telescope = false;
           setTelescopeActive(false);
@@ -1229,6 +1238,7 @@ export default function Museum() {
           setTelescopeActive(false);
         } else if (stateRef.current.sitting) {
           stateRef.current.sitting = null;
+          setSittingActive(false);
         } else if (stateRef.current.jumpOffset < 0.03) {
           stateRef.current.jumpVel = 5.4;
         }
@@ -1236,6 +1246,7 @@ export default function Museum() {
       // Crouch with C / Control!
       if ((k === 'c' || k === 'control') && stateRef.current.entered) {
         stateRef.current.crouching = true;
+        setCrouchingActive(true);
       }
       if (k === 'm' && stateRef.current.entered) {
         const next = !stateRef.current.minimap;
@@ -1269,11 +1280,13 @@ export default function Museum() {
           setTelescopeActive(false);
         } else if (stateRef.current.sitting) {
           stateRef.current.sitting = null;
+          setSittingActive(false);
         } else if (stateRef.current.nearbyInteractId) {
           actionsRef.current.interactById?.(stateRef.current.nearbyInteractId);
         } else if (stateRef.current.nearbyBenchIdx !== null) {
           const b = SEATS[stateRef.current.nearbyBenchIdx];
           stateRef.current.sitting = { x: b.x, y: b.y, z: b.z, yaw: stateRef.current.yaw };
+          setSittingActive(true);
         } else if (stateRef.current.nearbyArtId) {
           actionsRef.current.openArtById?.(stateRef.current.nearbyArtId);
         }
@@ -1298,10 +1311,26 @@ export default function Museum() {
       setInBoatActive(false);
       audio.triggerEffect('oar');
     };
+    const exitPosture = () => {
+      const st = stateRef.current;
+      if (st.inBoat) {
+        leaveBoat();
+      } else if (st.telescope) {
+        st.telescope = false;
+        setTelescopeActive(false);
+      } else if (st.sitting) {
+        st.sitting = null;
+        setSittingActive(false);
+      }
+    };
+    actionsRef.current.exitPosture = exitPosture;
     const onKeyUp = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
       stateRef.current.keys.delete(k);
-      if (k === 'c' || k === 'control') stateRef.current.crouching = false;
+      if (k === 'c' || k === 'control') {
+        stateRef.current.crouching = false;
+        setCrouchingActive(false);
+      }
     };
 
     const onMouseDown = (e: MouseEvent) => {
@@ -1359,6 +1388,7 @@ export default function Museum() {
         if (st.nearbyBenchIdx !== null) {
           const b = SEATS[st.nearbyBenchIdx];
           st.sitting = { x: b.x, y: b.y, z: b.z, yaw: st.yaw };
+          setSittingActive(true);
           return;
         }
         raycaster.setFromCamera(centerNDC, camera);
@@ -1557,6 +1587,11 @@ export default function Museum() {
           fwd -= st.stickMove.y; // screen y grows downwards
           strafe += st.stickMove.x;
           strafeDir = strafe;
+          if ((st.sitting || st.tour) && Math.hypot(st.stickMove.x, st.stickMove.y) > 0.25) {
+            if (st.sitting) { st.sitting = null; setSittingActive(false); }
+            if (st.tour) { st.tour = false; setTourActive(false); }
+            st.manualCam = false;
+          }
 
           if (st.inBoat && env) {
             env.updateBoatControl(dt, fwd, strafe, true);
@@ -1972,9 +2007,9 @@ export default function Museum() {
             <div className="kh-boat-hint">Holz-Ruderboot · WASD Rudern · Maus Umsehen · E / Space aussteigen, am Steg oder an der Insel</div>
           )}
 
-          {(inBoatActive || telescopeActive) && (
-            <button className="kh-leave-btn" onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }))}>
-              {inBoatActive ? 'Aussteigen' : 'Fernrohr beenden'}
+          {(inBoatActive || telescopeActive || sittingActive) && (
+            <button className="kh-leave-btn" onClick={() => actionsRef.current.exitPosture?.()}>
+              {inBoatActive ? 'Aussteigen' : telescopeActive ? 'Fernrohr beenden' : 'Aufstehen'}
             </button>
           )}
 
@@ -1995,6 +2030,7 @@ export default function Museum() {
                 } else if (activePrompt.kind === 'bench' && stateRef.current.nearbyBenchIdx !== null) {
                   const b = SEATS[stateRef.current.nearbyBenchIdx];
                   stateRef.current.sitting = { x: b.x, y: b.y, z: b.z, yaw: stateRef.current.yaw };
+                  setSittingActive(true);
                 } else if (nearbyArt) {
                   openArtwork(nearbyArt);
                 }
@@ -2095,6 +2131,33 @@ export default function Museum() {
               </svg>
             )}
           </div>
+
+          {!inBoatActive && !telescopeActive && !sittingActive && !minimapOpen && !searchOpen && catalogSpread === null && !cabinetOpen && !trailOpen && !guestOpen && (
+            <div className="kh-touch-actions" role="group" aria-label="Bewegung">
+              <button
+                type="button"
+                className="kh-touch-pill"
+                onClick={() => {
+                  const st = stateRef.current;
+                  if (st.jumpOffset < 0.03) st.jumpVel = 5.4;
+                }}
+              >
+                Hüpfen
+              </button>
+              <button
+                type="button"
+                className={`kh-touch-pill${crouchingActive ? ' is-active' : ''}`}
+                aria-pressed={crouchingActive}
+                onClick={() => {
+                  const next = !stateRef.current.crouching;
+                  stateRef.current.crouching = next;
+                  setCrouchingActive(next);
+                }}
+              >
+                Ducken
+              </button>
+            </div>
+          )}
 
           <div className="kh-mobile-sticks">
             <AnalogStick label="Gehen" onChange={(x, y) => (stateRef.current.stickMove = { x, y })} />
