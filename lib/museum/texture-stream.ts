@@ -74,7 +74,7 @@ const decodeImage = async (url: string): Promise<HTMLImageElement> => {
   return img;
 };
 
-interface Upload { tex: THREE.Texture; resolve: (t: THREE.Texture) => void; reject?: (error: Error) => void }
+interface Upload { tex: THREE.Texture; extras?: THREE.Texture[]; resolve: (t: THREE.Texture) => void; reject?: (error: Error) => void }
 
 /**
  * Streams every image texture. Materials get a usable 1×1 texture at once, so
@@ -196,6 +196,30 @@ export class TextureStream {
     return new Promise((resolve) => this.single.push({ tex, resolve }));
   }
 
+  /**
+   * Groups textures by shared THREE.Source so every sibling texture (e.g. packed ORM maps
+   * or differing anisotropy/wrap settings) initializes BEFORE its ImageBitmap is closed.
+   */
+  uploadAll(texturesList: THREE.Texture[]): Promise<void> {
+    const groups = new Map<THREE.Source<unknown>, THREE.Texture[]>();
+    for (const t of texturesList) {
+      const src = t.source as { data?: unknown; dataReady?: boolean };
+      if (!src || src.dataReady === false) continue;
+      const d = src.data as Record<string, unknown> | null | undefined;
+      if (d && typeof d === 'object' && !('close' in d) && !('src' in d) && !('getContext' in d) && !('data' in d)) {
+        continue;
+      }
+      const list = groups.get(t.source);
+      if (list) list.push(t);
+      else groups.set(t.source, [t]);
+    }
+    const jobs: Array<Promise<THREE.Texture>> = [];
+    for (const list of groups.values()) {
+      jobs.push(new Promise((resolve) => this.single.push({ tex: list[0], extras: list.slice(1), resolve })));
+    }
+    return Promise.all(jobs).then(() => {});
+  }
+
   /** Call once per frame. Uploads for a few milliseconds, always at least one texture. */
   pump(milliseconds = 3): void {
     const end = performance.now() + milliseconds;
@@ -203,11 +227,16 @@ export class TextureStream {
       const next = this.paintings.shift() ?? (this.uploads.length === 0 ? this.single.shift() : undefined);
       if (next) {
         this.renderer?.initTexture(next.tex);
+        if (next.extras) {
+          for (const extra of next.extras) this.renderer?.initTexture(extra);
+        }
         if (next.tex.image instanceof ImageBitmap) {
           // The pixels live on the GPU now; keep only the size
           const { width, height } = next.tex.image;
           next.tex.image.close();
-          (next.tex.source as { data: unknown }).data = { width, height };
+          const src = next.tex.source as { data: unknown; dataReady?: boolean };
+          src.data = { width, height };
+          src.dataReady = false;
         } else if (next.reject && this.compact) {
           // Out of memory leaves an unusable black texture; keep the placeholder instead. Asking makes the
           // page wait for the graphics process, so only the few large pictures are asked about
@@ -218,7 +247,9 @@ export class TextureStream {
             return;
           }
           const { width, height } = next.tex.image as HTMLImageElement;
-          (next.tex.source as { data: unknown }).data = { width, height };
+          const src = next.tex.source as { data: unknown; dataReady?: boolean };
+          src.data = { width, height };
+          src.dataReady = false;
         }
         next.resolve(next.tex);
       } else if (this.uploads.length > 0) this.uploadNext();

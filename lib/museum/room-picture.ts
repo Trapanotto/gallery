@@ -53,7 +53,13 @@ interface Entry {
   ready: { value: number };
 }
 const pictures = new Set<Entry>();
-const RETAKE = [0, 3, 9, 25];
+const RETAKE_FULL = [0, 3, 9, 25];
+const RETAKE_COMPACT = [0, 6];
+let compactMode = false;
+const schedule = () => (compactMode ? [...RETAKE_COMPACT] : [...RETAKE_FULL]);
+export function setRoomPictureCompact(compact: boolean): void {
+  compactMode = compact;
+}
 let furnitureLive = false;
 /** Furniture drawn live by the floors must not be in the picture as well. */
 export function setFurnitureLive(on: boolean): void {
@@ -96,7 +102,7 @@ export function renderRoomPictures(renderer: THREE.WebGLRenderer, scene: THREE.S
     p.face = (p.face + 1) % 6;
     if (last) {
       p.due.shift();
-      if (!p.due.length && p.o.every) p.due.push(p.clock + p.o.every);
+      if (!p.due.length && p.o.every) p.due.push(p.clock + p.o.every * (compactMode ? 2.2 : 1));
       p.ready.value = 1;
     }
     return;
@@ -105,7 +111,7 @@ export function renderRoomPictures(renderer: THREE.WebGLRenderer, scene: THREE.S
 
 /** New mood or weather: every room looks different now. */
 export function refreshRoomPictures(): void {
-  for (const p of pictures) { p.due = [...RETAKE]; p.clock = 0; }
+  for (const p of pictures) { p.due = schedule(); p.clock = 0; }
 }
 
 export function createRoomPicture(o: RoomPictureOptions): RoomPicture {
@@ -115,7 +121,7 @@ export function createRoomPicture(o: RoomPictureOptions): RoomPicture {
     type: THREE.HalfFloatType, generateMipmaps: false, minFilter: o.soft === false ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter, depthTexture: depth as unknown as THREE.DepthTexture, // the typings only know the flat kind
   });
   const ready = { value: 0 };
-  const entry: Entry = { mesh: null, o, target, cube: null, wanted: true, face: 0, due: [...RETAKE], clock: 0, ready };
+  const entry: Entry = { mesh: null, o, target, cube: null, wanted: true, face: 0, due: schedule(), clock: 0, ready };
   pictures.add(entry);
   return {
     texture: target.texture, ready, room: o.room, eye: o.eye,
@@ -129,7 +135,7 @@ export function createRoomPicture(o: RoomPictureOptions): RoomPicture {
       if (target.width === n) return;
       target.setSize(n, n);
       ready.value = entry.face = 0;
-      entry.due = [...RETAKE];
+      entry.due = schedule();
       entry.clock = 0;
     },
     dispose: () => { pictures.delete(entry); depth.dispose(); target.dispose(); },

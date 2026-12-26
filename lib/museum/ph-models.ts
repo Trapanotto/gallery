@@ -4,6 +4,8 @@ import { assetUrl } from '../assets.ts';
 
 const loader = new GLTFLoader();
 const cache = new Map<string, Promise<THREE.Group>>();
+const preparedCache = new Map<string, Promise<THREE.Group>>();
+let activeMaxAniso = 8;
 let pendingCount = 0;
 let loadedCount = 0;
 let failedCount = 0;
@@ -13,6 +15,35 @@ let active = 0;
 const waiting: Array<() => void> = [];
 let prepare: ((root: THREE.Object3D) => Promise<void>) | null = null;
 
+/** Keeps anisotropy on studio-scanned decor textures within the active tier budget. */
+export function setPHMaxAnisotropy(n: number): void {
+  activeMaxAniso = Math.max(1, n);
+  for (const p of preparedCache.values()) {
+    void p.then((proto) => {
+      proto.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+          for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) {
+            if (!t || t.anisotropy <= activeMaxAniso) continue;
+            const src = t.source as { dataReady?: boolean } | undefined;
+            if (src?.dataReady === false) continue;
+            const img = t.image;
+            const isUploadable =
+              (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap) ||
+              (typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement) ||
+              (typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement);
+            if (!isUploadable) continue;
+            t.anisotropy = activeMaxAniso;
+            t.needsUpdate = true;
+          }
+        }
+      });
+    }, () => {});
+  }
+}
+
 /** Models are décor: none is fetched until the visitor can walk in. */
 export function releaseModels(prepareModel: (root: THREE.Object3D) => Promise<void>): void {
   prepare = prepareModel;
@@ -21,6 +52,7 @@ export function releaseModels(prepareModel: (root: THREE.Object3D) => Promise<vo
 
 export function resetModels(): void {
   cache.clear();
+  preparedCache.clear();
   gate = new Promise<void>((r) => { openGate = r; });
   prepare = null;
 }
@@ -86,9 +118,71 @@ export function loadPHModel(
     cache.set(id, p);
   }
 
+  const wrapNormalized = (root: THREE.Group, targetHeight?: number): THREE.Group => {
+    const box = new THREE.Box3().setFromObject(root);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const wrap = new THREE.Group();
+    wrap.add(root);
+
+    if (targetHeight && size.y > 0.0001) {
+      const s = targetHeight / size.y;
+      root.scale.setScalar(s);
+      root.position.set(-center.x * s, -box.min.y * s, -center.z * s);
+    } else {
+      root.position.set(-center.x, -box.min.y, -center.z);
+    }
+    return wrap;
+  };
+
+  if (!opts.materialOverride) {
+    const key = `${id}|${Boolean(opts.doubleSideFoliage)}`;
+    if (!preparedCache.has(key)) {
+      preparedCache.set(key, cache.get(id)!.then(async (proto) => {
+        const prepared = proto.clone(true);
+        const aniso = Math.min(opts.maxAniso ?? activeMaxAniso, activeMaxAniso);
+        prepared.traverse((obj) => {
+          if (!(obj instanceof THREE.Mesh)) return;
+          obj.userData.skipReflector = true; // Keep planar mirrors blazing fast (120+ FPS)!
+          obj.userData.inFloorMirror = true;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          const nextMats = mats.map((raw) => {
+            const m = raw.clone();
+            if (m instanceof THREE.MeshStandardMaterial) {
+              for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) {
+                if (t) t.anisotropy = aniso;
+              }
+              if (opts.doubleSideFoliage && (m.alphaMap || /leaf|foliage|branch|fern|shrub|calathea|plant/i.test(m.name || id))) {
+                m.side = THREE.DoubleSide;
+                if (m.map && !m.transparent) m.alphaTest = 0.38;
+              }
+              m.envMapIntensity = Math.max(m.envMapIntensity ?? 1, 0.85);
+              materialUpgrader?.(m);
+            }
+            return m;
+          });
+          obj.material = Array.isArray(obj.material) ? nextMats : nextMats[0];
+        });
+        await prepareModel(prepared);
+        return prepared;
+      }));
+    }
+    return preparedCache.get(key)!.then((prepared) => {
+      const clone = prepared.clone(true);
+      clone.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        obj.castShadow = opts.castShadow ?? true;
+        obj.receiveShadow = opts.receiveShadow ?? true;
+        obj.userData.skipReflector = true;
+        obj.userData.inFloorMirror = true;
+      });
+      return wrapNormalized(clone, opts.targetHeight);
+    });
+  }
+
   return cache.get(id)!.then(async (proto) => {
     const clone = proto.clone(true);
-    const aniso = opts.maxAniso ?? 8;
+    const aniso = Math.min(opts.maxAniso ?? activeMaxAniso, activeMaxAniso);
 
     clone.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
@@ -120,20 +214,7 @@ export function loadPHModel(
       obj.material = Array.isArray(obj.material) ? nextMats : nextMats[0];
     });
 
-    // Normalize scale & ground at y = 0
-    const box = new THREE.Box3().setFromObject(clone);
-    const size = box.getSize(new THREE.Vector3());
-    const center = box.getCenter(new THREE.Vector3());
-    const wrap = new THREE.Group();
-    wrap.add(clone);
-
-    if (opts.targetHeight && size.y > 0.0001) {
-      const s = opts.targetHeight / size.y;
-      clone.scale.setScalar(s);
-      clone.position.set(-center.x * s, -box.min.y * s, -center.z * s);
-    } else {
-      clone.position.set(-center.x, -box.min.y, -center.z);
-    }
+    const wrap = wrapNormalized(clone, opts.targetHeight);
     await prepareModel(wrap);
     return wrap;
   });

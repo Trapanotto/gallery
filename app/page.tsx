@@ -676,7 +676,46 @@ export default function Museum() {
     let currentSunCol = new THREE.Color('#fff2d8');
 
     const raycaster = new THREE.Raycaster();
+    raycaster.far = 9.0;
     const centerNDC = new THREE.Vector2(0, 0);
+    const tapNDC = new THREE.Vector2();
+    const isVisibleInHierarchy = (o: THREE.Object3D | null): boolean => {
+      for (; o; o = o.parent) if (!o.visible) return false;
+      return true;
+    };
+    const visibleInteractables: Array<{ mesh: THREE.Object3D; maxDist?: number; title: string; getLabel: () => string; id: string; onInteract: () => void }> = [];
+    const visibleInteractMeshes: THREE.Object3D[] = [];
+    const visiblePickables: THREE.Object3D[] = [];
+    const collectInteractables = (includeHidden = false) => {
+      visibleInteractables.length = 0;
+      visibleInteractMeshes.length = 0;
+      const groups = [
+        arch?.interactables,
+        arch?.furnishingsInteractables,
+        env?.interactables,
+        artworksSys?.interactables,
+        depot?.interactables,
+        cabinetRoom?.interactables,
+      ];
+      for (const list of groups) {
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const it = list[i];
+          if (includeHidden || isVisibleInHierarchy(it.mesh)) {
+            visibleInteractables.push(it);
+            visibleInteractMeshes.push(it.mesh);
+          }
+        }
+      }
+    };
+    const collectPickables = () => {
+      visiblePickables.length = 0;
+      if (!artworksSys) return;
+      for (let i = 0; i < artworksSys.pickables.length; i++) {
+        const p = artworksSys.pickables[i];
+        if (isVisibleInHierarchy(p)) visiblePickables.push(p);
+      }
+    };
 
     // Let the browser paint the bar between two heavy steps (rAF never fires in a hidden tab).
     const yieldUI = () => new Promise<void>((r) => {
@@ -772,7 +811,7 @@ export default function Museum() {
           renderer,
           mats,
           undefined,
-          () => { lighting?.refreshShadows(); lighting?.refreshGtaoCache(); },
+          () => { lighting?.refreshShadows(); lighting?.refreshGtaoCache(); arch?.forceReflectorsRefresh(); },
         );
         if (disposed) return;
         artworksSys.setSfxCallback((k) => audio.triggerEffect(k));
@@ -839,12 +878,12 @@ export default function Museum() {
         // While the visitor reads the welcome, the rooms beyond are drawn once, unseen
         void (async () => {
           for (const [x, y, z] of [[0, 1.7, 6], [-26, 1.7, 3], [26, 1.7, 3], [-44, 1.7, -20], [44, 1.7, -20], [0, 7.3, -24], [-36, 7.3, -22], [36, 7.3, -22], [0, 1.7, -42]]) {
-            await new Promise((r) => { setTimeout(r, 120); });
+            await new Promise((r) => { setTimeout(r, stateRef.current.quality === 'mobile' ? 220 : 120); });
             if (disposed || stateRef.current.entered || stateRef.current.manualCam || !lighting) return;
             const here = camera.position.clone();
             camera.position.set(x, y, z);
             showSurroundings();
-            try { lighting.warm(camera.position); } finally { camera.position.copy(here); showSurroundings(); }
+            try { lighting.warm(camera.position, stateRef.current.quality === 'mobile' ? 2 : 4); } finally { camera.position.copy(here); showSurroundings(); }
           }
         })();
 
@@ -882,7 +921,9 @@ export default function Museum() {
         };
 
         actionsRef.current.setQuality = (q: QualityPreset) => {
+          if (stateRef.current.userSelectedQuality) resolutionScale = 1;
           lighting?.setQuality(q);
+          if (resolutionScale !== 1) lighting?.setResolutionScale(resolutionScale);
           artworksSys?.setQualityTier(q);
         };
 
@@ -1332,6 +1373,79 @@ export default function Museum() {
       void e;
     };
 
+    let touchLookId: number | null = null;
+    let touchLastX = 0;
+    let touchLastY = 0;
+    let touchTravel = 0;
+
+    const onPointerDownCanvas = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') return;
+      const st = stateRef.current;
+      if (touchLookId !== null || !st.entered || st.inspecting || st.catalogOpen || st.minimap || st.search) return;
+      touchLookId = e.pointerId;
+      touchLastX = e.clientX;
+      touchLastY = e.clientY;
+      touchTravel = 0;
+    };
+    const onPointerMoveTouch = (e: PointerEvent) => {
+      if (e.pointerId !== touchLookId) return;
+      const st = stateRef.current;
+      if (!st.entered || st.inspecting || st.catalogOpen || st.minimap || st.search) {
+        touchLookId = null;
+        return;
+      }
+      const dx = e.clientX - touchLastX;
+      const dy = e.clientY - touchLastY;
+      touchLastX = e.clientX;
+      touchLastY = e.clientY;
+      touchTravel += Math.hypot(dx, dy);
+      const sens = st.telescope ? 0.0016 : 0.0044;
+      st.yaw -= dx * sens;
+      if (st.telescope) {
+        st.yaw = Math.max(st.telescopeBaseYaw - 0.55, Math.min(st.telescopeBaseYaw + 0.55, st.yaw));
+        st.pitch = Math.max(-0.12, Math.min(0.42, st.pitch - dy * sens));
+      } else {
+        st.pitch = Math.max(-1.15, Math.min(1.15, st.pitch - dy * sens));
+      }
+      if (touchTravel > 8) {
+        st.manualCam = false;
+        if (st.tour) {
+          st.tour = false;
+          setTourActive(false);
+        }
+      }
+    };
+    const onPointerEndTouch = (e: PointerEvent) => {
+      if (e.pointerId !== touchLookId) return;
+      const traveled = touchTravel;
+      touchLookId = null;
+      if (e.type !== 'pointerup' || traveled >= 12) return;
+      const st = stateRef.current;
+      if (!st.entered || st.inspecting || st.catalogOpen || st.minimap || st.search || st.photoMode || !artworksSys) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      tapNDC.set(
+        ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+        -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1,
+      );
+      raycaster.setFromCamera(tapNDC, camera);
+      if (!st.inBoat && !st.telescope) {
+        collectInteractables();
+        const ih = raycaster.intersectObjects(visibleInteractMeshes, false)[0];
+        if (ih) {
+          const it = visibleInteractables.find((x) => x.mesh === ih.object);
+          if (it && ih.distance <= (it.maxDist ?? 4.8)) {
+            it.onInteract();
+            return;
+          }
+        }
+      }
+      collectPickables();
+      const hit = raycaster.intersectObjects(visiblePickables, false)[0];
+      if (hit && hit.distance <= 8.5 && hit.object.userData.art) {
+        openArtwork(hit.object.userData.art as ArtItem);
+      }
+    };
+
     const onDoubleClick = () => {
       if (stateRef.current.entered && !stateRef.current.inspecting && !stateRef.current.catalogOpen && !stateRef.current.minimap && !stateRef.current.search) {
         requestLock();
@@ -1352,7 +1466,11 @@ export default function Museum() {
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('mouseup', onMouseUp);
     window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('pointermove', onPointerMoveTouch);
+    window.addEventListener('pointerup', onPointerEndTouch);
+    window.addEventListener('pointercancel', onPointerEndTouch);
     window.addEventListener('resize', onResize);
+    renderer.domElement.addEventListener('pointerdown', onPointerDownCanvas);
     renderer.domElement.addEventListener('mousedown', onMouseDown);
     renderer.domElement.addEventListener('click', onClickCanvas);
     renderer.domElement.addEventListener('dblclick', onDoubleClick);
@@ -1369,6 +1487,10 @@ export default function Museum() {
     let rafId = 0;
     let lastNow = performance.now();
     let lastHudUpdate = 0;
+    let lastHudX = 1e5;
+    let lastHudY = 1e5;
+    let lastHudZ = 1e5;
+    let lastHudYaw = 1e5;
 
     let resolutionScale = 1;
     let frameIndex = 0;
@@ -1403,7 +1525,8 @@ export default function Museum() {
     const tick = (now: number) => {
       if (disposed) return;
       rafId = requestAnimationFrame(tick);
-      const dt = Math.min((now - lastNow) / 1000, 0.05);
+      const rawDt = Math.max(0.0001, (now - lastNow) / 1000);
+      const dt = Math.min(rawDt, 0.05);
       lastNow = now;
       const st = stateRef.current;
       textures.pump();
@@ -1542,24 +1665,25 @@ export default function Museum() {
 
       // Gentle adaptive FPS guard (only when user hasn't manually pinned a tier!)
       if (st.entered && !st.manualCam && !st.userSelectedQuality && !st.photoMode && document.visibilityState === 'visible') {
-        st.fpsWindowSec += dt;
+        st.fpsWindowSec += Math.min(rawDt, 0.5);
         st.fpsWindowFrames += 1;
         if (st.fpsWindowSec >= 2.5) {
           const avgFps = st.fpsWindowFrames / st.fpsWindowSec;
           st.fpsWindowSec = 0;
           st.fpsWindowFrames = 0;
-          if (avgFps < 48 && resolutionScale > 0.7) {
+          const minScale = st.quality === 'mobile' ? 0.58 : 0.7;
+          if (avgFps < 48 && resolutionScale > minScale) {
             // Fewer pixels first: far less visible than losing a whole effect
-            resolutionScale = Math.max(0.7, resolutionScale * (avgFps < 34 ? 0.82 : 0.91));
+            resolutionScale = Math.max(minScale, resolutionScale * (avgFps < 34 ? 0.82 : 0.91));
             lighting?.setResolutionScale(resolutionScale);
           } else if (avgFps < 24) {
             st.lowFpsStrikes += 1;
             if (st.lowFpsStrikes >= 2) {
-              resolutionScale = 1;
               st.lowFpsStrikes = 0;
               const curIdx = QUALITY_ORDER.indexOf(st.quality);
               const nextTier = QUALITY_ORDER[Math.min(QUALITY_ORDER.length - 1, curIdx + 1)];
               if (nextTier && nextTier !== st.quality) {
+                resolutionScale = 1;
                 applyQuality(nextTier, false);
                 showToast(`Grafik automatisch angepasst: ${TIER_PROFILES[nextTier].label}`);
               }
@@ -1574,35 +1698,30 @@ export default function Museum() {
       audio.update(camera.position.x, camera.position.y, camera.position.z, dt);
 
       // Unified crosshair interaction detection (WC/Vault/Doors, Catalogs, Benches, Artworks)
-      if (st.entered && !st.inspecting && !st.catalogOpen && !st.minimap && !st.search && !st.photoMode && artworksSys && frameIndex++ % 4 === 0) {
+      if (st.entered && !st.inspecting && !st.catalogOpen && !st.minimap && !st.search && !st.photoMode && artworksSys && frameIndex++ % (st.quality === 'mobile' ? 6 : 4) === 0) {
         raycaster.setFromCamera(centerNDC, camera);
         let foundPrompt: { title: string; subtitle: string; cta: string; kind: 'art' | 'obj' | 'bench' } | null = null;
         let nextArtId: string | null = null;
         let nextInteractId: string | null = null;
         let nextBenchIdx: number | null = null;
 
-        const allInteractables = [
-          ...(arch?.interactables ?? []),
-          ...(arch?.furnishingsInteractables ?? []),
-          ...(env?.interactables ?? []),
-          ...(artworksSys?.interactables ?? []),
-          ...(depot?.interactables ?? []),
-          ...(cabinetRoom?.interactables ?? []),
-        ];
-        if (!st.inBoat && !st.telescope && allInteractables.length > 0) {
-          const iMeshes = allInteractables.map((it) => it.mesh);
-          const ih = raycaster.intersectObjects(iMeshes, false)[0];
-          if (ih) {
-            const it = allInteractables.find((x) => x.mesh === ih.object);
-            if (it && ih.distance <= (it.maxDist ?? 4.8)) {
-              nextInteractId = it.id;
-              foundPrompt = { title: it.title, subtitle: 'Interaktion', cta: `${it.getLabel()} · E oder Klick`, kind: 'obj' };
+        if (!st.inBoat && !st.telescope) {
+          collectInteractables();
+          if (visibleInteractMeshes.length > 0) {
+            const ih = raycaster.intersectObjects(visibleInteractMeshes, false)[0];
+            if (ih) {
+              const it = visibleInteractables.find((x) => x.mesh === ih.object);
+              if (it && ih.distance <= (it.maxDist ?? 4.8)) {
+                nextInteractId = it.id;
+                foundPrompt = { title: it.title, subtitle: 'Interaktion', cta: `${it.getLabel()} · E oder Klick`, kind: 'obj' };
+              }
             }
           }
         }
 
         if (!foundPrompt) {
-          const hit = raycaster.intersectObjects(artworksSys.pickables, false)[0];
+          collectPickables();
+          const hit = raycaster.intersectObjects(visiblePickables, false)[0];
           if (hit && hit.distance <= 6.8 && hit.object.userData.art) {
             const art = hit.object.userData.art as ArtItem;
             nextArtId = art.id;
@@ -1640,7 +1759,7 @@ export default function Museum() {
       }
 
       // Always keep live corner minimap position/orientation + zone badge smoothly synced!
-      if (now - lastHudUpdate > 120) {
+      if (now - lastHudUpdate > (st.quality === 'mobile' ? 200 : 120)) {
         lastHudUpdate = now;
         const zx = st.manualCam ? camera.position.x : st.playerX;
         const zy = !st.manualCam ? st.playerY : isBelow(camera.position.y) ? camera.position.y - DIMENSIONS.PLAYER_EYE_HEIGHT : Math.max(0, camera.position.y - DIMENSIONS.PLAYER_EYE_HEIGHT);
@@ -1652,7 +1771,18 @@ export default function Museum() {
         }
         if (!st.manualCam) {
           const hudYaw = st.inBoat && env ? env.getBoatTransform().yaw + st.yaw : st.yaw;
-          setPlayer2D({ x: st.playerX, y: st.playerY, z: st.playerZ, yaw: hudYaw });
+          if (
+            Math.abs(st.playerX - lastHudX) > 0.04 ||
+            Math.abs(st.playerY - lastHudY) > 0.04 ||
+            Math.abs(st.playerZ - lastHudZ) > 0.04 ||
+            Math.abs(hudYaw - lastHudYaw) > 0.015
+          ) {
+            lastHudX = st.playerX;
+            lastHudY = st.playerY;
+            lastHudZ = st.playerZ;
+            lastHudYaw = hudYaw;
+            setPlayer2D({ x: st.playerX, y: st.playerY, z: st.playerZ, yaw: hudYaw });
+          }
         }
       }
 
@@ -1675,7 +1805,11 @@ export default function Museum() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('mouseup', onMouseUp);
       window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('pointermove', onPointerMoveTouch);
+      window.removeEventListener('pointerup', onPointerEndTouch);
+      window.removeEventListener('pointercancel', onPointerEndTouch);
       window.removeEventListener('resize', onResize);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDownCanvas);
       renderer.domElement.removeEventListener('mousedown', onMouseDown);
       renderer.domElement.removeEventListener('click', onClickCanvas);
       renderer.domElement.removeEventListener('dblclick', onDoubleClick);

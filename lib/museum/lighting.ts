@@ -6,6 +6,7 @@ import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { textures } from './texture-stream.ts';
 import { loadCompactHDR } from './compact-hdr.ts';
 import { syncFastLights, releaseFastLights, freeLamps } from './fast-lights.ts';
@@ -13,7 +14,7 @@ import { renderMirrors, setMirrorBudget } from './mirrors.ts';
 import { isBelow } from './depot-spec.ts';
 import { toLocal } from './pavilion-spec.ts';
 import { artWhite } from './artworks.ts';
-import { refreshRoomPictures, renderRoomPictures, setFurnitureLive } from './room-picture.ts';
+import { refreshRoomPictures, renderRoomPictures, setFurnitureLive, setRoomPictureCompact } from './room-picture.ts';
 import { updateSceneMatrices } from './still-matrices.ts';
 import { tidyMaterials } from './tidy-materials.ts';
 import { trimSmallThings } from './small-things.ts';
@@ -29,7 +30,7 @@ import {
   AtmosphereContactPass,
   TemporalAAVelocityPass,
 } from './aaa-pipeline.ts';
-import { registerPHMaterialUpgrader } from './ph-models.ts';
+import { registerPHMaterialUpgrader, setPHMaxAnisotropy } from './ph-models.ts';
 import type { BuiltArchitecture } from './builder.ts';
 import type { EnvironmentSystem } from './environment.ts';
 
@@ -75,7 +76,7 @@ export interface LightingSystem {
   /** Builds every scene shader off the main thread; resolves once all are linked. */
   precompile: (onProgress?: (fraction: number) => void) => Promise<void>;
   /** Draws the surroundings of a place once, very small: graphics drivers finish shaders and uploads only at the first draw. */
-  warm: (from: THREE.Vector3) => void;
+  warm: (from: THREE.Vector3, views?: number) => void;
   /** Same for a late model, plus its texture uploads, before it is added to the scene. */
   prepareModel: (root: THREE.Object3D) => Promise<void>;
   dispose: () => void;
@@ -95,6 +96,8 @@ const CinematicGradeShader = {
     uCoolShadow: { value: new THREE.Vector3(0.97, 0.99, 1.03) },
     uResolution: { value: new THREE.Vector2(1280, 720) },
     uSharpness: { value: 0.58 },
+    tBloom: { value: null as THREE.Texture | null },
+    uBloom: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -175,7 +178,9 @@ const PhoneFinishShader = {
   uniforms: CinematicGradeShader.uniforms,
   vertexShader: CinematicGradeShader.vertexShader,
   fragmentShader: CinematicGradeShader.fragmentShader
-    .replace('void main() {', /* glsl */`float bright( vec3 c ) { float l = dot( c, vec3( 0.299, 0.587, 0.114 ) ); return sqrt( l / ( 1.0 + l ) ); }
+    .replace('void main() {', /* glsl */`uniform sampler2D tBloom;
+    uniform float uBloom;
+    float bright( vec3 c ) { float l = dot( c, vec3( 0.299, 0.587, 0.114 ) ); return sqrt( l / ( 1.0 + l ) ); }
     vec3 smoothed( vec3 mid ) {
       vec2 t = 1.0 / uResolution;
       vec3 a = texture2D( tDiffuse, vUv + vec2( - t.x, - t.y ) ).rgb, b = texture2D( tDiffuse, vUv + vec2( t.x, - t.y ) ).rgb;
@@ -191,10 +196,94 @@ const PhoneFinishShader = {
       return lw < lo || lw > hi ? near : wide;
     }
     void main() {`)
-    .replace(/float cr = [\s\S]*?vec3 col = [^;]*;/, 'vec4 base = texture2D( tDiffuse, vUv );\n      vec3 col = smoothed( base.rgb );')
+    .replace(/float cr = [\s\S]*?vec3 col = [^;]*;/, 'vec4 base = texture2D( tDiffuse, vUv );\n      vec3 col = smoothed( base.rgb );\n      if ( uBloom > 0.5 ) col += texture2D( tBloom, vUv ).rgb;')
     .replace(/if \(uSharpness > 0\.001\) \{[\s\S]*?mn, mx\);\s*\}/, '')
     .replace(/base\.a\);\s*\}\s*$/, 'base.a);\n      #include <tonemapping_fragment>\n      #include <colorspace_fragment>\n    }'),
 };
+
+/**
+ * On tiled mobile GPUs, skips UnrealBloomPass's full-res additive readBuffer blend
+ * and blurs only 3 mip levels; PhoneFinishShader adds tBloom directly during tone mapping.
+ */
+class MobileFusedBloomPass extends UnrealBloomPass {
+  fuseToFinish = false;
+  private _quad = new FullScreenQuad(undefined);
+  private _prevClear = new THREE.Color();
+  private _dirX = new THREE.Vector2(1, 0);
+  private _dirY = new THREE.Vector2(0, 1);
+
+  setFused(on: boolean): void {
+    this.fuseToFinish = on;
+    for (let i = 3; i < this.bloomTintColors.length; i++) {
+      if (on) this.bloomTintColors[i].set(0, 0, 0);
+      else this.bloomTintColors[i].set(1, 1, 1);
+    }
+  }
+
+  override render(
+    renderer: THREE.WebGLRenderer,
+    writeBuffer: THREE.WebGLRenderTarget,
+    readBuffer: THREE.WebGLRenderTarget,
+    deltaTime?: number,
+    maskActive?: boolean,
+  ): void {
+    if (!this.fuseToFinish) {
+      super.render(renderer, writeBuffer, readBuffer, deltaTime as number, maskActive as boolean);
+      return;
+    }
+
+    renderer.getClearColor(this._prevClear);
+    const prevAlpha = renderer.getClearAlpha();
+    const prevAutoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.setClearColor(this.clearColor, 0);
+    if (maskActive) renderer.state.buffers.stencil.setTest(false);
+
+    const hp = this.highPassUniforms as Record<string, THREE.IUniform>;
+    hp.tDiffuse.value = readBuffer.texture;
+    hp.luminosityThreshold.value = this.threshold;
+    this._quad.material = this.materialHighPassFilter;
+    renderer.setRenderTarget(this.renderTargetBright);
+    renderer.clear();
+    this._quad.render(renderer);
+
+    let inputRT = this.renderTargetBright;
+    const activeMips = Math.min(3, this.nMips);
+    for (let i = 0; i < activeMips; i++) {
+      const blurMat = this.separableBlurMaterials[i];
+      this._quad.material = blurMat;
+      blurMat.uniforms.colorTexture.value = inputRT.texture;
+      blurMat.uniforms.direction.value = this._dirX;
+      renderer.setRenderTarget(this.renderTargetsHorizontal[i]);
+      renderer.clear();
+      this._quad.render(renderer);
+
+      blurMat.uniforms.colorTexture.value = this.renderTargetsHorizontal[i].texture;
+      blurMat.uniforms.direction.value = this._dirY;
+      renderer.setRenderTarget(this.renderTargetsVertical[i]);
+      renderer.clear();
+      this._quad.render(renderer);
+      inputRT = this.renderTargetsVertical[i];
+    }
+
+    this._quad.material = this.compositeMaterial;
+    this.compositeMaterial.uniforms.bloomStrength.value = this.strength;
+    this.compositeMaterial.uniforms.bloomRadius.value = this.radius;
+    this.compositeMaterial.uniforms.bloomTintColors.value = this.bloomTintColors;
+    renderer.setRenderTarget(this.renderTargetsHorizontal[0]);
+    renderer.clear();
+    this._quad.render(renderer);
+
+    if (maskActive) renderer.state.buffers.stencil.setTest(true);
+    renderer.setClearColor(this._prevClear, prevAlpha);
+    renderer.autoClear = prevAutoClear;
+  }
+
+  override dispose(): void {
+    this._quad.dispose();
+    super.dispose();
+  }
+}
 
 /**
  * Generates a custom mood-matched architectural PMREM environment cubemap
@@ -492,7 +581,7 @@ export function createLightingSystem(
   const taaPass = new TemporalAAVelocityPass(scenePass, camera, w, h);
   composer.addPass(taaPass);
 
-  const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.105, 0.42, 1.32);
+  const bloom = new MobileFusedBloomPass(new THREE.Vector2(w, h), 0.105, 0.42, 1.32);
   composer.addPass(bloom);
 
   const bokehPass = new BokehPass(scene, camera, {
@@ -518,6 +607,13 @@ export function createLightingSystem(
   for (const k of ['uContrast', 'uSaturation', 'uVignette', 'uCA', 'uWarmTint', 'uCoolShadow', 'uResolution', 'uSharpness']) finishPass.uniforms[k] = gradePass.uniforms[k]; // one set of dials for both
   finishPass.enabled = false;
   composer.addPass(finishPass);
+
+  const syncBloomFusion = () => {
+    const fuse = finishPass.enabled && bloom.enabled && !bokehPass.enabled;
+    bloom.setFused(fuse);
+    finishPass.uniforms.tBloom.value = fuse ? bloom.renderTargetsHorizontal[0].texture : null;
+    finishPass.uniforms.uBloom.value = fuse ? 1 : 0;
+  };
 
   let currentPreset: QualityPreset = 'high';
   let currentMood: LightingMood = 'morning';
@@ -642,8 +738,11 @@ export function createLightingSystem(
     gradePass.uniforms.uCA.value = preset === 'ultra' ? 0.00035 : 0.0;
 
     setMirrorBudget(profile.mirrorsPerFrame);
+    setRoomPictureCompact(preset === 'mobile');
+    setPHMaxAnisotropy(profile.maxAnisotropy);
     setFurnitureLive(profile.floorReflections);
     void switchFillLights(profile.secondaryLights);
+    syncBloomFusion();
 
     arch.setQualityTier?.(preset);
     env.setQualityTier?.(preset);
@@ -859,6 +958,8 @@ export function createLightingSystem(
       bokehPass.enabled = params.dofEnabled;
       // Disable velocity motion blur while inspecting a composed Photo Mode frame
       taaPass.motionBlurStrength = params.dofEnabled ? 0.0 : TIER_PROFILES[currentPreset].motionBlurStrength;
+      const sz = renderer.getSize(new THREE.Vector2());
+      resize(sz.x, sz.y);
     }
     if (params.focus !== undefined && uniforms.focus) uniforms.focus.value = params.focus;
     if (params.aperture !== undefined && uniforms.aperture) uniforms.aperture.value = Math.min(params.aperture, 0.0006);
@@ -880,22 +981,29 @@ export function createLightingSystem(
     const pixW = Math.max(1, Math.floor(safeW * dpr));
     const pixH = Math.max(1, Math.floor(safeH * dpr));
     const profile = TIER_PROFILES[currentPreset];
-    composer.setSize(safeW, safeH);
-    scenePass.setSize(pixW, pixH);
+    composer.renderTarget1.setSize(pixW, pixH);
+    composer.renderTarget2.setSize(pixW, pixH);
+    scenePass.setSize(scenePass.depthPipelineEnabled ? pixW : 4, scenePass.depthPipelineEnabled ? pixH : 4);
     atmoPass.setSize(pixW, pixH);
-    taaPass.setSize(pixW, pixH);
-    if (profile.gtaoEnabled) {
-      gtaoPass.setSize(Math.max(1, Math.floor(pixW * profile.gtaoScale)), Math.max(1, Math.floor(pixH * profile.gtaoScale)));
-    }
-    if (profile.bloomEnabled) {
-      bloom.setSize(Math.max(1, Math.floor(safeW * profile.bloomScale)), Math.max(1, Math.floor(safeH * profile.bloomScale)));
-    }
-    smaaPass.setSize(pixW, pixH);
+    taaPass.setSize(taaPass.enabled ? pixW : 2, taaPass.enabled ? pixH : 2);
+    gtaoPass.setSize(
+      profile.gtaoEnabled ? Math.max(2, Math.floor(pixW * profile.gtaoScale)) : 2,
+      profile.gtaoEnabled ? Math.max(2, Math.floor(pixH * profile.gtaoScale)) : 2,
+    );
+    bloom.setSize(
+      profile.bloomEnabled ? Math.max(2, Math.floor(safeW * profile.bloomScale)) : 2,
+      profile.bloomEnabled ? Math.max(2, Math.floor(safeH * profile.bloomScale)) : 2,
+    );
+    bokehPass.setSize(bokehPass.enabled ? pixW : 2, bokehPass.enabled ? pixH : 2);
+    smaaPass.setSize(smaaPass.enabled ? pixW : 2, smaaPass.enabled ? pixH : 2);
     gradePass.uniforms.uResolution.value.set(pixW, pixH);
+    syncBloomFusion();
   };
 
   void currentMood;
   let lastRender = 0;
+  let warmRT: THREE.WebGLRenderTarget | null = null;
+  let warmEye: THREE.PerspectiveCamera | null = null;
 
   return {
     composer,
@@ -959,22 +1067,26 @@ export function createLightingSystem(
       renderer.setRenderTarget(scenePass.sceneRT);
       const compiled = renderer.compileAsync(root, camera, scene);
       renderer.setRenderTarget(previousTarget);
-      await Promise.all([compiled, ...[...maps].map((t) => textures.upload(t))]);
+      await Promise.all([compiled, textures.uploadAll([...maps])]);
     },
-    warm: (from) => {
-      const target = new THREE.WebGLRenderTarget(48, 48, { type: THREE.HalfFloatType }), eye = new THREE.PerspectiveCamera(100, 1, camera.near, camera.far);
+    warm: (from, views = 4) => {
+      warmRT ??= new THREE.WebGLRenderTarget(48, 48, { type: THREE.HalfFloatType });
+      warmEye ??= new THREE.PerspectiveCamera(100, 1, camera.near, camera.far);
+      warmEye.near = camera.near;
+      warmEye.far = camera.far;
+      warmEye.updateProjectionMatrix();
+      const count = Math.max(1, Math.round(views));
       const before = renderer.getRenderTarget(), shadows = renderer.shadowMap.needsUpdate;
       renderer.shadowMap.needsUpdate = false;
-      eye.position.copy(from);
-      renderer.setRenderTarget(target);
-      for (let i = 0; i < 4; i++) {
-        eye.rotation.y = (i * Math.PI) / 2;
-        eye.updateMatrixWorld();
-        renderer.render(scene, eye);
+      warmEye.position.copy(from);
+      renderer.setRenderTarget(warmRT);
+      for (let i = 0; i < count; i++) {
+        warmEye.rotation.y = (i * Math.PI * 2) / count;
+        warmEye.updateMatrixWorld();
+        renderer.render(scene, warmEye);
       }
       renderer.setRenderTarget(before);
       renderer.shadowMap.needsUpdate = shadows;
-      target.dispose();
     },
     precompile: async (onProgress) => {
       await environmentReady;
@@ -987,6 +1099,7 @@ export function createLightingSystem(
     dispose: () => {
       registerPHMaterialUpgrader(null);
       releaseFastLights(renderer);
+      warmRT?.dispose();
       envRT.dispose();
       hdriRT?.dispose();
       pmrem.dispose();

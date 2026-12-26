@@ -2828,12 +2828,15 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     },
     setQualityTier: (preset: QualityPreset) => {
       const profile = TIER_PROFILES[preset];
+      const floorFace = preset === 'mobile' ? 128 : 256;
       floorReflEnabled = true;
       for (const fr of floorReflectors) {
         fr.mesh.visible = true;
-        fr.setSource(profile.floorReflections, profile.floorMirrorSize, profile.floorUpdateInterval);
+        fr.setSource(profile.floorReflections, profile.floorMirrorSize, profile.floorUpdateInterval, floorFace);
       }
-      for (const p of pools) p.setMirrorConfig?.(profile.poolMirrorEnabled, profile.poolUpdateInterval, (p === pools[1] ? 256 : 512) * (profile.floorReflections ? 2 : 1));
+      terraceView.setSize(floorFace);
+      const poolScale = preset === 'mobile' ? 0.5 : profile.floorReflections ? 2 : 1;
+      for (const p of pools) p.setMirrorConfig?.(profile.poolMirrorEnabled, profile.poolUpdateInterval, Math.round((p === pools[1] ? 256 : 512) * poolScale));
       for (const md of microDecorMeshes) md.visible = profile.showMicroDecor;
       dustGeo.setDrawRange(0, Math.max(1, Math.floor(dustCount * profile.dustRatio)));
     },

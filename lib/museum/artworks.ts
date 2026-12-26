@@ -537,7 +537,12 @@ export async function buildArtworksAndSculptures(
       modelRoot.position.y -= scaledBox.min.y;
 
       const isHeavyWingGlb = spec.id === 'helv-alpine' || spec.id === 'helv-fondue' || spec.id === 'oneiric-wheel' || (spec.url ?? '').includes('alpine-house') || (spec.url ?? '').includes('fondue-caquelon') || (spec.url ?? '').includes('dream-wheel');
+      const isMover = Boolean(scGroup.userData.mirrorMover);
       modelRoot.traverse((o) => {
+        if (isMover) {
+          o.layers.enable(5);
+          o.layers.enable(6);
+        }
         if (o instanceof THREE.Mesh) {
           o.castShadow = true;
           o.receiveShadow = true;
@@ -699,6 +704,12 @@ export async function buildArtworksAndSculptures(
   let fullCount = 0;
   let failed = 0;
   let lastError = '';
+  let throttleMs = 140;
+  let artDirty = true;
+  const lastStreamPos = new THREE.Vector3(1e5, 0, 0);
+  let lastStreamYaw = 0;
+  const candidates = paintings.map((mp) => ({ mp, dist: 0, rank: 0 }));
+  const loadedFull: Array<{ mp: MountedPainting; dist: number }> = [];
 
   const loadTextureForPainting = (mp: MountedPainting, target: 'thumb' | 'full') => {
     const key = `${mp.art.id}:${target}`;
@@ -719,6 +730,7 @@ export async function buildArtworksAndSculptures(
       (tex) => {
         inFlight--;
         pendingSet.delete(key);
+        artDirty = true;
         if (target === 'thumb' && mp.loadedLevel === 'full') {
           tex.dispose();
           return;
@@ -737,49 +749,59 @@ export async function buildArtworksAndSculptures(
         failed++;
         lastError = String(error);
         pendingSet.delete(key);
+        artDirty = true;
         retryAt.set(key, performance.now() + (target === 'full' ? 20000 : 3000));
       },
     );
   };
 
   let lastUpdateMs = 0;
+  const evictFarthestFull = () => {
+    if (fullCount < maxFullCached) return;
+    loadedFull.length = 0;
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      if (c.mp.loadedLevel === 'full') loadedFull.push({ mp: c.mp, dist: c.dist });
+    }
+    loadedFull.sort((a, b) => b.dist - a.dist);
+    // A full budget must not keep the paintings in front of the visitor soft
+    for (const { mp, dist } of loadedFull) {
+      if (fullCount < maxFullCached || dist < fullResDist) break;
+      mp.loadedLevel = 'none';
+      fullCount = Math.max(0, fullCount - 1);
+      loadTextureForPainting(mp, 'thumb');
+    }
+  };
+
   const updateProgressiveTextures = (playerPos: THREE.Vector3, yaw = 0) => {
     const now = performance.now();
     advanceDissolves(now);
-    if (now - lastUpdateMs < 140 && thumbsCount + fullCount > 36) return;
+    const initialSettled = thumbsCount + fullCount >= 18 || (inFlight === 0 && thumbsCount + fullCount > 0);
+    if (initialSettled && now - lastUpdateMs < throttleMs) return;
+    if (initialSettled && !artDirty && inFlight === 0 && playerPos.distanceToSquared(lastStreamPos) < 0.12 && Math.abs(yaw - lastStreamYaw) < 0.08) {
+      lastUpdateMs = now;
+      return;
+    }
     lastUpdateMs = now;
+    lastStreamPos.copy(playerPos);
+    lastStreamYaw = yaw;
+    artDirty = false;
     // Sort paintings by distance to visitor; prioritize full-res nearby, thumbs everywhere else
-    const candidates = paintings
-      .map((mp) => {
-        const dx = mp.slot.position[0] - playerPos.x;
-        const dy = mp.slot.position[1] - playerPos.y;
-        const dz = mp.slot.position[2] - playerPos.z;
-        const dist = Math.hypot(dx, dy * 1.8, dz);
-        // What the visitor is looking at comes first
-        const facing = (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / Math.max(0.5, Math.hypot(dx, dz));
-        return { mp, dist, rank: dist * (facing > 0.55 ? 1 : facing > 0 ? 1.7 : 3) };
-      })
-      .sort((a, b) => a.rank - b.rank);
-
-    const evictFarthestFull = (playerPos: THREE.Vector3) => {
-      if (fullCount < maxFullCached) return;
-      const loadedFull = paintings
-        .filter((mp) => mp.loadedLevel === 'full')
-        .map((mp) => {
-          const dx = mp.slot.position[0] - playerPos.x;
-          const dy = mp.slot.position[1] - playerPos.y;
-          const dz = mp.slot.position[2] - playerPos.z;
-          return { mp, dist: Math.hypot(dx, dy * 1.8, dz) };
-        })
-        .sort((a, b) => b.dist - a.dist);
-      // A full budget must not keep the paintings in front of the visitor soft
-      for (const { mp, dist } of loadedFull) {
-        if (fullCount < maxFullCached || dist < fullResDist) break;
-        mp.loadedLevel = 'none';
-        fullCount = Math.max(0, fullCount - 1);
-        loadTextureForPainting(mp, 'thumb');
-      }
-    };
+    const sinY = -Math.sin(yaw);
+    const cosY = -Math.cos(yaw);
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      const pos = c.mp.slot.position;
+      const dx = pos[0] - playerPos.x;
+      const dy = pos[1] - playerPos.y;
+      const dz = pos[2] - playerPos.z;
+      const dist = Math.hypot(dx, dy * 1.8, dz);
+      // What the visitor is looking at comes first
+      const facing = (sinY * dx + cosY * dz) / Math.max(0.5, Math.hypot(dx, dz));
+      c.dist = dist;
+      c.rank = dist * (facing > 0.55 ? 1 : facing > 0 ? 1.7 : 3);
+    }
+    candidates.sort((a, b) => a.rank - b.rank);
 
     // Every picture of the room gets its small file before any gets its large one
     for (const { mp, dist } of candidates) {
@@ -796,7 +818,7 @@ export async function buildArtworksAndSculptures(
         loadTextureForPainting(mp, 'full');
       }
     }
-    evictFarthestFull(playerPos);
+    evictFarthestFull();
     // Give back the memory of rooms left behind
     for (const { mp, dist } of candidates) {
       if (dist < thumbDist * 1.2 || mp.loadedLevel === 'none') continue;
@@ -848,6 +870,8 @@ export async function buildArtworksAndSculptures(
       maxFullCached = profile.maxFullArtTextures;
       thumbDist = profile.artThumbDist;
       activeAniso = Math.min(profile.maxAnisotropy, aniso);
+      throttleMs = preset === 'mobile' ? 220 : 140;
+      artDirty = true;
       lastUpdateMs = 0;
     },
     updateProgressiveTextures,

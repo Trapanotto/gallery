@@ -26,20 +26,21 @@ export interface PolishedFloorOptions {
 }
 
 export interface PolishedFloor extends AnimatedWaterSurface {
-  setSource: (live: boolean, size: number, interval: number) => void;
+  setSource: (live: boolean, size: number, interval: number, pictureFace?: number) => void;
   /** The picture of the room, for other things in it that mirror. */
   picture: RoomPicture;
 }
 
 export function createPolishedFloor(o: PolishedFloorOptions): PolishedFloor {
-  const depth = new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType);
+  const initRt = o.live === false ? 16 : 64;
+  const depth = new THREE.DepthTexture(initRt, initRt, THREE.UnsignedIntType);
   const face = o.face ?? 256;
   const room = new THREE.Box3(new THREE.Vector3(...o.room.min), new THREE.Vector3(...o.room.max));
   const picture = createRoomPicture({ room, eye: new THREE.Vector3(...o.room.eye), face });
   const reflector = new Reflector(o.geometry, {
     clipBias: 0.002,
-    textureWidth: 1024,
-    textureHeight: 1024,
+    textureWidth: initRt,
+    textureHeight: initRt,
     multisample: 0,
     shader: {
       name: 'PolishedFloor',
@@ -47,7 +48,8 @@ export function createPolishedFloor(o: PolishedFloorOptions): PolishedFloor {
         color: { value: new THREE.Color() }, tDiffuse: { value: null }, textureMatrix: { value: new THREE.Matrix4() },
         uLive: { value: 1 },
         uUnproject: { value: new THREE.Matrix4() }, uLens: { value: 1 }, uAspect: { value: 1 }, uFrame: { value: 0 },
-        uRough: { value: o.roughness }, uStrength: { value: o.strength }, uSlab: { value: new THREE.Vector2(...(o.slab ?? [0, 0])) },
+        uRough: { value: o.roughness }, uStrength: { value: o.strength }, uPixelAngle: { value: Math.PI / 2 / face },
+        uSlab: { value: new THREE.Vector2(...(o.slab ?? [0, 0])) },
       },
       vertexShader: /* glsl */ `
         uniform mat4 textureMatrix;
@@ -63,7 +65,7 @@ export function createPolishedFloor(o: PolishedFloorOptions): PolishedFloor {
         uniform sampler2D tDiffuse, tDepth;
         ${ROOM_PICTURE_GLSL}
         uniform mat4 uUnproject;
-        uniform float uLive, uLens, uAspect, uFrame, uRough, uStrength;
+        uniform float uLive, uLens, uAspect, uFrame, uRough, uStrength, uPixelAngle;
         uniform vec2 uSlab;
         varying vec4 vUvReflect;
         varying vec3 vWp;
@@ -102,7 +104,7 @@ export function createPolishedFloor(o: PolishedFloorOptions): PolishedFloor {
           float turn = hash( gl_FragCoord.xy + uFrame * 17.31 ), t;
           t = roomEnd( vWp, R );
           vec3 dir = vWp + R * t - uEye;
-          vec3 refl = min( textureLod( tRoom, dir, log2( max( 2.0 * rough * t / length( dir ) / ${(Math.PI / 2 / face).toFixed(6)}, 1.0 ) ) + 0.4 ).rgb, vec3( 3.0 ) ) * uReady;
+          vec3 refl = min( textureLod( tRoom, dir, log2( max( 2.0 * rough * t / length( dir ) / uPixelAngle, 1.0 ) ) + 0.4 ).rgb, vec3( 3.0 ) ) * uReady;
 
           if ( uLive > 0.5 ) {
             vec2 uv = vUvReflect.xy / vUvReflect.w, px = vec2( uLens / uAspect, uLens );
@@ -158,9 +160,13 @@ export function createPolishedFloor(o: PolishedFloorOptions): PolishedFloor {
     update: () => { u.uFrame.value = (u.uFrame.value + 1) % 64; },
     forceNextRender: mirror.refresh,
     picture,
-    setSource: (wanted, size, interval) => {
+    setSource: (wanted, size, interval, pictureFace) => {
       const live = wanted && o.live !== false;
       u.uLive.value = live ? 1 : 0;
+      if (pictureFace !== undefined) {
+        u.uPixelAngle.value = Math.PI / 2 / pictureFace;
+        picture.setSize(pictureFace);
+      }
       mirror.setEnabled(live);
       mirror.setInterval(interval);
       const rt = reflector.getRenderTarget(), n = live ? size : 16;

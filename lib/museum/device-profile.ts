@@ -158,13 +158,13 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
   mobile: {
     preset: 'mobile',
     label: 'Mobil',
-    maxDpr: 1.6,
-    shadowMapSize: 2048,
+    maxDpr: 1.35,
+    shadowMapSize: 1536,
     gtaoEnabled: false,
     gtaoScale: 0.4,
     gtaoSamples: 0,
     bloomEnabled: true,
-    bloomScale: 0.3,
+    bloomScale: 0.25,
     smaaEnabled: true,
     taaEnabled: false,
     contactShadowStrength: 0.0,
@@ -172,24 +172,24 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     motionBlurStrength: 0.0,
     casSharpness: 0.30,
     floorReflections: false,
-    floorMirrorSize: 256,
+    floorMirrorSize: 128,
     floorUpdateInterval: 4,
     mirrorsPerFrame: 1,
     poolMirrorEnabled: true,
-    poolUpdateInterval: 8,
+    poolUpdateInterval: 10,
     lakeMirrorEnabled: true,
-    lakeUpdateInterval: 2,
-    lakeMirrorSize: 512,
+    lakeUpdateInterval: 4,
+    lakeMirrorSize: 384,
     showMicroDecor: true,
-    smallestDetail: 0.0024,
+    smallestDetail: 0.003,
     secondaryLights: false,
-    maxAnisotropy: 4,
-    artConcurrency: 6,
+    maxAnisotropy: 2,
+    artConcurrency: 4,
     artFullDist: 7,
-    maxFullArtTextures: 8,
+    maxFullArtTextures: 10,
     artThumbDist: 34,
-    dustRatio: 0.35,
-    weatherRatio: 0.30,
+    dustRatio: 0.25,
+    weatherRatio: 0.25,
     showPlazaButterflies: false,
   },
 };
@@ -200,13 +200,14 @@ export interface DeviceHints {
   userAgent?: string;
   isCoarsePointer?: boolean;
   screenMinDim?: number;
+  maxTouchPoints?: number;
   hardwareConcurrency?: number;
   deviceMemory?: number;
   gpuRenderer?: string;
 }
 
 const MOBILE_UA_RE = /Android|iPhone|iPad|iPod|Mobile/i;
-const MOBILE_GPU_RE = /Apple GPU|Adreno|Mali|PowerVR|Immortalis/i;
+const MOBILE_GPU_RE = /Apple GPU|Adreno|Mali|PowerVR|Immortalis|Xclipse/i;
 const HIGH_END_GPU_RE = /RTX|RX [6789]|RX 5[67]|GTX 16|GTX 20|Radeon Pro|Apple M[2-9] (Pro|Max|Ultra)|Arc A7/i;
 const MID_RANGE_GPU_RE = /Intel|UHD|Iris|Vega|MX[0-9]|SwiftShader/i;
 
@@ -218,6 +219,7 @@ export function detectDevicePreset(hints: DeviceHints): QualityPreset {
   if (
     MOBILE_UA_RE.test(ua) ||
     (Boolean(hints.isCoarsePointer) && minDim <= 900) ||
+    (Boolean(hints.isCoarsePointer) && /Macintosh/i.test(ua) && (hints.maxTouchPoints ?? 0) > 1) ||
     MOBILE_GPU_RE.test(gpu)
   ) {
     return 'mobile';
@@ -259,6 +261,7 @@ export function detectBrowserQualityPreset(renderer: THREE.WebGLRenderer): Quali
     userAgent: nav?.userAgent ?? '',
     isCoarsePointer: win?.matchMedia?.('(pointer: coarse)')?.matches ?? false,
     screenMinDim: win ? Math.min(win.screen?.width ?? win.innerWidth, win.screen?.height ?? win.innerHeight) : 1080,
+    maxTouchPoints: nav?.maxTouchPoints,
     hardwareConcurrency: nav?.hardwareConcurrency,
     deviceMemory: nav?.deviceMemory,
     gpuRenderer,

@@ -111,7 +111,7 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
       uReflectivity: { value: reflectivity },
       uOpacity: { value: opacity },
       uCaustic: { value: causticIntensity },
-      uTurn: { value: 0 }, uGrain: { value: 0 },
+      uTurn: { value: 0 }, uGrain: { value: 0 }, uCompact: { value: 0 },
       uSunDir: { value: new THREE.Vector3(0.38, 0.72, -0.58).normalize() },
       uSunColor: { value: new THREE.Color('#fff1d6') },
     },
@@ -140,7 +140,7 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
       uniform float uOpacity;
       uniform float uCaustic;
       ${ROOM_PICTURE_GLSL}
-      uniform float uTurn, uGrain; // spreads the picture's pixels over time, where frames are blended
+      uniform float uTurn, uGrain, uCompact; // spreads the picture's pixels over time, where frames are blended
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
 
@@ -152,9 +152,16 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
 
       void main() {
         float eps = 0.085;
-        float hC = waterHeight(vWorldPos.xz, uTime, uRippleFreq, uRippleSpeed);
-        float hX = waterHeight(vWorldPos.xz + vec2(eps, 0.0), uTime, uRippleFreq, uRippleSpeed);
-        float hZ = waterHeight(vWorldPos.xz + vec2(0.0, eps), uTime, uRippleFreq, uRippleSpeed);
+        float hC, hX, hZ;
+        if (uCompact > 0.5) {
+          hC = lakeSwell(vWorldPos.xz, uTime, uRippleFreq, uRippleSpeed);
+          hX = lakeSwell(vWorldPos.xz + vec2(eps, 0.0), uTime, uRippleFreq, uRippleSpeed);
+          hZ = lakeSwell(vWorldPos.xz + vec2(0.0, eps), uTime, uRippleFreq, uRippleSpeed);
+        } else {
+          hC = waterHeight(vWorldPos.xz, uTime, uRippleFreq, uRippleSpeed);
+          hX = waterHeight(vWorldPos.xz + vec2(eps, 0.0), uTime, uRippleFreq, uRippleSpeed);
+          hZ = waterHeight(vWorldPos.xz + vec2(0.0, eps), uTime, uRippleFreq, uRippleSpeed);
+        }
         vec3 n = normalize(vec3((hC - hX) * (uRippleStrength * 34.0), 1.0, (hC - hZ) * (uRippleStrength * 34.0)));
 
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
@@ -163,38 +170,48 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
         float fresnel = 0.06 + (1.0 - 0.06) * pow(1.0 - NdotV, 3.8);
 
         // Gently perturb planar reflection UVs by ripple normal & clamp HDR
-        // Rich architectural dome/oculus procedural reflection fallback on Mobile (zero extra planar pass!)
+        // Rich architectural dome/oculus procedural reflection fallback while room picture is baking
         vec4 ruv = vUvReflect;
         float distFade = clamp(ruv.w * 0.09, 0.35, 1.8);
         ruv.xy += n.xz * uRippleStrength * distFade * 4.5;
         vec3 R = reflect(-viewDir, n);
-        float isBrightPool = smoothstep(0.04, 0.14, dot(uDeepColor, vec3(0.299, 0.587, 0.114)));
-        float az = atan(R.z, R.x);
-        float domeRib = 0.5 + 0.5 * cos(az * 24.0);
-        float domeRing = 0.5 + 0.5 * sin(R.y * 26.0);
-        float oculus = smoothstep(0.68, 0.88, R.y);
-        float horizonGlow = pow(1.0 - clamp(R.y, 0.0, 1.0), 2.4);
-        vec3 brightRefl = mix(vec3(0.46, 0.41, 0.35), vec3(0.76, 0.68, 0.56), domeRib * 0.40 + domeRing * 0.32);
-        brightRefl = mix(brightRefl, vec3(0.90, 0.96, 1.0), oculus * 0.92);
-        brightRefl += vec3(0.48, 0.40, 0.28) * horizonGlow * 0.46;
-        float haloRing = smoothstep(0.45, 0.62, R.y) * (1.0 - smoothstep(0.64, 0.78, R.y));
-        vec3 darkRefl = mix(vec3(0.05, 0.06, 0.09), vec3(0.64, 0.46, 0.24), haloRing * 0.60);
-        darkRefl += vec3(0.24, 0.20, 0.16) * domeRib * 0.12;
-        vec3 fallbackRefl = mix(darkRefl, brightRefl, isBrightPool) * (0.72 + 0.42 * fresnel);
         float met;
         vec3 up = normalize(vec3(R.x, max(abs(R.y), 0.01), R.z));
         vec3 dir = follow(vWorldPos, up + (vec3(wHash(gl_FragCoord.xy + uTurn), wHash(gl_FragCoord.yx + uTurn + 5.0), 0.5) - 0.5) * uGrain, 0.3, 1.36, roomEnd(vWorldPos, up), 0.25, met);
-        vec3 reflCol = mix(fallbackRefl, clamp(textureLod(tRoom, dir, uGrain > 0.0 ? 0.0 : 1.2).rgb, vec3(0.0), vec3(1.8)), uReady);
+        float poolMip = uGrain > 0.0 ? 0.0 : smoothstep(0.006, 0.032, uRippleStrength) * 1.1;
+        vec3 reflCol = clamp(textureLod(tRoom, dir, poolMip).rgb, vec3(0.0), vec3(1.8));
+        if (uReady < 0.999) {
+          float isBrightPool = smoothstep(0.04, 0.14, dot(uDeepColor, vec3(0.299, 0.587, 0.114)));
+          float az = atan(R.z, R.x);
+          float domeRib = 0.5 + 0.5 * cos(az * 24.0);
+          float domeRing = 0.5 + 0.5 * sin(R.y * 26.0);
+          float oculus = smoothstep(0.68, 0.88, R.y);
+          float horizonGlow = pow(1.0 - clamp(R.y, 0.0, 1.0), 2.4);
+          vec3 brightRefl = mix(vec3(0.46, 0.41, 0.35), vec3(0.76, 0.68, 0.56), domeRib * 0.40 + domeRing * 0.32);
+          brightRefl = mix(brightRefl, vec3(0.90, 0.96, 1.0), oculus * 0.92);
+          brightRefl += vec3(0.48, 0.40, 0.28) * horizonGlow * 0.46;
+          float haloRing = smoothstep(0.45, 0.62, R.y) * (1.0 - smoothstep(0.64, 0.78, R.y));
+          vec3 darkRefl = mix(vec3(0.05, 0.06, 0.09), vec3(0.64, 0.46, 0.24), haloRing * 0.60);
+          darkRefl += vec3(0.24, 0.20, 0.16) * domeRib * 0.12;
+          vec3 fallbackRefl = mix(darkRefl, brightRefl, isBrightPool) * (0.72 + 0.42 * fresnel);
+          reflCol = mix(fallbackRefl, reflCol, uReady);
+        }
         vec4 moving = clamp(texture2DProj(tDiffuse, ruv), vec4(0.0), vec4(1.8, 1.8, 1.8, 1.0));
         reflCol = reflCol * (1.0 - moving.a) + moving.rgb;
 
         // Serene dual-layer interference caustic web (HDR-clamped so dome reflection stays crystal-clear!)
-        float c1 = wFbm(vWorldPos.xz * 0.95 + vec2(uTime * 0.16, -uTime * 0.12) + n.xz * 1.35);
-        float c2 = wFbm(vWorldPos.xz * 1.52 + vec2(-uTime * 0.13, uTime * 0.17) - n.xz * 1.15);
-        float causticA = pow(clamp(1.0 - abs(c1 - c2) * 3.2, 0.0, 1.0), 5.0) * (uCaustic * 0.38);
-        float c3 = wFbm(vWorldPos.xz * 2.15 + vec2(uTime * 0.09, uTime * 0.14) + n.zx * 0.8);
-        float causticB = pow(clamp(1.0 - abs(c2 - c3) * 3.6, 0.0, 1.0), 6.0) * (uCaustic * 0.18);
-        float caustic = clamp(causticA + causticB, 0.0, 0.48) * mix(1.0, 0.55, fresnel);
+        float caustic = 0.0;
+        if (uCaustic > 0.001) {
+          float c1 = wFbm(vWorldPos.xz * 0.95 + vec2(uTime * 0.16, -uTime * 0.12) + n.xz * 1.35);
+          float c2 = wFbm(vWorldPos.xz * 1.52 + vec2(-uTime * 0.13, uTime * 0.17) - n.xz * 1.15);
+          float causticA = pow(clamp(1.0 - abs(c1 - c2) * 3.2, 0.0, 1.0), 5.0) * (uCaustic * 0.38);
+          float causticB = 0.0;
+          if (uCompact < 0.5) {
+            float c3 = wFbm(vWorldPos.xz * 2.15 + vec2(uTime * 0.09, uTime * 0.14) + n.zx * 0.8);
+            causticB = pow(clamp(1.0 - abs(c2 - c3) * 3.6, 0.0, 1.0), 6.0) * (uCaustic * 0.18);
+          }
+          caustic = clamp(causticA + causticB, 0.0, 0.48) * mix(1.0, 0.55, fresnel);
+        }
 
         vec3 baseWater = mix(uDeepColor, uShallowColor, clamp((1.0 - fresnel) * 0.65, 0.0, 1.0));
         baseWater += mix(vec3(0.55, 0.84, 0.96), vec3(0.96, 0.88, 0.72), 0.35) * caustic;
@@ -221,6 +238,7 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
     clipBias: 0.004,
     textureWidth: textureSize,
     textureHeight: textureSize,
+    multisample: 0,
     color: 0x809098,
     shader: customShader,
   });
@@ -250,6 +268,9 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
     forceNextRender: mirror.refresh,
     setMirrorConfig: (enabled, interval, size = 512) => {
       picture.setSize(size);
+      const rt = reflector.getRenderTarget(), rtSize = Math.min(textureSize, size);
+      if (rt.width !== rtSize) rt.setSize(rtSize, rtSize);
+      mat.uniforms.uCompact.value = size <= 256 ? 1 : 0;
       mat.uniforms.uGrain.value = size > 512 ? 0.004 : 0;
       mirror.setEnabled(enabled);
       mirror.setInterval(interval);
@@ -268,30 +289,33 @@ export interface LakeOptions {
   heightTexture: THREE.Texture;
   /** Landscape and sky, which the lake mirrors from a picture; all else by the lake is drawn live. */
   scenery: THREE.Object3D;
+  compact?: boolean;
 }
 
 /**
  * Mountain lake: a wind-sea normal map at three scales, planar reflections that
  * already contain the haze, and colour from the true water depth.
  */
-export function createAlpineLakeSurface({ outdoor, heightTexture, scenery }: LakeOptions): AnimatedWaterSurface {
+export function createAlpineLakeSurface({ outdoor, heightTexture, scenery, compact = false }: LakeOptions): AnimatedWaterSurface {
   // Unrotated plane: Reflector derives its mirror plane from local +Z.
   const geo = new THREE.PlaneGeometry(620, 434, 1, 1);
+  const initFace = compact ? 256 : 1024;
+  const initRt = compact ? 384 : 1024;
   const picture = createRoomPicture({
     room: new THREE.Box3(new THREE.Vector3(-900, TERRAIN.lakeY, -1100), new THREE.Vector3(900, 900, 700)), eye: new THREE.Vector3(0, TERRAIN.lakeY + 1.7, -88),
     zone: new THREE.Box3(new THREE.Vector3(-300, -10, -500), new THREE.Vector3(300, 60, -20)),
-    face: 1024, near: 0.3, far: 2400, outdoors: true, every: 20, soft: false,
+    face: initFace, near: 0.3, far: 2400, outdoors: true, every: 20, soft: false,
     without: (o) => o !== scenery && o !== scenery.parent && (o.parent === scenery.parent || Boolean(o.parent && o.parent === scenery.parent?.parent)),
   });
   const waves = textures.get('/landscape/waves.webp', { flipY: false, priority: 1, fill: [128, 128, 128] });
   const reflector = new Reflector(geo, {
     clipBias: 0.02,
-    textureWidth: 1024,
-    textureHeight: 1024,
+    textureWidth: initRt,
+    textureHeight: initRt,
     multisample: 0,
     shader: {
       name: 'AlpineLake',
-      uniforms: { color: { value: new THREE.Color() }, tDiffuse: { value: null }, textureMatrix: { value: new THREE.Matrix4() } },
+      uniforms: { color: { value: new THREE.Color() }, tDiffuse: { value: null }, textureMatrix: { value: new THREE.Matrix4() }, uCompact: { value: compact ? 1 : 0 } },
       vertexShader: /* glsl */ `
         uniform mat4 textureMatrix;
         varying vec4 vUvReflect;
@@ -310,6 +334,7 @@ export function createAlpineLakeSurface({ outdoor, heightTexture, scenery }: Lak
         varying vec3 vWp;
         uniform sampler2D tDepth;
         uniform mat4 uUnproject;
+        uniform float uCompact;
 
         vec2 slope( vec2 p ) { return ( texture2D( tWaves, p ).rg - 0.5 ) * 2.0; }
 
@@ -353,15 +378,25 @@ export function createAlpineLakeSurface({ outdoor, heightTexture, scenery }: Lak
             // Near the far bank a wide smear would pull sky over the dark shoreline
             float smear = ( 0.010 + 0.022 * smoothstep( 0.0, 90.0, dist ) * ( 1.0 - 0.9 * smoothstep( 90.0, 190.0, dist ) ) ) * wind;
             vec3 m = vec3( 0.0 );
-            for ( int i = 0; i < 4; i ++ ) m += textureLod( tRoom, dir + vec3( 0.0, ( float( i ) - 1.5 ) * smear, 0.0 ), 0.0 ).rgb;
-            refl = m * 0.25;
+            if ( uCompact > 0.5 ) {
+              for ( int i = 0; i < 2; i ++ ) m += textureLod( tRoom, dir + vec3( 0.0, ( float( i ) - 0.5 ) * smear, 0.0 ), 0.0 ).rgb;
+              refl = m * 0.5;
+            } else {
+              for ( int i = 0; i < 4; i ++ ) m += textureLod( tRoom, dir + vec3( 0.0, ( float( i ) - 1.5 ) * smear, 0.0 ), 0.0 ).rgb;
+              refl = m * 0.25;
+            }
             vec2 px = vec2( s.x * 0.55, s.y * 1.1 ) * mix( 1.4, 0.30, smoothstep( 5.0, 160.0, dist ) );
             vec2 uv = clamp( vUvReflect.xy / vUvReflect.w + px, 0.003, 0.997 );
             vec4 h = uUnproject * vec4( vec3( uv, texture2D( tDepth, uv ).r ) * 2.0 - 1.0, 1.0 );
             if ( distance( h.xyz / h.w, vWp ) < met + 1.0 ) { // trees on the bank stand in front of the house
               vec4 near = vec4( 0.0 );
-              for ( int i = 0; i < 4; i ++ ) near += texture2D( tDiffuse, clamp( uv + vec2( 0.0, ( float( i ) - 1.5 ) * smear ), 0.003, 0.997 ) );
-              refl = refl * ( 1.0 - near.a * 0.25 ) + near.rgb * 0.25;
+              if ( uCompact > 0.5 ) {
+                for ( int i = 0; i < 2; i ++ ) near += texture2D( tDiffuse, clamp( uv + vec2( 0.0, ( float( i ) - 0.5 ) * smear ), 0.003, 0.997 ) );
+                refl = refl * ( 1.0 - near.a * 0.5 ) + near.rgb * 0.5;
+              } else {
+                for ( int i = 0; i < 4; i ++ ) near += texture2D( tDiffuse, clamp( uv + vec2( 0.0, ( float( i ) - 1.5 ) * smear ), 0.003, 0.997 ) );
+                refl = refl * ( 1.0 - near.a * 0.25 ) + near.rgb * 0.25;
+              }
             }
           }
 
@@ -413,7 +448,7 @@ export function createAlpineLakeSurface({ outdoor, heightTexture, scenery }: Lak
     mat.uniforms.uUnproject.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).invert();
   };
   const mirror = registerMirror(reflector, { layer: LAKESIDE, calm: false });
-  const depth = new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType);
+  const depth = new THREE.DepthTexture(initRt, initRt, THREE.UnsignedIntType);
   reflector.getRenderTarget().depthTexture = depth;
   Object.assign(mat.uniforms, { tDepth: { value: depth }, uUnproject: { value: new THREE.Matrix4() } });
 
@@ -432,7 +467,8 @@ export function createAlpineLakeSurface({ outdoor, heightTexture, scenery }: Lak
       mirror.setInterval(every);
       if (size) {
         reflector.getRenderTarget().setSize(size, size);
-        picture.setSize(size > 512 ? 1024 : 512);
+        picture.setSize(size > 512 ? 1024 : size >= 512 ? 512 : 256);
+        mat.uniforms.uCompact.value = size < 512 ? 1 : 0;
       }
       mirror.refresh();
       sync();

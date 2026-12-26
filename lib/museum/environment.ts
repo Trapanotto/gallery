@@ -143,7 +143,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   });
   group.add(landscape.group);
   const weather = (root: THREE.Object3D) => weatherExterior(root, landscape.uniforms.uSnow as THREE.IUniform<number>, landscape.uniforms.tNoise.value as THREE.Texture);
-  const lake = createAlpineLakeSurface({ outdoor: landscape.uniforms, heightTexture: landscape.heightTexture, scenery: landscape.group });
+  const lake = createAlpineLakeSurface({ outdoor: landscape.uniforms, heightTexture: landscape.heightTexture, scenery: landscape.group, compact });
   group.add(lake.mesh);
   const pavilion = createPavilion(landscape.uniforms, compact);
   pavilion.setMood('morning');

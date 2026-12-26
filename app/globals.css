@@ -588,6 +588,7 @@ body,
   border-radius: 50%;
   background: rgba(243, 238, 229, 0.78);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+  will-change: transform;
 }
 
 .analog-label {
@@ -621,6 +622,15 @@ body,
 }
 
 @media (pointer: coarse) {
+  .kh-zone-badge,
+  .kh-tool-btn,
+  .kh-progress-pill,
+  .kh-corner-map,
+  .kh-art-prompt {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: rgba(16, 19, 24, 0.84);
+  }
   .kh-mobile-sticks {
     display: flex;
     left: 16px;
