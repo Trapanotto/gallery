@@ -833,7 +833,10 @@ export function createCourtyardFoliage(
   const vDummy = new THREE.Object3D();
 
   const pushIvyCluster = (px: number, py: number, pz: number, sc: number, rotX = 0, rotY = 0, rotZ = 0) => {
-    vDummy.position.set(px, py, pz);
+    const pad = 0.24 * sc + 0.08;
+    const cx = THREE.MathUtils.clamp(px, -42.0 + pad, -30.0 - pad);
+    const cz = THREE.MathUtils.clamp(pz, -13.0 + pad, 1.0 - pad);
+    vDummy.position.set(cx, py, cz);
     vDummy.rotation.set(rotX, rotY, rotZ);
     vDummy.scale.setScalar(sc);
     vDummy.updateMatrix();
@@ -848,7 +851,7 @@ export function createCourtyardFoliage(
     const pts: THREE.Vector3[] = [];
     for (let i = 0; i <= 8; i++) {
       const t = i / 8;
-      pts.push(new THREE.Vector3().lerpVectors(p0, p1, t).addScaledVector(inward, 0.14 + Math.sin(t * Math.PI * 3) * 0.03));
+      pts.push(new THREE.Vector3().lerpVectors(p0, p1, t).addScaledVector(inward, 0.20 + Math.sin(t * Math.PI * 3) * 0.03));
     }
     vineStemGeos.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.024, 5, false));
     const count = Math.floor(lenM * 2.8);
@@ -895,7 +898,7 @@ export function createCourtyardFoliage(
       const f = s / 10;
       const y = 0.08 + f * 5.34;
       const twist = Math.sin(f * Math.PI * 2.8 + cx * 0.3) * 0.09;
-      cPts.push(new THREE.Vector3(cx + inX * 0.14 + (inZ !== 0 ? twist : 0), y, cz + inZ * 0.14 + (inX !== 0 ? twist : 0)));
+      cPts.push(new THREE.Vector3(cx + inX * 0.20 + (inZ !== 0 ? twist : 0), y, cz + inZ * 0.20 + (inX !== 0 ? twist : 0)));
     }
     const cCurve = new THREE.CatmullRomCurve3(cPts);
     vineStemGeos.push(new THREE.TubeGeometry(cCurve, 18, 0.026, 6, false));

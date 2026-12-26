@@ -637,12 +637,43 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   group.add(boatGroup);
   boatGroup.userData.mirrorMover = true;
 
-  // Subtle stern wake ripple ring trailing behind moving rowboat
-  const boatWakeGeo = new THREE.RingGeometry(0.35, 0.85, 28);
+  // Feathered procedural V-wake trailing behind moving rowboat
+  const wakeCan = document.createElement('canvas');
+  wakeCan.width = wakeCan.height = 128;
+  const wkCtx = wakeCan.getContext('2d')!;
+  wkCtx.clearRect(0, 0, 128, 128);
+  wkCtx.lineCap = 'round';
+  for (const [w, alpha] of [[14, 0.16], [7, 0.34], [2.5, 0.55]] as const) {
+    wkCtx.strokeStyle = `rgba(224,240,248,${alpha})`;
+    wkCtx.lineWidth = w;
+    wkCtx.beginPath();
+    wkCtx.moveTo(64, 16);
+    wkCtx.quadraticCurveTo(44, 58, 16, 114);
+    wkCtx.moveTo(64, 16);
+    wkCtx.quadraticCurveTo(84, 58, 112, 114);
+    wkCtx.stroke();
+  }
+  for (let i = 0; i < 4; i++) {
+    const ry = 36 + i * 20;
+    wkCtx.strokeStyle = `rgba(224,240,248,${0.26 - i * 0.045})`;
+    wkCtx.lineWidth = 4 - i * 0.5;
+    wkCtx.beginPath();
+    wkCtx.arc(64, ry, 10 + i * 7.5, Math.PI * 0.18, Math.PI * 0.82);
+    wkCtx.stroke();
+  }
+  wkCtx.globalCompositeOperation = 'destination-in';
+  const wkMask = wkCtx.createRadialGradient(64, 60, 8, 64, 64, 62);
+  wkMask.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+  wkMask.addColorStop(0.62, 'rgba(255,255,255,0.75)');
+  wkMask.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+  wkCtx.fillStyle = wkMask;
+  wkCtx.fillRect(0, 0, 128, 128);
+  const boatWakeTex = new THREE.CanvasTexture(wakeCan);
+  const boatWakeGeo = new THREE.PlaneGeometry(2.6, 3.8);
   boatWakeGeo.rotateX(-Math.PI / 2);
-  const boatWakeMat = new THREE.MeshBasicMaterial({ color: '#d8ecf4', transparent: true, opacity: 0.0, depthWrite: false });
+  const boatWakeMat = new THREE.MeshBasicMaterial({ color: '#e2f1f8', map: boatWakeTex, transparent: true, opacity: 0.0, depthWrite: false });
   const boatWakeMesh = new THREE.Mesh(boatWakeGeo, boatWakeMat);
-  boatWakeMesh.position.set(boatX, -1.56, boatZ + 1.5);
+  boatWakeMesh.position.set(boatX, -1.565, boatZ + 1.65);
   boatWakeMesh.visible = false;
   boatWakeMesh.userData.skipGTAO = true;
   // Tag boat wake, mist ribbons & weather particles skipLakeReflector so lake mirror stays crisp!
@@ -2087,10 +2118,11 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       }
       if (boatUndocked && Math.abs(boatVel) > 0.15) {
         boatWakeMesh.visible = true;
-        boatWakeMesh.position.set(boatX + Math.sin(boatYaw) * 1.55, -1.56, boatZ + Math.cos(boatYaw) * 1.55);
-        const wPulse = (time * 1.1) % 1.0;
-        boatWakeMesh.scale.setScalar(0.8 + wPulse * 1.6);
-        boatWakeMat.opacity = (1 - wPulse) * Math.min(0.28, Math.abs(boatVel) * 0.08);
+        boatWakeMesh.position.set(boatX + Math.sin(boatYaw) * 1.65, -1.565, boatZ + Math.cos(boatYaw) * 1.65);
+        boatWakeMesh.rotation.y = boatYaw;
+        const wPulse = (time * 0.9) % 1.0;
+        boatWakeMesh.scale.setScalar(0.92 + wPulse * 0.45);
+        boatWakeMat.opacity = (0.55 + 0.45 * Math.sin(wPulse * Math.PI)) * Math.min(0.32, Math.abs(boatVel) * 0.09);
       } else {
         boatWakeMesh.visible = false;
         boatWakeMat.opacity = 0;
@@ -2312,6 +2344,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       boatExtraGeos.forEach((g) => g.dispose());
       rower.dispose();
       boatWakeGeo.dispose();
+      boatWakeTex.dispose();
       boatWakeMat.dispose();
       hullGeo.dispose();
       gunwaleGeo.dispose();

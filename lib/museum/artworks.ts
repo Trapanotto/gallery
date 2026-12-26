@@ -42,7 +42,7 @@ export interface ArtworksSystem {
   interactables: InteractiveTarget[];
   setSfxCallback: (cb: (k: SoundEffectKind) => void) => void;
   setQualityTier: (preset: QualityPreset) => void;
-  updateProgressiveTextures: (playerPos: THREE.Vector3, yaw?: number) => void;
+  updateProgressiveTextures: (playerPos: THREE.Vector3, yaw?: number, force?: boolean) => void;
   updateVisibility: (camX: number, camZ: number) => void;
   updateAnimations: (time: number) => void;
   getLoadedStats: () => { thumbs: number; full: number; total: number; waiting: number; failed: number; lastError: string };
@@ -708,7 +708,7 @@ export async function buildArtworksAndSculptures(
   let artDirty = true;
   const lastStreamPos = new THREE.Vector3(1e5, 0, 0);
   let lastStreamYaw = 0;
-  const candidates = paintings.map((mp) => ({ mp, dist: 0, rank: 0 }));
+  const candidates = paintings.map((mp) => ({ mp, dist: 0, rank: 0, facing: 0 }));
   const loadedFull: Array<{ mp: MountedPainting; dist: number }> = [];
 
   const loadTextureForPainting = (mp: MountedPainting, target: 'thumb' | 'full') => {
@@ -773,12 +773,12 @@ export async function buildArtworksAndSculptures(
     }
   };
 
-  const updateProgressiveTextures = (playerPos: THREE.Vector3, yaw = 0) => {
+  const updateProgressiveTextures = (playerPos: THREE.Vector3, yaw = 0, force = false) => {
     const now = performance.now();
     advanceDissolves(now);
     const initialSettled = thumbsCount + fullCount >= 18 || (inFlight === 0 && thumbsCount + fullCount > 0);
-    if (initialSettled && now - lastUpdateMs < throttleMs) return;
-    if (initialSettled && !artDirty && inFlight === 0 && playerPos.distanceToSquared(lastStreamPos) < 0.12 && Math.abs(yaw - lastStreamYaw) < 0.08) {
+    if (!force && initialSettled && now - lastUpdateMs < throttleMs) return;
+    if (!force && initialSettled && !artDirty && inFlight === 0 && playerPos.distanceToSquared(lastStreamPos) < 0.12 && Math.abs(yaw - lastStreamYaw) < 0.08) {
       lastUpdateMs = now;
       return;
     }
@@ -799,6 +799,7 @@ export async function buildArtworksAndSculptures(
       // What the visitor is looking at comes first
       const facing = (sinY * dx + cosY * dz) / Math.max(0.5, Math.hypot(dx, dz));
       c.dist = dist;
+      c.facing = facing;
       c.rank = dist * (facing > 0.55 ? 1 : facing > 0 ? 1.7 : 3);
     }
     candidates.sort((a, b) => a.rank - b.rank);
@@ -808,12 +809,16 @@ export async function buildArtworksAndSculptures(
       if (inFlight >= maxConcurrent * 1.5) break;
       if (dist < 34 && mp.loadedLevel === 'none') loadTextureForPainting(mp, 'thumb');
     }
-    for (const { mp, dist } of candidates) {
+    for (let idx = 0; idx < candidates.length; idx++) {
+      const { mp, dist, facing } = candidates[idx];
       if (inFlight >= maxConcurrent) break;
       if (dist > thumbDist) continue;
       if (mp.loadedLevel === 'none') {
         // The small file first, always: near paintings must not wait as smears for the large one
         loadTextureForPainting(mp, 'thumb');
+        if (idx < 4 && dist < Math.min(15, fullResDist) && facing > 0.25 && fullCount < maxFullCached && inFlight < maxConcurrent) {
+          loadTextureForPainting(mp, 'full');
+        }
       } else if (mp.loadedLevel === 'thumb' && dist < fullResDist && fullCount < maxFullCached) {
         loadTextureForPainting(mp, 'full');
       }

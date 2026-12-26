@@ -327,7 +327,7 @@ body,
 }
 
 .kh-minimap-card {
-  max-width: 780px;
+  max-width: 860px;
   width: 100%;
   max-height: calc(100dvh - 32px);
   display: flex;
@@ -342,7 +342,7 @@ body,
 .kh-minimap-header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   gap: 16px;
   margin-bottom: 16px;
 }
@@ -357,16 +357,16 @@ body,
 
 .kh-floor-tabs {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
   align-items: center;
   gap: 6px;
 }
 
 .kh-floor-tabs button {
-  padding: 7px 11px;
-  font-size: 11px;
-  letter-spacing: 0.08em;
+  padding: 6px 10px;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   white-space: nowrap;
   color: #e4ddcf;

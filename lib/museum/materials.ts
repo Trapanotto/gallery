@@ -260,12 +260,12 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   const basaltFloor = track(
     new THREE.MeshPhysicalMaterial({
       ...pbr('basalt_tile', 6, 7),
-      color: '#b2bbcb',
+      color: '#8891a2',
       normalScale: new THREE.Vector2(0.14, 0.14),
-      roughness: 0.94,
+      roughness: 0.86,
       metalness: 0.02,
       clearcoat: 0.0,
-      envMapIntensity: 0.10,
+      envMapIntensity: 0.14,
     }),
   );
   const basaltWall = track(
@@ -281,13 +281,14 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   const microNormTex = track(textures.get('micro_normal'));
 
   // Safe multi-scale micro-detail + macro-patina + optional wall-base contact darkening / floor wear modulation
-  const attachMicroDetail = (mat: THREE.MeshStandardMaterial, scale = 14.0, strength = 0.24, wallBasePatina = false, floorWear = false) => {
+  const attachMicroDetail = (mat: THREE.MeshStandardMaterial, scale = 14.0, strength = 0.24, wallBasePatina = false, floorWear = false, softenJoints = 0) => {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uMicroNorm = { value: microNormTex };
       shader.uniforms.uMicroScale = { value: scale };
       shader.uniforms.uMicroStrength = { value: strength };
       shader.uniforms.uWallBase = { value: wallBasePatina ? 1.0 : 0.0 };
       shader.uniforms.uFloorWear = { value: floorWear ? 1.0 : 0.0 };
+      shader.uniforms.uSoftenJoints = { value: softenJoints };
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
@@ -312,11 +313,16 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
            uniform float uMicroStrength;
            uniform float uWallBase;
            uniform float uFloorWear;
+           uniform float uSoftenJoints;
            varying vec3 vMicroWPos;`,
         )
         .replace(
           '#include <map_fragment>',
           `#include <map_fragment>
+           if (uSoftenJoints > 0.001) {
+             float mLum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+             diffuseColor.rgb = mix(diffuseColor.rgb, max(diffuseColor.rgb, vec3(0.115, 0.125, 0.148)), uSoftenJoints * (1.0 - smoothstep(0.035, 0.22, mLum)));
+           }
            if (uWallBase > 0.5) {
              float localH = vMicroWPos.y > 5.4 ? (vMicroWPos.y - 5.6) : vMicroWPos.y;
              float baseAO = mix(0.84, 1.0, smoothstep(0.0, 0.48, max(0.0, localH)));
@@ -511,7 +517,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): MaterialLi
   attachMicroDetail(travertineFloor, 18.0, 0.18, false, true);
   attachMicroDetail(valserQuartzite, 14.0, 0.28, true);
   attachMicroDetail(valserMonolith, 12.0, 0.26, false);
-  attachMicroDetail(basaltFloor, 16.0, 0.22, false, true);
+  attachMicroDetail(basaltFloor, 16.0, 0.22, false, true, 0.68);
   attachMicroDetail(basaltWall, 12.0, 0.26, true);
   attachMicroDetail(plasterWarm, 16.0, 0.20, true);
   attachMicroDetail(plasterDark, 16.0, 0.22, true);

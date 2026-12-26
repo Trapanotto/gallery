@@ -1905,11 +1905,35 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       for (const yL of [0, DIMENSIONS.MEZZ_Y]) {
         const bh = yL === 0 ? 0.55 : 0.0;
         if (bh > 0) {
-          // Butt-jointed monolithic Valser stone curb walls (ZERO corner box overlap / checkerboard z-fighting!)
-          addBox(aW + 0.28, bh, 0.28, aCX, bh / 2, aZ0, mats.valserMonolith);
-          addBox(aW + 0.28, bh, 0.28, aCX, bh / 2, aZ1, mats.valserMonolith);
-          addBox(0.28, bh, aD - 0.28, aX0, bh / 2, aCZ, mats.valserMonolith);
-          addBox(0.28, bh, aD - 0.28, aX1, bh / 2, aCZ, mats.valserMonolith);
+          const addWorldMappedBox = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, uvScale = 1 / 2.4) => {
+            const g = trackGeo(new THREE.BoxGeometry(w, h, d));
+            const pos = g.attributes.position as THREE.BufferAttribute;
+            const nrm = g.attributes.normal as THREE.BufferAttribute;
+            const uv = g.attributes.uv as THREE.BufferAttribute;
+            for (let i = 0; i < pos.count; i++) {
+              const px = pos.getX(i) + x, py = pos.getY(i) + y, pz = pos.getZ(i) + z;
+              const nx = Math.abs(nrm.getX(i)), ny = Math.abs(nrm.getY(i));
+              if (nx > 0.5) uv.setXY(i, pz * uvScale, py * uvScale);
+              else if (ny > 0.5) uv.setXY(i, px * uvScale, pz * uvScale);
+              else uv.setXY(i, px * uvScale, py * uvScale);
+            }
+            uv.needsUpdate = true;
+            const m = new THREE.Mesh(g, mat);
+            m.position.set(x, y, z);
+            m.castShadow = true;
+            m.receiveShadow = true;
+            group.add(m);
+            return m;
+          };
+          // Butt-jointed monolithic Valser stone curb walls with world-scaled strata + coping cap
+          addWorldMappedBox(aW + 0.28, bh, 0.28, aCX, bh / 2, aZ0, mats.valserQuartzite, 1 / 2.4);
+          addWorldMappedBox(aW + 0.28, bh, 0.28, aCX, bh / 2, aZ1, mats.valserQuartzite, 1 / 2.4);
+          addWorldMappedBox(0.28, bh, aD - 0.28, aX0, bh / 2, aCZ, mats.valserQuartzite, 1 / 2.4);
+          addWorldMappedBox(0.28, bh, aD - 0.28, aX1, bh / 2, aCZ, mats.valserQuartzite, 1 / 2.4);
+          addWorldMappedBox(aW + 0.34, 0.032, 0.31, aCX, bh + 0.006, aZ0, mats.valserMonolith, 1 / 2.4);
+          addWorldMappedBox(aW + 0.34, 0.032, 0.31, aCX, bh + 0.006, aZ1, mats.valserMonolith, 1 / 2.4);
+          addWorldMappedBox(0.31, 0.032, aD - 0.28, aX0, bh + 0.006, aCZ, mats.valserMonolith, 1 / 2.4);
+          addWorldMappedBox(0.31, 0.032, aD - 0.28, aX1, bh + 0.006, aCZ, mats.valserMonolith, 1 / 2.4);
           // Clean recessed non-emissive brushed-brass shadow-gap reveal anchoring Mirror Pool (butt-jointed corners!)
           addBox(aW + 0.33, 0.048, 0.04, aCX, 0.024, aZ0 - 0.145, mats.brass);
           addBox(aW + 0.33, 0.048, 0.04, aCX, 0.024, aZ1 + 0.145, mats.brass);

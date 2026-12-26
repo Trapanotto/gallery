@@ -666,6 +666,9 @@ export default function Museum() {
       const st = stateRef.current, pause = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
       st.keys.clear();
       st.sitting = null;
+      st.fpsWindowSec = 0;
+      st.fpsWindowFrames = 0;
+      st.lowFpsStrikes = 0;
       actionsRef.current.clearPrompt?.();
       setSittingActive(false);
       setLift({ shut: false, down });
@@ -1030,7 +1033,10 @@ export default function Museum() {
           arch?.forceReflectorsRefresh();
           env?.forceLakeReflectorRefresh();
           lighting?.resetTemporalHistory();
-          artworksSys?.updateProgressiveTextures(camera.position);
+          st.fpsWindowSec = 0;
+          st.fpsWindowFrames = 0;
+          st.lowFpsStrikes = 0;
+          artworksSys?.updateProgressiveTextures(camera.position, st.yaw, true);
           setPlayer2D({ x: st.playerX, y: st.playerY, z: st.playerZ, yaw: st.yaw });
           const zInfo = getCurrentZone(st.playerX, st.playerY, st.playerZ);
           st.currentZoneId = zInfo.id;
@@ -1157,7 +1163,7 @@ export default function Museum() {
             arch?.forceReflectorsRefresh();
             env?.forceLakeReflectorRefresh();
             lighting?.resetTemporalHistory();
-            artworksSys?.updateProgressiveTextures(camera.position);
+            artworksSys?.updateProgressiveTextures(camera.position, Math.atan2(-dx, -dz), true);
             renderFrame();
           },
           setPlayer: (pos, lookAt) => {
@@ -1807,7 +1813,7 @@ export default function Museum() {
       showSurroundings();
 
       // Gentle adaptive FPS guard (only when user hasn't manually pinned a tier!)
-      if (st.entered && !st.manualCam && !st.userSelectedQuality && !st.photoMode && document.visibilityState === 'visible') {
+      if (st.entered && !st.manualCam && !st.userSelectedQuality && !st.photoMode && !st.minimap && !st.search && !st.catalogOpen && !st.inspecting && !liftBusy && document.visibilityState === 'visible') {
         st.fpsWindowSec += Math.min(rawDt, 0.5);
         st.fpsWindowFrames += 1;
         if (st.fpsWindowSec >= 2.5) {
@@ -2701,7 +2707,7 @@ export default function Museum() {
                         <rect x={mapX(10.3)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#cfc4b0" stroke="#7d7261" />
                         <rect x={mapX(-8.5)} y={mapY(16)} width={17 * 4} height={9 * 4} fill="#dcd4c6" stroke="#8a7e6e" />
                         <rect x={mapX(LIFT_ABOVE.x - 0.45)} y={mapY(LIFT_ABOVE.z - 0.65)} width={0.9 * 4} height={1.3 * 4} fill="#d4af68" />
-                        <text x={mapX(LIFT_ABOVE.x)} y={mapY(LIFT_ABOVE.z) - 4.5} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#7a5c28', fontSize: '5.5px' }}>LIFT</text>
+                        <text x={mapX(LIFT_ABOVE.x - 1.1)} y={mapY(LIFT_ABOVE.z) + 1.5} textAnchor="end" className="kh-map-label-xs" style={{ fill: '#6b4f20', fontSize: '5px' }}>LIFT</text>
                         <circle cx={mapX(0)} cy={mapY(0)} r={16.8 * 4} fill="#e5dfd5" stroke="#8a7e6e" strokeWidth="1.5" />
                         <rect x={mapX(-19.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#e5dfd5" />
                         <rect x={mapX(15.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#7e7971" />
@@ -2716,7 +2722,6 @@ export default function Museum() {
                           d={`M ${mapX(-16.8)} ${mapY(-5)} A ${16.8 * 4} ${16.8 * 4} 0 0 0 ${mapX(16.8)} ${mapY(-5)} L ${mapX(12.3)} ${mapY(-5)} A ${12.3 * 4} ${12.3 * 4} 0 0 1 ${mapX(-12.3)} ${mapY(-5)} Z`}
                           fill="#d7cebe" stroke="#7d7261"
                         />
-                        <text x={mapX(0)} y={mapY(-23.2)} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#222624' }}>SKYBRIDGE</text>
                       </>
                     )}
                   </>
@@ -2730,13 +2735,19 @@ export default function Museum() {
                       : lm.id === 'studio'
                         ? mapY(lm.pos[2]) - 6
                         : mapY(lm.pos[2]) + 7.5
-                    : lm.id === 'helvetia-gf' || lm.id === 'entry' || lm.id === 'oneiric-gf' || lm.id === 'seecafe'
+                    : lm.id === 'helvetia-gf' || lm.id === 'entry' || lm.id === 'oneiric-gf' || lm.id === 'seecafe' || lm.id === 'oneiric-upper'
                       ? mapY(lm.pos[2]) - 10
-                      : lm.id === 'wc-temple'
-                        ? mapY(lm.pos[2]) + 11.5
-                        : lm.id === 'south-plaza'
-                          ? mapY(lm.pos[2]) - 8
-                          : mapY(lm.pos[2]) + 14;
+                      : lm.id === 'skybridge'
+                        ? mapY(lm.pos[2]) - 11.5
+                        : lm.id === 'rotunda-balcony'
+                          ? mapY(lm.pos[2]) + 15
+                          : lm.id === 'courtyard'
+                            ? mapY(lm.pos[2]) + 13
+                            : lm.id === 'wc-temple'
+                              ? mapY(lm.pos[2]) + 11.5
+                              : lm.id === 'south-plaza'
+                                ? mapY(lm.pos[2]) + 11
+                                : mapY(lm.pos[2]) + 14;
                   const lx = isUG
                     ? lm.id === 'cabinet'
                       ? mapX(lm.pos[0]) - 2
@@ -2745,8 +2756,11 @@ export default function Museum() {
                         : mapX(lm.pos[0]) - 1
                     : lm.id === 'stairs-w' ? mapX(lm.pos[0]) + 28 :
                       lm.id === 'oneiric-gf' ? mapX(lm.pos[0]) + 24 :
-                      lm.id === 'courtyard' ? mapX(lm.pos[0]) - 18 :
+                      lm.id === 'oneiric-upper' ? mapX(lm.pos[0]) + 22 :
+                      lm.id === 'helvetia-upper' ? mapX(lm.pos[0]) - 22 :
+                      lm.id === 'courtyard' ? mapX(lm.pos[0]) :
                       lm.id === 'wc-temple' ? mapX(13.2) :
+                      lm.id === 'south-plaza' ? mapX(lm.pos[0]) + 4 :
                       lm.id === 'seecafe' ? mapX(lm.pos[0]) + 18 :
                       mapX(lm.pos[0]);
                   const labelText =
@@ -2756,7 +2770,7 @@ export default function Museum() {
                     lm.id === 'studio' ? 'Atelier' :
                     lm.id === 'cabinet' ? 'Kabinett' :
                     lm.label;
-                  const isLightLabel = isUG || lm.pos[0] > 18 || lm.id === 'wc-temple' || lm.id === 'seecafe' || lm.id === 'lake-pier';
+                  const isLightLabel = isUG || lm.pos[0] > 18 || lm.id === 'wc-temple' || lm.id === 'seecafe' || lm.id === 'lake-pier' || lm.id === 'skybridge' || lm.id === 'rotunda-balcony';
                   return (
                     <g
                       key={lm.id}

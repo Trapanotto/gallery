@@ -489,7 +489,7 @@ export function getCurrentZone(x: number, y: number, z: number): ZoneInfo {
   }
 
   if (isBelow(y)) {
-    if (inCabinet(x, z)) return { id: 'cabinet', wing: 'vault', title: 'Kabinett', subtitle: 'Untergeschoss · Bilder nach eigener Wahl', floor: -1 };
+    if (inCabinet(x, z)) return { id: 'cabinet', wing: 'vault', title: 'Sammlerkabinett', subtitle: 'Untergeschoss · Bilder nach eigener Wahl', floor: -1 };
     return x < DEPOT.x + PARTITION
       ? { id: 'studio', wing: 'vault', title: 'Restaurierungsatelier', subtitle: 'Untergeschoss · Schaulager', floor: -1 }
       : { id: 'depot', wing: 'vault', title: 'Schaulager', subtitle: 'Untergeschoss · Studien und Kisten', floor: -1 };
