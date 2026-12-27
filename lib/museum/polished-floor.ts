@@ -36,7 +36,7 @@ export function createPolishedFloor(o: PolishedFloorOptions): PolishedFloor {
   const depth = new THREE.DepthTexture(initRt, initRt, THREE.UnsignedIntType);
   const face = o.face ?? 256;
   const room = new THREE.Box3(new THREE.Vector3(...o.room.min), new THREE.Vector3(...o.room.max));
-  const picture = createRoomPicture({ room, eye: new THREE.Vector3(...o.room.eye), face });
+  const picture = createRoomPicture({ room, eye: new THREE.Vector3(...o.room.eye), face, bakedFurniture: o.live === false });
   const reflector = new Reflector(o.geometry, {
     clipBias: 0.002,
     textureWidth: initRt,

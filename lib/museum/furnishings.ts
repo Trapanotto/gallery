@@ -293,7 +293,9 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
     const lGeo = track(new THREE.PlaneGeometry(0.76, 0.14));
     const lMat = track(new THREE.MeshBasicMaterial({ map: lTex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     const label = new THREE.Mesh(lGeo, lMat);
-    label.position.set(0, v.plinthH - 0.18, v.d / 2 + 0.012);
+    const faceNorth = v.z > 0;
+    label.position.set(0, v.plinthH - 0.18, faceNorth ? -(v.d / 2 + 0.012) : v.d / 2 + 0.012);
+    if (faceNorth) label.rotation.y = Math.PI;
     label.userData.skipGTAO = true;
     g.add(label);
 

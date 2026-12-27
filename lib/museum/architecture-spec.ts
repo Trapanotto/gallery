@@ -39,7 +39,7 @@ export const VITRINES: VitrineSpec[] = [
 
 export const LECTERNS: LecternSpec[] = [
   { id: 'lec-rotunda', x: -5.6, y: 0, z: 8.6, rotY: 0.15 + Math.PI, title: 'Kunsthalle Trapanotto', subtitle: 'Katalog · 200 Werke · 20 Säle', wing: 'rotunda' },
-  { id: 'lec-helvetia', x: -24.0, y: 0, z: 3.4, rotY: 0.65 + Math.PI, title: 'Sammlung Helvetia', subtitle: 'Jura-Kalkstein & Botanischer Hof', wing: 'helvetia' },
+  { id: 'lec-helvetia', x: -24.0, y: 0, z: 3.4, rotY: -0.65, title: 'Sammlung Helvetia', subtitle: 'Jura-Kalkstein & Botanischer Hof', wing: 'helvetia' },
   { id: 'lec-oneiric', x: 24.0, y: 0, z: 3.4, rotY: -0.65 + Math.PI, title: 'Sammlung Oneiric', subtitle: 'Valser Quarzit & Spiegelhalle', wing: 'oneiric' },
 ];
 
@@ -131,32 +131,32 @@ export interface CategoryMeta {
 
 export const CATEGORIES: CategoryMeta[] = [
   // Helvetia Ground Floor (0, 6, 1, 2, 3) -> West Wing y=0
-  { id: 0, name: 'Glacial Dreams', description: 'Where the ice remembers a different Switzerland.', accent: '#587d91', wing: 'helvetia', floor: 0, salonIndex: 0, labelPos: [-24.0, 3.92, 13.7], labelNormal: [0, 0, -1], zoneCenter: [-24, 0, 7] },
-  { id: 6, name: 'Clockwork Botanica', description: 'Where precision takes root and time blossoms.', accent: '#6e8861', wing: 'helvetia', floor: 0, salonIndex: 1, labelPos: [-36.0, 3.92, 13.7], labelNormal: [0, 0, -1], zoneCenter: [-36, 0, 7.5] },
-  { id: 1, name: 'Bureaucratic Surrealism', description: 'The uncanny poetry of stamps, forms, and perfect order.', accent: '#a87357', wing: 'helvetia', floor: 0, salonIndex: 2, labelPos: [-53.7, 3.92, 4.0], labelNormal: [1, 0, 0], zoneCenter: [-48, 0, 3] },
-  { id: 2, name: 'Alpine Night Trains', description: 'Journeys through the blue hour and beyond.', accent: '#526d91', wing: 'helvetia', floor: 0, salonIndex: 3, labelPos: [-53.7, 3.92, -18.0], labelNormal: [1, 0, 0], zoneCenter: [-48, 0, -16] },
-  { id: 3, name: 'Cowbell Cosmos', description: 'Small alpine sounds, infinitely large universes.', accent: '#af9559', wing: 'helvetia', floor: 0, salonIndex: 4, labelPos: [-36.0, 3.92, -27.7], labelNormal: [0, 0, 1], zoneCenter: [-32, 0, -21] },
+  { id: 0, name: 'Glacial Dreams', description: 'Where the ice remembers a different Switzerland.', accent: '#587d91', wing: 'helvetia', floor: 0, salonIndex: 0, labelPos: [-27.0, 3.92, 13.76], labelNormal: [0, 0, -1], zoneCenter: [-26.5, 0, 7.5] },
+  { id: 6, name: 'Clockwork Botanica', description: 'Where precision takes root and time blossoms.', accent: '#6e8861', wing: 'helvetia', floor: 0, salonIndex: 1, labelPos: [-44.9, 3.92, 13.76], labelNormal: [0, 0, -1], zoneCenter: [-45.0, 0, 6.5] },
+  { id: 1, name: 'Bureaucratic Surrealism', description: 'The uncanny poetry of stamps, forms, and perfect order.', accent: '#a87357', wing: 'helvetia', floor: 0, salonIndex: 2, labelPos: [-53.76, 3.92, -12.2], labelNormal: [1, 0, 0], zoneCenter: [-48.0, 0, -11.5] },
+  { id: 2, name: 'Alpine Night Trains', description: 'Journeys through the blue hour and beyond.', accent: '#526d91', wing: 'helvetia', floor: 0, salonIndex: 3, labelPos: [-44.7, 3.92, -27.76], labelNormal: [0, 0, 1], zoneCenter: [-45.0, 0, -22.5] },
+  { id: 3, name: 'Cowbell Cosmos', description: 'Small alpine sounds, infinitely large universes.', accent: '#af9559', wing: 'helvetia', floor: 0, salonIndex: 4, labelPos: [-27.1, 3.92, -27.76], labelNormal: [0, 0, 1], zoneCenter: [-26.5, 0, -20.5] },
 
   // Helvetia Mezzanine (4, 5, 7, 8, 9) -> West Wing y=5.6
-  { id: 4, name: 'Submerged Cantons', description: 'A country quietly dreaming beneath the surface.', accent: '#40877f', wing: 'helvetia', floor: 1, salonIndex: 0, labelPos: [-24.0, 9.52, 13.7], labelNormal: [0, 0, -1], zoneCenter: [-24, 5.6, 7] },
-  { id: 5, name: 'Fondue Futures', description: 'Tomorrow, served at the melting point.', accent: '#ce9856', wing: 'helvetia', floor: 1, salonIndex: 1, labelPos: [-36.0, 9.52, 13.7], labelNormal: [0, 0, -1], zoneCenter: [-36, 5.6, 7.5] },
-  { id: 7, name: 'The Swiss Absurd', description: 'Old mountain spirits find a new architecture.', accent: '#a07873', wing: 'helvetia', floor: 1, salonIndex: 2, labelPos: [-53.7, 9.52, 4.0], labelNormal: [1, 0, 0], zoneCenter: [-48, 5.6, 3] },
-  { id: 8, name: 'Velvet Avalanches', description: 'The mountain unravels in folds of colour.', accent: '#a2758b', wing: 'helvetia', floor: 1, salonIndex: 3, labelPos: [-53.7, 9.52, -18.0], labelNormal: [1, 0, 0], zoneCenter: [-48, 5.6, -16] },
-  { id: 9, name: 'Postcard Anomalies', description: 'Familiar places. Beautifully impossible circumstances.', accent: '#6893a0', wing: 'helvetia', floor: 1, salonIndex: 4, labelPos: [-36.0, 9.52, -27.7], labelNormal: [0, 0, 1], zoneCenter: [-32, 5.6, -21] },
+  { id: 4, name: 'Submerged Cantons', description: 'A country quietly dreaming beneath the surface.', accent: '#40877f', wing: 'helvetia', floor: 1, salonIndex: 0, labelPos: [-27.0, 9.52, 13.76], labelNormal: [0, 0, -1], zoneCenter: [-26.5, 5.6, 7.5] },
+  { id: 5, name: 'Fondue Futures', description: 'Tomorrow, served at the melting point.', accent: '#ce9856', wing: 'helvetia', floor: 1, salonIndex: 1, labelPos: [-44.9, 9.52, 13.76], labelNormal: [0, 0, -1], zoneCenter: [-45.0, 5.6, 6.5] },
+  { id: 7, name: 'The Swiss Absurd', description: 'Old mountain spirits find a new architecture.', accent: '#a07873', wing: 'helvetia', floor: 1, salonIndex: 2, labelPos: [-53.76, 9.52, -12.2], labelNormal: [1, 0, 0], zoneCenter: [-48.0, 5.6, -11.5] },
+  { id: 8, name: 'Velvet Avalanches', description: 'The mountain unravels in folds of colour.', accent: '#a2758b', wing: 'helvetia', floor: 1, salonIndex: 3, labelPos: [-44.7, 9.52, -27.76], labelNormal: [0, 0, 1], zoneCenter: [-45.0, 5.6, -22.5] },
+  { id: 9, name: 'Postcard Anomalies', description: 'Familiar places. Beautifully impossible circumstances.', accent: '#6893a0', wing: 'helvetia', floor: 1, salonIndex: 4, labelPos: [-27.1, 9.52, -27.76], labelNormal: [0, 0, 1], zoneCenter: [-26.5, 5.6, -20.5] },
 
   // Oneiric Ground Floor (10..14) -> East Wing y=0
-  { id: 10, name: 'The Bureau of Impossible Weather', description: 'Weather that refuses to follow the rules.', accent: '#df794d', wing: 'oneiric', floor: 0, salonIndex: 0, labelPos: [24.0, 3.92, 13.7], labelNormal: [0, 0, -1], zoneCenter: [24, 0, 7] },
-  { id: 11, name: 'Botanical Machines', description: 'Where roots and mechanisms intertwine.', accent: '#a9b878', wing: 'oneiric', floor: 0, salonIndex: 1, labelPos: [36.0, 3.92, 13.7], labelNormal: [0, 0, -1], zoneCenter: [36, 0, 7.5] },
-  { id: 12, name: 'Ocean in the Attic', description: 'The sea has moved upstairs.', accent: '#70a6ba', wing: 'oneiric', floor: 0, salonIndex: 2, labelPos: [53.7, 3.92, 4.0], labelNormal: [-1, 0, 0], zoneCenter: [48, 0, 3] },
-  { id: 13, name: 'Architecture of Sleep', description: 'Rooms built from dreams.', accent: '#ab94c3', wing: 'oneiric', floor: 0, salonIndex: 3, labelPos: [53.7, 3.92, -18.0], labelNormal: [-1, 0, 0], zoneCenter: [48, 0, -16] },
-  { id: 14, name: 'The Parliament of Birds', description: 'A winged assembly beyond reason.', accent: '#d2b674', wing: 'oneiric', floor: 0, salonIndex: 4, labelPos: [36.0, 3.92, -27.7], labelNormal: [0, 0, 1], zoneCenter: [32, 0, -21] },
+  { id: 10, name: 'The Bureau of Impossible Weather', description: 'Weather that refuses to follow the rules.', accent: '#df794d', wing: 'oneiric', floor: 0, salonIndex: 0, labelPos: [27.0, 3.92, 13.76], labelNormal: [0, 0, -1], zoneCenter: [26.5, 0, 7.5] },
+  { id: 11, name: 'Botanical Machines', description: 'Where roots and mechanisms intertwine.', accent: '#a9b878', wing: 'oneiric', floor: 0, salonIndex: 1, labelPos: [44.9, 3.92, 13.76], labelNormal: [0, 0, -1], zoneCenter: [45.0, 0, 6.5] },
+  { id: 12, name: 'Ocean in the Attic', description: 'The sea has moved upstairs.', accent: '#70a6ba', wing: 'oneiric', floor: 0, salonIndex: 2, labelPos: [53.76, 3.92, -12.2], labelNormal: [-1, 0, 0], zoneCenter: [48.0, 0, -11.5] },
+  { id: 13, name: 'Architecture of Sleep', description: 'Rooms built from dreams.', accent: '#ab94c3', wing: 'oneiric', floor: 0, salonIndex: 3, labelPos: [44.7, 3.92, -27.76], labelNormal: [0, 0, 1], zoneCenter: [45.0, 0, -22.5] },
+  { id: 14, name: 'The Parliament of Birds', description: 'A winged assembly beyond reason.', accent: '#d2b674', wing: 'oneiric', floor: 0, salonIndex: 4, labelPos: [27.1, 3.92, -27.76], labelNormal: [0, 0, 1], zoneCenter: [26.5, 0, -20.5] },
 
   // Oneiric Mezzanine (15..19) -> East Wing y=5.6
-  { id: 15, name: 'Soft Time', description: 'Clocks surrender to the impossible.', accent: '#d8959b', wing: 'oneiric', floor: 1, salonIndex: 0, labelPos: [24.0, 9.52, 13.7], labelNormal: [0, 0, -1], zoneCenter: [24, 5.6, 7] },
-  { id: 16, name: 'Celestial Domesticity', description: 'The universe makes itself at home.', accent: '#8aa8db', wing: 'oneiric', floor: 1, salonIndex: 1, labelPos: [36.0, 9.52, 13.7], labelNormal: [0, 0, -1], zoneCenter: [36, 5.6, 7.5] },
-  { id: 17, name: 'Anatomy of Silence', description: 'Quiet takes an unexpected shape.', accent: '#bcb9b1', wing: 'oneiric', floor: 1, salonIndex: 2, labelPos: [53.7, 9.52, 4.0], labelNormal: [-1, 0, 0], zoneCenter: [48, 5.6, 3] },
-  { id: 18, name: 'Desert of Forgotten Objects', description: 'Lost things find a desert of their own.', accent: '#d3a471', wing: 'oneiric', floor: 1, salonIndex: 3, labelPos: [53.7, 9.52, -18.0], labelNormal: [-1, 0, 0], zoneCenter: [48, 5.6, -16] },
-  { id: 19, name: 'The Last Carnival', description: 'The carnival after the world has gone.', accent: '#c57eab', wing: 'oneiric', floor: 1, salonIndex: 4, labelPos: [36.0, 9.52, -27.7], labelNormal: [0, 0, 1], zoneCenter: [32, 5.6, -21] },
+  { id: 15, name: 'Soft Time', description: 'Clocks surrender to the impossible.', accent: '#d8959b', wing: 'oneiric', floor: 1, salonIndex: 0, labelPos: [27.0, 9.52, 13.76], labelNormal: [0, 0, -1], zoneCenter: [26.5, 5.6, 7.5] },
+  { id: 16, name: 'Celestial Domesticity', description: 'The universe makes itself at home.', accent: '#8aa8db', wing: 'oneiric', floor: 1, salonIndex: 1, labelPos: [44.9, 9.52, 13.76], labelNormal: [0, 0, -1], zoneCenter: [45.0, 5.6, 6.5] },
+  { id: 17, name: 'Anatomy of Silence', description: 'Quiet takes an unexpected shape.', accent: '#bcb9b1', wing: 'oneiric', floor: 1, salonIndex: 2, labelPos: [53.76, 9.52, -12.2], labelNormal: [-1, 0, 0], zoneCenter: [48.0, 5.6, -11.5] },
+  { id: 18, name: 'Desert of Forgotten Objects', description: 'Lost things find a desert of their own.', accent: '#d3a471', wing: 'oneiric', floor: 1, salonIndex: 3, labelPos: [44.7, 9.52, -27.76], labelNormal: [0, 0, 1], zoneCenter: [45.0, 5.6, -22.5] },
+  { id: 19, name: 'The Last Carnival', description: 'The carnival after the world has gone.', accent: '#c57eab', wing: 'oneiric', floor: 1, salonIndex: 4, labelPos: [27.1, 9.52, -27.76], labelNormal: [0, 0, 1], zoneCenter: [26.5, 5.6, -20.5] },
 ];
 
 export const CATEGORY_MAP = new Map<number, CategoryMeta>(CATEGORIES.map((c) => [c.id, c]));
@@ -300,7 +300,7 @@ export const FURNITURE: FurnitureSpec[] = (() => {
     add('club', s * 3.7, 0.02, -18.5, s < 0 ? -2.3 : 2.3, 'shared', { tone: s < 0 ? 'rust' : 'moss', variant: 0 });
     add('side-table', s * 4.1, 0.02, -16.4, 0, 'shared');
     add('pot', s * 8.0, 0, -15.6, s, 'shared', { variant: s < 0 ? 0 : 1 });
-    add('floor-lamp', s * 7.3, 0, -16.2, 0, 'shared');
+    add('floor-lamp', s * 7.3, 0.02, -16.2, 0, 'shared');
     add('tree', s * 8.9, 0, -33.8, s * 2, 'shared');
     add('plant', s * 9.2, 0, -12.7, s, 'shared');
   }
@@ -331,7 +331,7 @@ export const FURNITURE: FurnitureSpec[] = (() => {
   add('rug', -15.9, 0, 23.2, 0, 'sanctuary', { variant: 1, w: 2.2, d: 1.7 });
   add('club', -16.3, 0.02, 23.6, 2.4, 'sanctuary', { tone: 'petrol', variant: 1 });
   add('side-table', -15.45, 0.02, 23.85, 0, 'sanctuary');
-  add('floor-lamp', -16.95, 0, 22.75, 0, 'sanctuary');
+  add('floor-lamp', -16.95, 0.02, 22.75, 0, 'sanctuary');
   // Café tables on the lake terrace
   add('cafe', -13.2, 0, -40.2, 0.3, 'outdoor', { variant: 0 });
   add('cafe', -14.9, 0, -43.6, 1.4, 'outdoor', { variant: 1 });
@@ -360,9 +360,9 @@ export const FURNITURE: FurnitureSpec[] = (() => {
       add('sofa', s * 27.4, y + 0.02, 5.7, 0, wing, { tone, variant: h ? 1 : 0 });
       add('low-table', s * 27.4, y + 0.02, 7.2, 0.4, wing, { variant: (h ? 0 : 1) + (up ? 2 : 0) });
       add('club', s * 29.5, y + 0.02, 7.3, -s * 1.25, wing, { tone: h ? 'moss' : 'petrol', variant: up ? 0 : 1 });
-      add('floor-lamp', s * 29.2, y, 5.4, 0, wing);
+      add('floor-lamp', s * 29.2, y + 0.02, 5.4, 0, wing);
       add('guard', s * 18.75, y, -5.75, s * turn, wing);
-      add('extinguisher', s * 18.34, y, 5.45, h ? Math.PI : 0, wing);
+      add('extinguisher', s * 18.28, y, 5.95, h ? Math.PI : 0, wing);
       for (const [i, px, pz] of [[0, 52.9, 13.0], [1, 52.9, -26.9], [2, 19.1, -26.9]]) add((i + (up ? 1 : 0)) % 2 ? 'plant' : 'pot', s * px, y, pz, px + pz, wing, { variant: i + (up ? 1 : 0) + (h ? 0 : 1) });
     }
     add('exit-sign', s * 19.6, 4.62, 0, 0, wing);
@@ -376,9 +376,9 @@ export const FURNITURE: FurnitureSpec[] = (() => {
   add('sofa', 47.4, 0.02, -7.3, Math.PI, 'oneiric', { tone: 'petrol', variant: 1 });
   add('sofa', 47.4, 0.02, -10.5, 0, 'oneiric', { tone: 'plum', variant: 0 });
   add('low-table', 47.4, 0.02, -8.9, 0.8, 'oneiric', { variant: 2 });
-  add('floor-lamp', 49.3, 0, -10.4, 0, 'oneiric');
+  add('floor-lamp', 49.3, 0.02, -10.4, 0, 'oneiric');
   // Upstairs in the Helvetia wing: a drawing class has just left, and a hang is under way
-  for (const [i, x, z, r] of [[0, -45.6, -8.2, -1.9], [1, -47.0, -10.2, -2.7], [2, -49.0, -9.6, 2.7]]) {
+  for (const [i, x, z, r] of [[0, -45.6, -8.2, 1.9], [1, -47.0, -10.2, -2.7], [2, -49.0, -9.6, 2.7]]) {
     add('easel', x, 5.6, z, r, 'helvetia', { variant: i });
     add('stool', x + Math.sin(r) * 0.95, 5.6, z + Math.cos(r) * 0.95, r, 'helvetia', { variant: i });
   }
@@ -601,42 +601,51 @@ function buildWingFloorSlots(
   const frameStyle = wing === 'helvetia' ? (floor === 0 ? 'oak' : 'bronze') : 'bronze';
   const offsetFromWall = 0.06;
 
-  // Ordered along a natural clockwise gallery promenade!
-  // Helper builds signed X wall segment with outward normal corrected automatically.
+  // Ordered along a natural clockwise gallery promenade — EVERY 10-slot category owns whole, unsplit wall faces!
   const segments: WallSegmentForArt[] = [
-    // Category A (0): Rotunda-facing South Bay (2) + South Outer Wall East half (5) + South Partition In (2) + Wait, check counts = 9?
+    // Salon 0 (Inner-South): 2 + 6 + 2 = 10
     { wallId: `${wing}-${floor}-rotunda-s`, start: [s * 18.24, 6.4], end: [s * 18.24, 12.0], normal: [s * 1, 0], count: 2 },
-    { wallId: `${wing}-${floor}-south-a`, start: [s * 20.6, 13.76], end: [s * 33.4, 13.76], normal: [0, -1], count: 5 },
+    { wallId: `${wing}-${floor}-south-a`, start: [s * 20.1, 13.76], end: [s * 33.9, 13.76], normal: [0, -1], count: 6 },
     { wallId: `${wing}-${floor}-psouth-in`, start: [s * 35.54, 4.7], end: [s * 35.54, 10.1], normal: [-s * 1, 0], count: 2 },
+    // Salon 1 (Outer-South): 2 + 3 + 3 + 2 = 10
     { wallId: `${wing}-${floor}-psouth-out`, start: [s * 36.06, 4.7], end: [s * 36.06, 10.1], normal: [s * 1, 0], count: 2 },
-    { wallId: `${wing}-${floor}-south-b`, start: [s * 38.4, 13.76], end: [s * 51.4, 13.76], normal: [0, -1], count: 5 },
-    { wallId: `${wing}-${floor}-outer-s`, start: [s * 53.76, 12.0], end: [s * 53.76, -0.4], normal: [-s * 1, 0], count: 5 },
+    { wallId: `${wing}-${floor}-south-b`, start: [s * 38.4, 13.76], end: [s * 51.4, 13.76], normal: [0, -1], count: 3 },
+    { wallId: `${wing}-${floor}-outer-s`, start: [s * 53.76, 12.0], end: [s * 53.76, 0.2], normal: [-s * 1, 0], count: 3 },
     { wallId: `${wing}-${floor}-pouter-s`, start: [s * 45.3, -1.74], end: [s * 50.7, -1.74], normal: [0, 1], count: 2 },
+    // Salon 2 (Far-Outer Promenade): 2 + 8 = 10
     { wallId: `${wing}-${floor}-pouter-n`, start: [s * 50.7, -2.26], end: [s * 45.3, -2.26], normal: [0, -1], count: 2 },
-    { wallId: `${wing}-${floor}-outer-n`, start: [s * 53.76, -4.4], end: [s * 53.76, -25.4], normal: [-s * 1, 0], count: 7 },
-    { wallId: `${wing}-${floor}-north-a`, start: [s * 51.4, -27.76], end: [s * 38.4, -27.76], normal: [0, 1], count: 5 },
+    { wallId: `${wing}-${floor}-outer-n`, start: [s * 53.76, -3.4], end: [s * 53.76, -20.3], normal: [-s * 1, 0], count: 8 },
+    // Salon 3 (Outer-North): 2 + 6 + 2 = 10
+    { wallId: `${wing}-${floor}-outer-far-n`, start: [s * 53.76, -22.1], end: [s * 53.76, -26.2], normal: [-s * 1, 0], count: 2 },
+    { wallId: `${wing}-${floor}-north-a`, start: [s * 51.6, -27.76], end: [s * 37.8, -27.76], normal: [0, 1], count: 6 },
     { wallId: `${wing}-${floor}-pnorth-out`, start: [s * 36.06, -23.3], end: [s * 36.06, -17.9], normal: [s * 1, 0], count: 2 },
+    // Salon 4 (Inner-North): 2 + 4 + 4 = 10
     { wallId: `${wing}-${floor}-pnorth-in`, start: [s * 35.54, -17.9], end: [s * 35.54, -23.3], normal: [-s * 1, 0], count: 2 },
-    { wallId: `${wing}-${floor}-north-b`, start: [s * 33.4, -27.76], end: [s * 20.6, -27.76], normal: [0, 1], count: 5 },
+    { wallId: `${wing}-${floor}-north-b`, start: [s * 33.6, -27.76], end: [s * 20.6, -27.76], normal: [0, 1], count: 4 },
     { wallId: `${wing}-${floor}-rotunda-n`, start: [s * 18.24, -19.8], end: [s * 18.24, -6.4], normal: [s * 1, 0], count: 4 },
   ];
 
-  // Expand counts check: 2+5+2 + 2+5 + 5+2+2+7 + 5+2+2+5 + 4 = 50 exact!
+  // Expand counts check: (2+6+2) + (2+3+3+2) + (2+8) + (2+6+2) + (2+4+4) = 50 exact!
   // Each wall is hung in groups around one leading work, never as an even row
   const HANGS: Record<number, number[][][]> = {
     2: [[[1.12], [0.86]], [[0.84], [1.14]]],
+    3: [[[0.92], [1.22], [0.88]], [[0.86, 1.12], [0.96]]],
     4: [[[1.28], [0.8, 0.8], [1]], [[0.92], [0.78, 0.78], [1.26]]],
     5: [[[0.76, 0.76], [1.28], [0.98, 0.8]], [[1], [0.76, 0.76, 0.76], [1.26]], [[0.8, 0.98], [1.28], [0.76, 0.76]]],
+    6: [[[0.78, 0.78], [1.04, 0.78], [0.78, 0.78]], [[0.78, 0.96], [0.78, 0.78], [1.02, 0.78]]],
     7: [[[1.04], [0.8, 0.8], [1.28], [0.92, 0.92], [1.04]]],
+    8: [[[0.76, 0.76], [0.88, 0.76], [0.76, 0.88], [0.76, 0.76]]],
   };
   const NEAR = 0.46; // between the frames of a group
-  const variant = { 2: 0, 4: 0, 5: 0, 7: 0 } as Record<number, number>;
+  const variant = { 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0 } as Record<number, number>;
   const rawPositions: Array<{ pos: [number, number]; normal: [number, number]; wallId: string; scale: number }> = [];
   for (const seg of segments) {
-    const options = HANGS[seg.count];
-    const groups = options[(variant[seg.count]++ + floor + (s > 0 ? 1 : 0)) % options.length];
     const width = (k: number) => DIMENSIONS.ART_FRAME_W * k + 0.16;
     const length = Math.hypot(seg.end[0] - seg.start[0], seg.end[1] - seg.start[1]);
+    const options = HANGS[seg.count];
+    const groups = seg.count === 2 && length < 4.8
+      ? [[0.80], [0.80]]
+      : options[(variant[seg.count]++ + floor + (s > 0 ? 1 : 0)) % options.length];
     const used = groups.flat().reduce((sum, k) => sum + width(k), 0) + NEAR * (seg.count - groups.length);
     const apart = (length - used) / groups.length; // between groups, half of it at either end
     let along = -apart / 2;

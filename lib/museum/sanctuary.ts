@@ -200,7 +200,15 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   group.add(nicheBack);
   for (const nx of [10.88, 12.72]) {
     addBox(0.045, 3.88, 0.07, nx, 2.4, 17.28, mats.brass);
-    addBox(0.032, 3.74, 0.025, nx + (nx < 11.8 ? 0.045 : -0.045), 2.4, 17.265, goldGlowMat);
+    addBox(0.032, 3.74, 0.025, nx + (nx < 11.8 ? 0.045 : -0.045), 2.4, 17.292, goldGlowMat);
+  }
+  // West interior Valser Quartzite jamb cladding + matching brass dado reveals
+  addBox(0.14, H, 2.45, 8.95, H / 2, 18.225, wcWallSide, false, true);
+  addBox(0.14, H, 2.85, 8.95, H / 2, 23.225, wcWallSide, false, true);
+  addBox(0.14, 2.04, 2.4, 8.95, 4.58, 20.6, wcWallSide, false, true);
+  for (const ry of [1.25, 4.10]) {
+    addBox(0.035, 0.032, 2.35, 9.03, ry, 18.225, mats.brass);
+    addBox(0.035, 0.032, 2.75, 9.03, ry, 23.225, mats.brass);
   }
   addBox(1.88, 0.045, 0.08, 11.8, 4.32, 17.28, mats.brass);
   addBox(1.88, 0.045, 0.08, 11.8, 0.48, 17.28, mats.brass);
@@ -534,14 +542,14 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   rimF.position.set(11.8, 0.79, 23.885);
   const rimB = new THREE.Mesh(track(new THREE.BoxGeometry(1.72, 0.14, 0.11)), wcVanityMat);
   rimB.position.set(11.8, 0.79, 24.545);
-  const rimL = new THREE.Mesh(track(new THREE.BoxGeometry(0.18, 0.14, 0.56)), wcVanityMat);
+  const rimL = new THREE.Mesh(track(new THREE.BoxGeometry(0.26, 0.14, 0.56)), wcVanityMat);
   rimL.position.set(11.03, 0.79, 24.22);
-  const rimR = new THREE.Mesh(track(new THREE.BoxGeometry(0.18, 0.14, 0.56)), wcVanityMat);
+  const rimR = new THREE.Mesh(track(new THREE.BoxGeometry(0.26, 0.14, 0.56)), wcVanityMat);
   rimR.position.set(12.57, 0.79, 24.22);
   const basinTopRim = new THREE.Mesh(track(new THREE.BoxGeometry(1.74, 0.018, 0.78)), mats.brass);
   basinTopRim.position.set(11.8, 0.72, 24.22);
   const basinDrain = new THREE.Mesh(track(new THREE.BoxGeometry(0.32, 0.015, 0.028)), mats.brass);
-  basinDrain.position.set(11.8, 0.785, 24.30);
+  basinDrain.position.set(11.8, 0.763, 24.30);
   group.add(troughFloor, rimF, rimB, rimL, rimR, basinDrain);
   const basinWater = new THREE.Mesh(
     track(new THREE.PlaneGeometry(1.36, 0.52)),
@@ -696,10 +704,18 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
     .catch(() => {});
   group.add(basinBlock, basinTopRim, basinWater, faucetPipe, faucetSpout, waterStream, splashRing, mirrorGlow, mirrorPane);
 
+  const faucetHit = new THREE.Mesh(
+    track(new THREE.BoxGeometry(0.55, 0.48, 0.45)),
+    track(new THREE.MeshBasicMaterial({ visible: false })),
+  );
+  faucetHit.position.set(11.8, 1.02, 24.42);
+  faucetHit.userData.skipGTAO = true;
+  group.add(faucetHit);
+
   let faucetOn = false;
   interactables.push({
     id: 'wc-faucet',
-    mesh: faucetPipe,
+    mesh: faucetHit,
     title: 'Monolith-Waschbecken',
     getLabel: () => (faucetOn ? 'Wasser abstellen' : 'Wasser einschalten'),
     maxDist: 4.5,
@@ -726,7 +742,7 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   addBox(0.45, H, 8.6, -17.5, H / 2, 20.9, vaultBackWallMat, true, true);
   // Dark-slate interior return jambs strictly west of the travertine doorway wall (x <= -8.875) to eliminate coplanar Z-fighting
   addBox(0.28, H, 2.4, -9.02, H / 2, 18.2, vaultWallMat, false, true);
-  addBox(0.28, H, 3.0, -9.02, H / 2, 23.35, vaultWallMat, false, true);
+  addBox(0.28, H, 3.05, -9.02, H / 2, 23.325, vaultWallMat, false, true);
   addBox(0.28, 2.0, 2.4, -9.02, 4.6, 20.6, vaultWallMat, false, true);
   // Flanking brass trim pilasters (center pilaster removed so zero glowing pole cuts behind horse!)
   for (const pz of [18.6, 23.2]) {
@@ -852,7 +868,7 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   group.add(altar, altarRim, stem, stemCollar, vaultHalo, vaultShaft, vaultAltarCs);
   // Secret Vault architectural brass wall panel battens & floor curb inlay framing the gilded horse pedestal
   for (let vz = 17.8; vz <= 24.0; vz += 1.55) {
-    addBox(0.032, H - 0.5, 0.04, -17.34, H / 2, vz, mats.brass);
+    addBox(0.032, H - 0.5, 0.04, -17.255, H / 2, vz, mats.brass);
   }
   const vaultCurbGeo = track(new THREE.RingGeometry(1.42, 1.50, 64));
   vaultCurbGeo.rotateX(-Math.PI / 2);
@@ -919,7 +935,7 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
       lidPivot.rotation.x = lidAngle;
 
       // Rising Throne Pedestal when visitor approaches / steps onto it!
-      const onPed = Math.hypot(playerPos.x - 13.6, playerPos.z - 20.9) < 1.85 && playerPos.y < 1.5;
+      const onPed = Math.hypot(playerPos.x - 13.6, playerPos.z - 20.9) < 1.85 && playerPos.y < 3.2;
       pedestalY = THREE.MathUtils.damp(pedestalY, onPed ? 0.44 : 0.06, 4.2, dt);
       pedestalGroup.position.y = pedestalY;
 

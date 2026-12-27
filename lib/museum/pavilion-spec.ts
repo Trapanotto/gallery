@@ -157,6 +157,7 @@ export function pavilionFloor(wx: number, wz: number, pad = 0): number | null {
   if (inside(-0.3 + p * 0.5, 2.7 - p * 0.5, 10.6, 14.1 - p * 0.5)) return -0.66;
   for (const s of PATH) if (inside(s.x0, s.x1, s.z0 - 0.06, s.z1 + 0.06)) return s.top;
   for (const t of ISLAND_TREES) if (Math.hypot(x - t.x, z - t.z) < 0.3 + p) return null;
+  for (const [px, pz] of [[-0.02, 11.3], [-0.02, 13.7], [2.42, 13.7]]) if (Math.hypot(x - px, z - pz) < 0.11 + p * 0.4) return null;
   const h = islandHeight(x, z);
   if (h < -0.98) return null; // wet feet
   if (inside(-3.55, 3.55, -4.5, 4.9)) return 0;

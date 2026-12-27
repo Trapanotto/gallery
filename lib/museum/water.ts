@@ -116,6 +116,7 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
       uSunDir: { value: new THREE.Vector3(0.38, 0.72, -0.58).normalize() },
       uSunColor: { value: new THREE.Color('#fff1d6') },
       uSplash: { value: new THREE.Vector4(0, 0, -999, 0) },
+      uSplash2: { value: new THREE.Vector4(0, 0, -999, 0) },
     },
     vertexShader: /* glsl */ `
       uniform mat4 textureMatrix;
@@ -146,6 +147,7 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
       uniform vec4 uSplash;
+      uniform vec4 uSplash2;
 
       varying vec4 vUvReflect;
       varying vec3 vWorldPos;
@@ -173,6 +175,16 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
           float front = splashAge * 2.4;
           float env = exp(-abs(sr - front) * 1.45) * exp(-splashAge * 1.05) * smoothstep(0.0, 0.12, sr);
           float wave = cos((sr - front) * 11.0) * env * uSplash.w * 0.22;
+          vec2 sDir = sd / max(sr, 0.001);
+          n = normalize(n + vec3(sDir.x * wave, 0.0, sDir.y * wave));
+        }
+        float splashAge2 = uTime - uSplash2.z;
+        if (uSplash2.w > 0.001 && splashAge2 > 0.0 && splashAge2 < 4.5) {
+          vec2 sd = vWorldPos.xz - uSplash2.xy;
+          float sr = length(sd);
+          float front = splashAge2 * 2.4;
+          float env = exp(-abs(sr - front) * 1.45) * exp(-splashAge2 * 1.05) * smoothstep(0.0, 0.12, sr);
+          float wave = cos((sr - front) * 11.0) * env * uSplash2.w * 0.22;
           vec2 sDir = sd / max(sr, 0.001);
           n = normalize(n + vec3(sDir.x * wave, 0.0, sDir.y * wave));
         }
@@ -283,6 +295,7 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
   Object.assign(mat.uniforms, picture.uniforms); // assigned afterwards: Reflector copies its uniforms
   picture.attach(reflector);
 
+  let splashSlot = 0;
   return {
     mesh: reflector,
     update: (time, sunDir, sunColor) => {
@@ -292,7 +305,9 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
       if (sunColor) mat.uniforms.uSunColor.value.copy(sunColor);
     },
     addRipple: (x, z, strength = 1.0) => {
-      mat.uniforms.uSplash.value.set(x, z, mat.uniforms.uTime.value, strength);
+      const target = splashSlot === 0 ? mat.uniforms.uSplash : mat.uniforms.uSplash2;
+      target.value.set(x, z, mat.uniforms.uTime.value, strength);
+      splashSlot = 1 - splashSlot;
     },
     forceNextRender: mirror.refresh,
     setMirrorConfig: (enabled, interval, size = 512) => {

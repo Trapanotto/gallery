@@ -12,6 +12,7 @@ import { loadCompactHDR } from './compact-hdr.ts';
 import { syncFastLights, releaseFastLights, freeLamps } from './fast-lights.ts';
 import { renderMirrors, setMirrorBudget } from './mirrors.ts';
 import { isBelow } from './depot-spec.ts';
+import { isOutsideBuilding } from './navigation.ts';
 import { toLocal } from './pavilion-spec.ts';
 import { artWhite } from './artworks.ts';
 import { refreshRoomPictures, renderRoomPictures, setFurnitureLive, setRoomPictureCompact } from './room-picture.ts';
@@ -425,6 +426,7 @@ export function createLightingSystem(
   const helvLights: THREE.PointLight[] = [
     addPoint('#fff0d6', 26, 42, -36, 4.8, -14.5, 2.0),
     addPoint('#fff0d6', 26, 42, -36, 11.1, -18.5, 2.0),
+    addPoint('#fff0d6', 24, 42, -36, 4.8, 7.5, 2.0),
   ];
 
   const oneiricLights: THREE.PointLight[] = [
@@ -452,6 +454,8 @@ export function createLightingSystem(
   secondaryFillLights.push(addPoint('#d8cbb8', 5, 18, 43.2, 3.0, -7.5, 1.6));
   // Subtle warm upper-back corner fill lifting Secret Vault dark slate corners out of #030201 crush
   secondaryFillLights.push(addPoint('#cbbda8', 4, 14, -13.2, 4.4, 20.9, 1.5));
+  // Subtle vitrine fill for Oneiric NE Ammonite display case
+  secondaryFillLights.push(addPoint('#ffe0ba', 12, 12, 45.5, 2.2, -20.5, 1.65));
 
   // Dedicated Museum Pin-Spot on the Oneiric Corner Vitrine narrowed cleanly onto vessel (zero background painting glare!)
   const vitrinePinSpot = new THREE.SpotLight('#fff0d2', 20, 12, Math.PI * 0.155, 0.62, 1.8);
@@ -473,7 +477,7 @@ export function createLightingSystem(
     return a;
   };
   const oculusArea = makeArea('#eef5ff', 1.8, 8.2, 8.2, 0, 16.5, 0, 0, 0, 0);
-  const helvArea = makeArea('#fff6e8', 1.2, 10.0, 10.0, -36, 10.8, -6, -36, 11.5, -6); // Bounce upward softly onto ceiling (no white floor blob!)
+  const helvArea = makeArea('#fff6e8', 1.2, 10.0, 10.0, -48, 10.8, -6, -48, 11.5, -6); // Bounce softly under gallery ceiling, clear of roofless courtyard!
   // Gentle upward warm-white ceiling bounce under Helvetia GF soffit (lean 1-light span -> fast compile!)
   makeArea('#fff4e2', 0.72, 36.0, 42.0, -36, 0.05, -7, -36, 5.6, -7);
   const oneiricArea = makeArea('#ffd8a8', 3.2, 9.5, 9.5, 36, 6.2, -6, 36, 11.8, -6); // Strong warm ceiling bounce (kills dead #000000 Oneiric ceiling!)
@@ -626,7 +630,7 @@ export function createLightingSystem(
   const ADAPT: Record<LightingMood, { hall: [number, number]; daylight: [number, number] }> = {
     morning: { hall: [1.24, 0.62], daylight: [1.14, 0.9] },
     golden: { hall: [1.12, 0.8], daylight: [1.1, 0.8] },
-    evening: { hall: [1, 1], daylight: [1, 0.5] },
+    evening: { hall: [1, 1], daylight: [1, 0.85] },
   };
   // Out on fresh snow the eye stops down, or the ground burns out
   const SNOW_BLIND: Record<LightingMood, [number, number]> = { morning: [0.76, 1], golden: [0.86, 1], evening: [1, 1] };
@@ -641,10 +645,15 @@ export function createLightingSystem(
   const adaptEye = (settle = false) => {
     const now = performance.now();
     const { x, y, z } = camera.position;
-    const inside = y > 0 && z > -36.5;
-    // Down in the storage it is the same at every hour
-    const [toGain, toFill] = isBelow(y) ? [1 / moodBaseExposure, 1] : inside && Math.abs(x) < 15.5 && z < 16.5 ? ADAPT[currentMood].hall
+    const below = isBelow(y);
+    const inside = !below && !isOutsideBuilding(x, z, y);
+    // Down in the storage it is the same at every hour (no sun contact shadows or golden/night grading)
+    atmoPass.uniforms.uContactStrength.value = below ? 0 : TIER_PROFILES[currentPreset].contactShadowStrength;
+    gradePass.enabled = !below && !finishPass.enabled;
+    const inOneiric = inside && x > 18.5 && x < 54 && z > -28 && z < 14;
+    const [toGain, toFill] = below ? [1 / moodBaseExposure, 1] : inside && Math.abs(x) < 15.5 && z < 16.5 ? ADAPT[currentMood].hall
       : inside && x < -17.5 && x > -54 && z > -28 && z < 14 ? ADAPT[currentMood].daylight
+      : inOneiric ? [1, currentMood === 'evening' ? 0.55 : 0.35]
       : z < -100 && pavilionInside(x, z) ? [currentMood === 'evening' ? 1.25 : 2.0, 1]
       : snowy && !inside || snowy && z > 27 ? SNOW_BLIND[currentMood] : [1, 1];
     const jumped = settle || lastEye.distanceToSquared(camera.position) > 9;
@@ -789,12 +798,15 @@ export function createLightingSystem(
     oneiricLights.forEach((l) => { l.intensity = baseMoodOneiric * oMul; });
     oneiricVaultSpot.intensity = baseMoodOneiricSpot * (accentStates.oneiric ? 1.0 : 0.35);
     arch.coveMaterials.forEach((m) => { m.emissiveIntensity = baseMoodCove * (accentStates.rotunda ? 1.0 : 0.18); });
+    arch.helvetiaCoveMaterials.forEach((m) => { m.emissiveIntensity = baseMoodCove * 0.62 * (accentStates.helvetia ? 1.0 : 0.18); });
+    arch.oneiricCoveMaterials.forEach((m) => { m.emissiveIntensity = 0.42 * (accentStates.oneiric ? 1.0 : 0.14); });
     arch.oneiricAccentMaterials.forEach((m) => { m.emissiveIntensity = accentStates.oneiric ? 1.05 : 0.18; });
   };
 
   const toggleAccentLights = (zone: 'rotunda' | 'helvetia' | 'oneiric') => {
     accentStates[zone] = !accentStates[zone];
     applyAccentMultipliers();
+    refreshRoomPictures();
     return accentStates[zone];
   };
 

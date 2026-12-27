@@ -138,7 +138,7 @@ interface Options {
 
 export function createCabinet({ noise, collection, compact, onColour, onEdit }: Options): Cabinet {
   const group = new THREE.Group();
-  group.position.set(CABINET.x, CABINET.y, CABINET.z);
+  group.position.set(CABINET.x, CABINET.y + 0.002, CABINET.z);
   const disposables: Array<{ dispose: () => void }> = [];
   const track = <T extends { dispose: () => void }>(o: T): T => { disposables.push(o); return o; };
   const byId = new Map(collection.map((a) => [a.id, a]));
@@ -182,6 +182,9 @@ export function createCabinet({ noise, collection, compact, onColour, onEdit }: 
     vec3 col = finish( c, L, N, fin );
     if ( kind == ${S.lamp} ) col = DAY * ( 1.0 + 0.12 * texture2D( tNoise, vP.xz * 0.12 ).r );
     gl_FragColor = vec4( col, 1.0 );`);
+  roomMat.polygonOffset = true;
+  roomMat.polygonOffsetFactor = -1;
+  roomMat.polygonOffsetUnits = -1;
   group.add(new THREE.Mesh(track(bakedBoxes(CABINET_BRUSHES, charts.charts)), roomMat));
 
   // ── Things ──────────────────────────────────────────────────────────────────────────────────
@@ -213,6 +216,9 @@ export function createCabinet({ noise, collection, compact, onColour, onEdit }: 
     return g;
   };
   const k = kit(), move = (x: number, y: number, z: number, ry = 0) => new THREE.Matrix4().makeRotationY(ry).setPosition(x, y, z);
+  // Woven wool rug grounding the upholstered bench + brushed-brass doorway threshold strip
+  k.put(new RoundedBoxGeometry(2.36, 0.014, 1.26, 2, 0.004), S.cloth, '#5d5548', move(4, 0.006, 3.5));
+  k.put(new THREE.BoxGeometry(DOOR.x1 - DOOR.x0, 0.006, 0.07), S.brass, 0xffffff, move((DOOR.x0 + DOOR.x1) / 2, 0.003, CABINET.d + DOOR.deep));
   // Bench: two cushions on a dark frame, buttons along the middle
   k.put(new THREE.BoxGeometry(1.84, 0.07, 0.74), S.timber, 0xffffff, move(4, 0.2, 3.5));
   for (const x of [-0.84, 0.84]) for (const z of [-0.3, 0.3]) k.put(new THREE.CylinderGeometry(0.022, 0.016, 0.17, 14), S.brass, 0xffffff, move(4 + x, 0.085, 3.5 + z));
@@ -250,12 +256,18 @@ export function createCabinet({ noise, collection, compact, onColour, onEdit }: 
     const root = new THREE.Group(), full = new THREE.Group(), empty = new THREE.Group();
     root.position.set(p.x, HUNG.y, p.z);
     root.rotation.y = Math.atan2(p.n[0], p.n[1]);
-    const own = { ...uniforms, tPic: { value: blank as THREE.Texture }, uShown: { value: 0 } };
+    const own = { ...uniforms, tPic: { value: blank as THREE.Texture }, uShown: { value: 0 }, uAspect: { value: new THREE.Vector2(1, 1) } };
     const mat = track(new THREE.ShaderMaterial({ uniforms: own, vertexShader: VERTEX, fragmentShader: `${COMMON}
-      uniform sampler2D tPic; uniform float uShown;
+      uniform sampler2D tPic; uniform float uShown; uniform vec2 uAspect;
       void main() {
         vec3 n = normalize( vN ); vec3 at = clamp( vP + n * 0.1, vec3( 0.0 ), ${v3([CABINET.w, CABINET.h, CABINET.d])} );
-        vec3 c = mix( vec3( 0.36, 0.32, 0.26 ), texture2D( tPic, vUv ).rgb, uShown );
+        vec2 pUv = ( vUv - 0.5 ) * uAspect + 0.5;
+        bool inPic = pUv.x >= 0.0 && pUv.x <= 1.0 && pUv.y >= 0.0 && pUv.y <= 1.0;
+        vec3 matCol = vec3( 0.90, 0.88, 0.83 );
+        vec2 dEdge = min( pUv, 1.0 - pUv );
+        float bevel = smoothstep( 0.0, 0.014, min( dEdge.x, dEdge.y ) );
+        vec3 artCol = inPic ? texture2D( tPic, clamp( pUv, 0.001, 0.999 ) ).rgb * ( 0.84 + 0.16 * bevel ) : matCol;
+        vec3 c = mix( vec3( 0.36, 0.32, 0.26 ), artCol, uShown );
         vec2 e = min( vUv, 1.0 - vUv ) * ${f(HUNG.size)};
         vec3 L = roomlight( air( at, n ) ) + beams( vP, n );
         L = mix( vec3( dot( L, vec3( 0.3, 0.59, 0.11 ) ) ), L, 0.35 ); // colours are judged under neutral light
@@ -330,6 +342,11 @@ export function createCabinet({ noise, collection, compact, onColour, onEdit }: 
       const take = (url: string) => loader.loadAsync(assetUrl(url)).then((t) => {
         if (gone || p.art !== art) { t.dispose(); return; }
         t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+        const img = t.image as { naturalWidth?: number; naturalHeight?: number; width?: number; height?: number } | undefined;
+        const iw = img?.naturalWidth || img?.width || 1;
+        const ih = img?.naturalHeight || img?.height || 1;
+        const aspect = iw / Math.max(1, ih);
+        p.own.uAspect.value.set(aspect < 1 ? 1 / aspect : 1, aspect > 1 ? aspect : 1);
         p.texture?.dispose(); p.texture = p.own.tPic.value = t; p.shown = 1;
       });
       // The small one first; it also supplies what the floor shows of it

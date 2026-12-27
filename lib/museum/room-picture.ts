@@ -32,6 +32,8 @@ export interface RoomPictureOptions {
   zone?: THREE.Box3;
   /** Taken for water, which draws what moves live, but not the furniture. */
   water?: boolean;
+  /** Keep furniture baked into this picture (floors that never draw furniture live). */
+  bakedFurniture?: boolean;
   /** Left out: drawn live by the surface that uses the picture. */
   without?: (o: THREE.Object3D) => boolean;
   /** Seconds after which it is taken again, for skies with moving clouds. */
@@ -97,7 +99,7 @@ export function renderRoomPictures(renderer: THREE.WebGLRenderer, scene: THREE.S
     p.cube.updateMatrixWorld(true);
   }
   const last = p.face === 5;
-  const furnished = p.o.water || !furnitureLive;
+  const furnished = p.o.water || p.o.bakedFurniture || !furnitureLive;
   const shown = hideFor(scene, p.o.outdoors ? 'skipLakeReflector' : 'skipReflector', furnished ? FURNISHED : undefined,
     (o) => ((p.o.water || furnitureLive) && MOVING(o)) || (!furnished && FURNISHED(o)) || Boolean(p.o.without?.(o)));
   const target = renderer.getRenderTarget();

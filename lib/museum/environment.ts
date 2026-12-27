@@ -12,6 +12,7 @@ import { createLandscape, type HeightField } from './landscape.ts';
 import { SUN_DIRECTIONS } from './outdoor-shading.ts';
 import { textures } from './texture-stream.ts';
 import { mapInMetres, weatherExterior } from './exterior-finish.ts';
+import { isOutsideBuilding } from './navigation.ts';
 import type { LightingMood, QualityPreset, WeatherMode } from './architecture-spec.ts';
 import { TIER_PROFILES } from './device-profile.ts';
 import type { InteractiveTarget } from './sanctuary.ts';
@@ -1047,7 +1048,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     group.add(southWall, southCap, pier, pierCap);
   }
   const landing = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.6, 2.4), terraceMat);
-  landing.position.set(0, -0.9, 47.55);
+  landing.position.set(0, -0.903, 47.61);
   landing.receiveShadow = true;
   group.add(landing);
   for (let i = 1; i <= 2; i++) {
@@ -1804,6 +1805,46 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   // Outdoor Weather Particles (1,600 fine delicate depth-varied snowflakes / fireflies!)
   moveRange(southMarkC, southOutdoorGroup);
   group.add(...claddingMeshes);
+  // Seal 360° exterior foundations, Sanctuary side facades & Skybridge under-wall so terrain at y = -1.14 shows zero gaps
+  const addExtBox = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material) => {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    fExtraGeos.push(geo);
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.userData.skipReflector = true;
+    group.add(m);
+  };
+  for (const s of [-1, 1]) {
+    // Sanctuary (WC-Tempel / Schatzkammer) exterior side facades, cornice, roof slab & plinth
+    addExtBox(0.65, 6.72, 11.2, s * 17.95, 3.36, 19.85, facadeMat);
+    addExtBox(0.86, 0.24, 11.45, s * 17.98, 6.82, 19.88, facadeTrimMat);
+    addExtBox(9.75, 0.34, 11.1, s * 13.375, 6.60, 19.95, copingMat);
+    addExtBox(0.76, 1.72, 11.35, s * 17.98, -0.80, 19.88, plinthMat);
+    // South return wall foundation
+    addExtBox(9.6, 1.70, 0.86, s * 13.8, -0.80, 25.25, plinthMat);
+    // North Apse exterior foundation plinths
+    addExtBox(0.68, 1.70, 23.2, s * 14.42, -0.81, -25.6, plinthMat);
+    // Ground-level closure under elevated Skybridge link (keeps y = 5.6..8.9 glass window clear)
+    addExtBox(3.7, 6.89, 0.44, s * 16.25, 1.795, -26.38, facadeMat);
+    addExtBox(3.82, 1.72, 0.56, s * 16.25, -0.80, -26.38, plinthMat);
+  }
+  // South Porch & Steps solid foundation skirt
+  addExtBox(22.8, 1.30, 5.4, 0, -1.00, 27.7, plinthMat);
+  // Rotunda exterior drum foundation ring
+  const drumBaseGeo = new THREE.LatheGeometry([
+    new THREE.Vector2(16.72, -1.65),
+    new THREE.Vector2(17.32, -1.65),
+    new THREE.Vector2(17.32, 0.02),
+    new THREE.Vector2(16.72, 0.02),
+  ], 48);
+  fExtraGeos.push(drumBaseGeo);
+  const drumBaseMesh = new THREE.Mesh(drumBaseGeo, plinthMat);
+  drumBaseMesh.castShadow = true;
+  drumBaseMesh.receiveShadow = true;
+  drumBaseMesh.userData.skipReflector = true;
+  group.add(drumBaseMesh);
   // The pier boards bring their own snow texture
   pierWoodMat.userData.weathered = true;
   // So does the boat, which carries its snow on the thwarts
@@ -2087,19 +2128,18 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
       lastCamX = camX;
       lastCamZ = camZ;
       // Entrance door and lake window can be seen from the whole axis; what the camera looks away from is culled
+      const isHigh = camY > 11.8;
+      const outside = isHigh || isOutsideBuilding(camX, camZ, camY);
       const onAxis = Math.abs(camX) < 18 && camZ > -37 && camZ < 25;
-      const inSouthView = camZ > 17.5 || onAxis;
-      const inNorthView = camZ < -14.0 || onAxis;
-      const isOutdoors = camZ > 24.4 || camZ < -36.5;
-      southOutdoorGroup.visible = inSouthView;
-      northPierGroup.visible = inNorthView;
-      extDomeGroup.visible = isOutdoors;
-      const inWing = Math.abs(camX) > 21 && camZ > -28.2 && camZ < 13.8;
+      const inWing = !outside && Math.abs(camX) > 21 && Math.abs(camX) < 54.2 && camZ > -28.2 && camZ < 13.8;
+      southOutdoorGroup.visible = camZ > 14.0 || outside || onAxis;
+      northPierGroup.visible = camZ < -14.0 || (outside && camZ < 16.0) || onAxis;
+      extDomeGroup.visible = outside;
       landscape.setGroundVisible(!inWing);
       lake.mesh.visible = !inWing;
-      pavilion.group.visible = camZ < -14 || (onAxis && camZ < 10);
-      if (camZ < -50) pavilion.update(camX, camZ);
-      lake.setMirrorActive?.(camZ <= -10.0);
+      pavilion.group.visible = camZ < -14 || (outside && camZ < 16) || (onAxis && camZ < 10);
+      if (camZ < -40 || outside) pavilion.update(camX, camZ);
+      lake.setMirrorActive?.(camZ <= -10.0 || (outside && camZ < 15.0));
     },
     forceLakeReflectorRefresh: () => {
       lake.forceNextRender?.();

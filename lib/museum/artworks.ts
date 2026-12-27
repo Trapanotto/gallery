@@ -12,6 +12,7 @@ import type { SoundEffectKind } from './audio.ts';
 import { textures } from './texture-stream.ts';
 import { prepareModel, queueModel } from './ph-models.ts';
 import { mergeStatic } from './merge-static.ts';
+import { isOutsideBuilding } from './navigation.ts';
 
 /** Counters the tint that the colour grading lays over the whole picture at that hour. */
 export const artWhite = { value: new THREE.Vector3(1, 1, 1) };
@@ -43,7 +44,7 @@ export interface ArtworksSystem {
   setSfxCallback: (cb: (k: SoundEffectKind) => void) => void;
   setQualityTier: (preset: QualityPreset) => void;
   updateProgressiveTextures: (playerPos: THREE.Vector3, yaw?: number, force?: boolean) => void;
-  updateVisibility: (camX: number, camZ: number) => void;
+  updateVisibility: (camX: number, camZ: number, camY?: number) => void;
   updateAnimations: (time: number) => void;
   getLoadedStats: () => { thumbs: number; full: number; total: number; waiting: number; failed: number; lastError: string };
   dispose: () => void;
@@ -522,7 +523,8 @@ export async function buildArtworksAndSculptures(
     }
 
     const mountPivot = new THREE.Group();
-    mountPivot.position.y = spec.pedestalH;
+    const hangTop = spec.id === 'oneiric-clock';
+    mountPivot.position.y = hangTop ? spec.pedestalH + spec.targetHeight : spec.pedestalH;
     scGroup.add(mountPivot);
 
     const normalizeAndMount = (modelRoot: THREE.Object3D) => {
@@ -534,9 +536,8 @@ export async function buildArtworksAndSculptures(
       const center = scaledBox.getCenter(new THREE.Vector3());
       modelRoot.position.x -= center.x;
       modelRoot.position.z -= center.z;
-      modelRoot.position.y -= scaledBox.min.y;
+      modelRoot.position.y -= hangTop ? scaledBox.max.y : scaledBox.min.y;
 
-      const isHeavyWingGlb = spec.id === 'helv-alpine' || spec.id === 'helv-fondue' || spec.id === 'oneiric-wheel' || (spec.url ?? '').includes('alpine-house') || (spec.url ?? '').includes('fondue-caquelon') || (spec.url ?? '').includes('dream-wheel');
       const isMover = Boolean(scGroup.userData.mirrorMover);
       modelRoot.traverse((o) => {
         if (isMover) {
@@ -546,7 +547,6 @@ export async function buildArtworksAndSculptures(
         if (o instanceof THREE.Mesh) {
           o.castShadow = true;
           o.receiveShadow = true;
-          if (isHeavyWingGlb) o.userData.skipReflector = true;
           const ms = Array.isArray(o.material) ? o.material : [o.material];
           for (const m of ms) {
             if (m instanceof THREE.MeshStandardMaterial) {
@@ -629,7 +629,7 @@ export async function buildArtworksAndSculptures(
       armHit.position.y = 1.88;
       armHit.userData.skipGTAO = true;
       armHit.userData.skipReflector = true;
-      scGroup.add(armHit);
+      mountPivot.add(armHit);
       interactables.push({
         id: 'kinetic-armillary',
         mesh: armHit,
@@ -880,16 +880,20 @@ export async function buildArtworksAndSculptures(
       lastUpdateMs = 0;
     },
     updateProgressiveTextures,
-    updateVisibility: (camX: number, camZ: number) => {
-      const inWC = camX > 8.4 && camZ > 16.4;
-      const inVault = camX < -8.4 && camZ > 16.4;
-      const inSouthOut = camZ > 25.0;
-      const inNorthOut = camZ < -37.2;
-      const inEntry = camZ > 16.2 && Math.abs(camX) < 8.5;
-      helvetiaGroup.visible = !inWC && !inVault && !inSouthOut && !inNorthOut && !inEntry && camX < 15.5;
-      oneiricGroup.visible = !inWC && !inVault && !inSouthOut && !inNorthOut && !inEntry && camX > -15.5;
+    updateVisibility: (camX: number, camZ: number, camY = 0) => {
+      const isAerial = camY > 11.8;
+      const inWC = !isAerial && camY < 6.0 && camX > 8.4 && camX < 17.8 && camZ > 16.4 && camZ < 25.2;
+      const inVault = !isAerial && camY < 6.0 && camX < -8.4 && camX > -17.8 && camZ > 16.4 && camZ < 25.2;
+      const outside = !isAerial && isOutsideBuilding(camX, camZ, camY);
+      const axisDoorView = outside && (
+        (Math.abs(camX) < 15 && camZ >= 24.5 && camZ < 50)
+        || (Math.abs(camX) < 22 && camZ <= -37.0 && camZ > -68)
+      );
+      const inEntry = !isAerial && camZ > 16.2 && Math.abs(camX) < 8.5;
+      helvetiaGroup.visible = !outside && !inWC && !inVault && !inEntry && camX < 15.5;
+      oneiricGroup.visible = !outside && !inWC && !inVault && !inEntry && camX > -15.5;
       updatePortalViews(camX, camZ, Math.abs(camX) < 15.5);
-      centralGroup.visible = !inWC && !inVault && !inNorthOut;
+      centralGroup.visible = !inWC && !inVault && (!outside || axisDoorView);
     },
     updateAnimations: (time: number) => {
       const armSpeed = armillaryMode === 0 ? 0 : armillaryMode === 2 ? 3.6 : 1.0;

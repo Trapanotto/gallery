@@ -315,7 +315,7 @@ function guideTexture() {
         ctx.fillStyle = s < 0 ? '#3f5a48' : '#26394a'; ctx.fillRect(px(s * 36 - 6), pz(-13), 12 * 8.6, 14 * 4.7); ctx.fillStyle = '#2a3138';
       }
       ctx.beginPath(); ctx.ellipse(px(0), pz(0), 16.6 * 8.6, 16.6 * 4.7, 0, 0, 7); ctx.fill(); ctx.stroke();
-      ctx.beginPath(); ctx.rect(px(-9.6), pz(-28), 19.2 * 8.6, 14 * 4.7); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.rect(px(-9.6), pz(-37), 19.2 * 8.6, 23 * 4.7); ctx.fill(); ctx.stroke();
       if (!floor) { ctx.beginPath(); ctx.rect(px(-8.5), pz(15.6), 17 * 8.6, 9.4 * 4.7); ctx.fill(); ctx.stroke(); }
       for (const c of CATEGORIES.filter((k) => k.floor === floor)) {
         const s = c.wing === 'helvetia' ? -1 : 1;
@@ -364,7 +364,7 @@ export interface LivedIn {
   outdoor: THREE.Group;
   sanctuary: THREE.Group;
   /** Gives the easels the paintings they look at; the copies are as far as their painters got. */
-  paintCopies: (hung: Array<{ position: readonly number[]; src: string }>) => void;
+  paintCopies: (hung: Array<{ position: readonly number[]; normal?: readonly number[]; src: string }>) => void;
   dispose: () => void;
 }
 
@@ -1283,7 +1283,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
         wear(35.5, 13, 0, 7.5);
         wear(12, 14, 12, -6);
         wear(12, 14, -12, -6);
-        for (const x of [-15, -5, 5, 15]) for (const z of [-24.5, 11]) at(x, y ? 5.99 : 5.18 - 0.02, z, detector);
+        for (const x of [-15, -5, 5, 15]) for (const z of [-24.5, 11]) at(x, y ? 5.99 : 5.20, z, detector);
       });
       at(s * 36, y, 13.76, () => wallFoot(35.5, true), Math.PI);
       at(s * 36, y, -27.76, () => wallFoot(35.5, true));
@@ -1464,9 +1464,11 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     copies.forEach((m, i) => {
       eye.setFromMatrixPosition(m); out.set(0, 0, -1).transformDirection(m);
       let best: string | null = null, score = Infinity;
-      for (const { position: [x, y, z], src } of hung) {
-        const dx = x - eye.x, dz = z - eye.z, d = Math.hypot(dx, dz), ahead = (dx * out.x + dz * out.z) / d;
-        if (Math.abs(y - eye.y) > 2 || ahead < 0.55 || taken.has(src) || d * (2.2 - ahead) >= score) continue;
+      for (const { position: [x, y, z], normal, src } of hung) {
+        const dx = x - eye.x, dz = z - eye.z, d = Math.hypot(dx, dz), ahead = (dx * out.x + dz * out.z) / Math.max(0.001, d);
+        if (Math.abs(y - eye.y) > 2 || d > 12.5 || ahead < 0.55 || taken.has(src)) continue;
+        if (normal && out.x * normal[0] + out.z * normal[2] > -0.35) continue;
+        if (d * (2.2 - ahead) >= score) continue;
         best = src; score = d * (2.2 - ahead);
       }
       if (!best) return;

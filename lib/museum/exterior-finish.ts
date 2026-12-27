@@ -65,6 +65,8 @@ ${metres ? `          {
             float up = dot( normal, normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) );
             float n = texture2D( tSnowNoise, vSnowPos.xz * 0.23 ).r * 0.6 + texture2D( tSnowNoise, vSnowPos.xz * 1.1 ).g * 0.4;
             float open = max( smoothstep( 27.4, 28.4, vSnowPos.z + n ), max( smoothstep( 37.3, 38.3, -vSnowPos.z + n ), smoothstep( 10.4, 10.9, vSnowPos.y ) ) );
+            // Keep the covered Seecafé kiosk interior, counter, and hot espresso free of snow
+            open *= 1.0 - step( vSnowPos.y, 2.38 ) * smoothstep( 2.05, 1.82, abs( vSnowPos.x - 13.9 ) ) * smoothstep( 1.25, 1.02, abs( vSnowPos.z + 39.08 ) );
             // Visitors keep a trodden path through the forecourt
             float path = ( 1.0 - smoothstep( 1.4, 3.6, abs( vSnowPos.x ) + ( n - 0.5 ) * 5.0 ) ) * step( vSnowPos.y, 0.4 ) * step( 0.0, vSnowPos.z );
             float snow = uSnow * open * smoothstep( 0.35, 0.75, up + ( n - 0.5 ) * 0.5 ) * ( 1.0 - path * smoothstep( 0.30, 0.55, n ) * 0.9 );

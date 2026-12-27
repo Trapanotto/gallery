@@ -712,7 +712,7 @@ export function createDepot({ noise, collection, compact, onSfx, onLift, onNote 
 
   // ── Glass of the studio wall ────────────────────────────────────────────────────────────────
   const panes: THREE.BufferGeometry[] = [];
-  for (const [z0, z1] of [[0.05, 1.275], [1.325, 2.595], [2.645, 3.925], [6.475, 8.575], [8.625, 9.775], [9.825, 10.95]]) for (const [y0, y1] of [[0.07, 2.5], [2.55, 3.95]]) panes.push(new THREE.PlaneGeometry(z1 - z0, y1 - y0).rotateY(Math.PI / 2).translate(PARTITION, (y0 + y1) / 2, (z0 + z1) / 2));
+  for (const [z0, z1] of [[0.05, 1.275], [1.325, 2.595], [2.645, 3.925], [6.475, 7.0], [7.4, 8.575], [8.625, 9.775], [9.825, 10.95]]) for (const [y0, y1] of [[0.07, 2.5], [2.55, 3.95]]) panes.push(new THREE.PlaneGeometry(z1 - z0, y1 - y0).rotateY(Math.PI / 2).translate(PARTITION, (y0 + y1) / 2, (z0 + z1) / 2));
   panes.push(new THREE.PlaneGeometry(2.45, 1.4).rotateY(Math.PI / 2).translate(PARTITION, 3.25, 5.2));
   const paneGeo = track(mergeGeometries(panes, false)!);
   panes.forEach((g) => g.dispose());
@@ -765,11 +765,13 @@ export function createDepot({ noise, collection, compact, onSfx, onLift, onNote 
       const rx = DEPOT.x + RACK.x(out);
       const rzEnd = DEPOT.z + RACK.z1 + racks[out].z;
       if (wz > DEPOT.z + 3.45 && wz < rzEnd + radius + 0.08 && Math.abs(wx - rx) < radius + 0.22) {
-        const dir = wx >= rx ? 1 : -1;
-        const targetX = Math.max(
-          DEPOT.x + PARTITION + 0.55,
-          Math.min(DEPOT.x + DEPOT.w - 0.65, rx + dir * (radius + 0.24)),
-        );
+        if (wz > rzEnd - 0.45) {
+          return [wx, THREE.MathUtils.lerp(wz, rzEnd + radius + 0.14, Math.min(1, dt * 10))];
+        }
+        const westMin = DEPOT.x + PARTITION + radius + 0.08;
+        const westClear = rx - (radius + 0.24) >= westMin;
+        const dir = wx >= rx || !westClear ? 1 : -1;
+        const targetX = Math.max(westMin, Math.min(DEPOT.x + DEPOT.w - 0.65, rx + dir * (radius + 0.26)));
         return [THREE.MathUtils.lerp(wx, targetX, Math.min(1, dt * 10)), wz];
       }
       return [wx, wz];

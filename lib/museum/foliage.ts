@@ -451,7 +451,7 @@ export function createCourtyardFoliage(
     barkMaterial: barkOlive,
     sprigTexture: oliveSprig,
   });
-  olive.group.position.set(-33.3, 0.0, -7.2);
+  olive.group.position.set(-33.65, 0.0, -7.2);
   group.add(olive.group);
 
   // Secondary graceful Silver Alpine Birch framing the opposite side of the rill
@@ -462,7 +462,7 @@ export function createCourtyardFoliage(
     barkMaterial: barkBirch,
     sprigTexture: birchSprig,
   });
-  birch.group.position.set(-39.3, 0.0, -3.9);
+  birch.group.position.set(-38.85, 0.0, -3.9);
   group.add(birch.group);
 
   // Soft feathered radial mossy soil decal blending seamlessly into the raked gravel (no hard brown pancake!)
@@ -481,11 +481,11 @@ export function createCourtyardFoliage(
   const soilGeo = new THREE.PlaneGeometry(3.1, 3.1);
   soilGeo.rotateX(-Math.PI / 2);
   const s1 = new THREE.Mesh(soilGeo, soilMat);
-  s1.position.set(-33.3, 0.015, -7.2);
+  s1.position.set(-33.65, 0.015, -7.2);
   s1.userData.skipGTAO = true;
   const s2 = new THREE.Mesh(soilGeo, soilMat);
   s2.scale.setScalar(0.88);
-  s2.position.set(-39.3, 0.015, -3.9);
+  s2.position.set(-38.85, 0.015, -3.9);
   s2.userData.skipGTAO = true;
   group.add(s1, s2);
 
@@ -551,12 +551,12 @@ export function createCourtyardFoliage(
     if (aroundOlive) {
       const a = llRand() * Math.PI * 2;
       const r = 0.65 + llRand() * 2.8;
-      lx = -33.3 + Math.cos(a) * r;
+      lx = -33.65 + Math.cos(a) * r;
       lz = -7.2 + Math.sin(a) * r;
     } else if (aroundBirch) {
       const a = llRand() * Math.PI * 2;
       const r = 0.55 + llRand() * 2.6;
-      lx = -39.3 + Math.cos(a) * r;
+      lx = -38.85 + Math.cos(a) * r;
       lz = -3.9 + Math.sin(a) * r;
     } else {
       lx = -41.4 + llRand() * 10.8;
@@ -564,7 +564,10 @@ export function createCourtyardFoliage(
     }
     lx = THREE.MathUtils.clamp(lx, -41.6, -30.4);
     lz = THREE.MathUtils.clamp(lz, -12.6, 0.6);
-    llDummy.position.set(lx, 0.013 + llRand() * 0.007, lz);
+    if (lx > -38.35 && lx < -34.25 && lz > -11.75 && lz < -2.05) {
+      lx = lx < -36.3 ? -38.75 - llRand() * 1.4 : -33.85 + llRand() * 1.4;
+    }
+    llDummy.position.set(lx, -0.011 + llRand() * 0.004, lz);
     llDummy.rotation.set((llRand() - 0.5) * 0.25, llRand() * Math.PI * 2, (llRand() - 0.5) * 0.25);
     llDummy.scale.set(0.65 + llRand() * 0.85, 1.0, 0.65 + llRand() * 0.85);
     llDummy.updateMatrix();
@@ -601,9 +604,11 @@ export function createCourtyardFoliage(
   const boulderSpecs: Array<[number, number, number, number, number]> = [
     [-32.1, 0.06, -4.6, 0.68, 11],
     [-39.8, 0.08, -8.8, 0.80, 23],
-    [-36.5, 0.04, -11.9, 0.54, 37],
+    [-36.5, 0.04, -12.4, 0.54, 37],
     [-31.6, 0.05, -1.6, 0.52, 43],
     [-40.2, 0.06, -1.0, 0.60, 59],
+    [-32.9, 0.05, -3.3, 0.56, 67],
+    [-39.6, 0.06, -11.2, 0.60, 73],
   ];
   for (const [bx, , bz, br] of boulderSpecs) {
     const bcs = new THREE.Mesh(boulderCsGeo, boulderCsMat);
@@ -704,7 +709,7 @@ export function createCourtyardFoliage(
       for (const [cx, cz, s, ry] of [
         [-32.6, -3.4, 1.05, 0.4], [-34.0, -9.8, 0.92, 1.8], [-39.4, -9.2, 1.12, 2.7],
         [-38.8, -1.8, 0.88, 0.9], [-32.2, -7.2, 0.96, 3.6], [-40.8, -7.4, 0.84, 1.1],
-        [-31.4, -5.8, 0.90, 2.9], [-36.2, -0.6, 0.86, 4.2],
+        [-31.4, -5.8, 0.90, 2.9], [-33.8, -1.2, 0.86, 4.2],
       ]) {
         const p = proto.clone(true); p.position.set(cx, 0, cz); p.scale.setScalar(s); p.rotation.y = ry; group.add(p);
       }

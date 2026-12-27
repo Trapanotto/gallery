@@ -151,11 +151,12 @@ export function createMuseumAudio(): MuseumAudio {
       surface === 'stone' ? 680 :
       surface === 'wood' ? 320 :
       surface === 'pier' ? 260 :
+      surface === 'grass' ? 520 :
       surface === 'gravel' ? 1450 : 950;
     filt.frequency.value = baseFreq + (Math.random() - 0.5) * 110;
-    filt.Q.value = surface === 'gravel' ? 0.9 : surface === 'stone' ? 1.8 : 1.1;
+    filt.Q.value = surface === 'gravel' ? 0.9 : surface === 'grass' ? 0.75 : surface === 'stone' ? 1.8 : 1.1;
     const g = ctx.createGain();
-    const vol = surface === 'water' ? 0.055 : surface === 'gravel' ? 0.042 : surface === 'stone' ? 0.032 : 0.028;
+    const vol = surface === 'water' ? 0.055 : surface === 'gravel' ? 0.042 : surface === 'grass' ? 0.024 : surface === 'stone' ? 0.032 : 0.028;
     g.gain.setValueAtTime(vol, now);
     g.gain.exponentialRampToValueAtTime(0.0001, now + (surface === 'water' ? 0.19 : 0.11));
     src.connect(filt).connect(g).connect(masterGain);

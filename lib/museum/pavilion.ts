@@ -151,7 +151,8 @@ export function createPavilion(outdoor: OutdoorUniforms, compact: boolean) {
         n = normalize( n + t * lean.x + bt * lean.y );
         // World normal: the frame only turns about the vertical
         vec3 N = vec3( n.x * uFrame.y + n.z * uFrame.x, n.y, -n.x * uFrame.x + n.z * uFrame.y );
-        float snow = uSnow * step( 0.5, vLn.y ) * smoothstep( 0.45, 0.8, L.open ) * step( float( kind ), 5.5 );
+        float indoors = step( abs( vLp.x ), 3.12 ) * step( -4.1, vLp.z ) * step( vLp.z, 4.78 ) * step( vLp.y, 3.15 );
+        float snow = uSnow * step( 0.5, vLn.y ) * smoothstep( 0.45, 0.8, L.open ) * step( float( kind ), 5.5 ) * ( 1.0 - indoors );
         albedo = mix( albedo, vec3( 0.80, 0.83, 0.87 ), snow );
 
         // A touch of direction in the soft light, or grooves and plaster would look painted on
@@ -252,6 +253,7 @@ export function createPavilion(outdoor: OutdoorUniforms, compact: boolean) {
     for (let i = 1; i < 6; i++) lay(0.035, 0.10, zs1 - zs0 - 0.06, -(i / 6) * run, (zs0 + zs1) / 2);
   }
   bars.push(new THREE.BoxGeometry(0.07, 0.14, zs1 - zs0).translate(0, roofAt(0) + 0.1, (zs0 + zs1) / 2));
+  bars.push(new THREE.BoxGeometry(0.05, wy1 - wy0 - 0.06, 0.045).translate(-3.06, (wy0 + wy1) / 2, -0.40));
   const barGeo = track(mergeGeometries(bars)!);
   bars.forEach((g) => g.dispose());
   const barMat = track(outdoorMaterial(outdoor, {}, {
