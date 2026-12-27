@@ -1439,10 +1439,12 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   ndHandleR.position.set(-3.1, 1.35, 0);
   northDoorR.add(ndPaneR, ndFrameR, ndHingeR, ndTopR, ndBotR, ndHandleR);
   group.add(northDoorR);
-  let northOpen = false;
-  let northAngle = 0;
+  let northOpen = true;
+  let northAngle = 1.48;
   northDoorL.rotation.y = northAngle;
   northDoorR.rotation.y = -northAngle;
+  ndPaneL.visible = false;
+  ndPaneR.visible = false;
 
   // Outer thick stone reveal piers flanking window
   for (const sx of [-11.8, 11.8]) {
