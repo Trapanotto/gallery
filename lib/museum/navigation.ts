@@ -12,7 +12,25 @@ import {
 } from './architecture-spec.ts';
 import { inCabinet } from './cabinet-spec.ts';
 import { DEPOT, PARTITION, depotFloor, isBelow } from './depot-spec.ts';
-import { ISLAND, pavilionFloor, toLocal } from './pavilion-spec.ts';
+import { ISLAND, islandHeight, pavilionFloor, toLocal } from './pavilion-spec.ts';
+
+export const SWIM_FLOOR_Y = -2.96; // With PLAYER_EYE_HEIGHT = 1.74m -> eyes sit at -1.22m (0.38m above lakeY = -1.60m)
+export const isSwimming = (y: number) => y < -2.2 && !isBelow(y);
+
+function inOpenLake(x: number, z: number, pad = 0): boolean {
+  const inNorth = x >= -64 + pad && x <= 64 - pad && z >= -155 + pad && z <= -48.95 - pad;
+  const inFlanks = Math.abs(x) >= 18.0 + pad && Math.abs(x) <= 64 - pad && z >= -48.95 - pad && z <= -43.5 - pad;
+  if (!inNorth && !inFlanks) return false;
+  // Exclude wooden pier footprint
+  if (Math.abs(x) < 2.65 + pad && z > -64.15 - pad) return false;
+  // Exclude dry interior of the lake island pavilion
+  if (Math.hypot(x - ISLAND.x, z - ISLAND.z) < 17) {
+    const [lx, lz] = toLocal(x, z);
+    if (Math.abs(lx) < 3.6 && lz > -4.6 && lz < 5.0) return false;
+    if (islandHeight(lx, lz) + ISLAND.floorY > -1.42) return false;
+  }
+  return true;
+}
 
 export type SurfaceType = 'stone' | 'wood' | 'gravel' | 'pier' | 'water';
 
@@ -169,6 +187,15 @@ export function getFloorHeight(
 
   if (isBelow(currentY)) return depotFloor(x, z, pad, doors.rack);
 
+  if (isSwimming(currentY)) {
+    if (z < -90) {
+      const ph = pavilionFloor(x, z, pad);
+      if (ph !== null && ph + ISLAND.floorY <= -0.95) return ph + ISLAND.floorY;
+    }
+    if (inOpenLake(x, z, pad * 0.75)) return SWIM_FLOOR_Y;
+    if (!leaping) return null;
+  }
+
   // The island in the lake stands apart from everything else
   if (z < -90) {
     const h = pavilionFloor(x, z, pad);
@@ -265,7 +292,12 @@ export function getFloorHeight(
       if (!onGround && northOpen && Math.abs(x) <= 3.2 - pad * 0.4 && z >= -38.0 && z <= -36.0) {
         onGround = true;
       }
-      if (!onGround && insideRect(x, z, -17.4, 17.4, -48.6, -37.0, pad * 0.6)) {
+      if (
+        !onGround &&
+        (leaping
+          ? insideRect(x, z, -18.0, 18.0, -49.1, -37.0, 0)
+          : insideRect(x, z, -17.4, 17.4, -48.6, -37.0, pad * 0.6))
+      ) {
         const inPlanter = Math.abs(x) >= 9.35 - pad * 0.4 && Math.abs(x) <= 12.25 + pad * 0.4 && z >= -47.9 && z <= -45.7;
         if (!inPlanter) onGround = true;
       }
@@ -274,7 +306,12 @@ export function getFloorHeight(
         groundY = -0.85 * Math.max(0, Math.min(1, t));
         onGround = true;
       }
-      if (!onGround && insideRect(x, z, -2.5, 2.5, -63.5, -50.5, pad * 0.5)) {
+      if (
+        !onGround &&
+        (leaping
+          ? insideRect(x, z, -2.75, 2.75, -64.15, -50.5, 0)
+          : insideRect(x, z, -2.5, 2.5, -63.5, -50.5, pad * 0.5))
+      ) {
         groundY = -0.85;
         onGround = true;
       }
@@ -562,7 +599,10 @@ export function settleJumpLanding(
     if (th !== null) return { x: tx, y: th, z: tz };
   }
 
-  // Generic nearby radial search (Skybridge / Rotunda balcony edge)
+  // Generic nearby radial search (Skybridge / Rotunda balcony edge / Lake shore)
+  if (y < 1.5 && inOpenLake(x, z, pad * 0.75)) {
+    return { x, y: SWIM_FLOOR_Y, z };
+  }
   for (const dist of [0.18, 0.36, 0.54, 0.72]) {
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
@@ -588,9 +628,21 @@ export function resolveMovement(
   doors: DoorStateOptions = {},
 ): { x: number; y: number; z: number } {
   const leaping = (doors.jumpOffset ?? 0) >= 0.25;
+  const swimmingNow = isSwimming(curY);
   const tryStep = (nx: number, nz: number): number | null => {
     const h = getFloorHeight(nx, nz, curY, radius, doors);
     if (h !== null && Math.abs(h - curY) <= 0.75 + EPS) return h;
+    // Swimming directly onto the island pavilion beach / stone quay
+    if (swimmingNow && h !== null && h <= -0.95) return h;
+    // Vaulting out of the Alpensee back onto pier, steps, or terrace
+    if (swimmingNow && leaping && nz <= -47.0) {
+      const upY = getFloorHeight(nx, nz, 0, radius, { ...doors, jumpOffset: 0.65 });
+      if (upY !== null && upY <= 0.05) return upY;
+    }
+    // Diving over terrace railing, wooden pier, or island shore into the Alpensee
+    if (!swimmingNow && curY < 1.5 && leaping && inOpenLake(nx, nz, radius * 0.75)) {
+      return SWIM_FLOOR_Y;
+    }
     if (leaping && isOpenBalconyDrop(curX, curY, curZ, nx, nz)) {
       const dropY = getFloorHeight(nx, nz, 0, radius, doors);
       if (dropY !== null) return dropY;
@@ -612,6 +664,7 @@ export function resolveMovement(
 
 export function getSurfaceType(x: number, y: number, z: number): SurfaceType {
   if (isBelow(y)) return inCabinet(x, z) ? 'wood' : 'stone';
+  if (isSwimming(y)) return 'water';
   if (z < -90) {
     const [lx, lz] = toLocal(x, z);
     return Math.abs(lx) < 2.9 && lz > -3.9 && lz < 3.1 ? 'wood' : lz > 10.8 || (Math.abs(lx) < 3.55 && lz < 4.9) ? 'stone' : 'gravel';
@@ -645,6 +698,9 @@ export function getCurrentZone(x: number, y: number, z: number): ZoneInfo {
     return x < DEPOT.x + PARTITION
       ? { id: 'studio', wing: 'vault', title: 'Restaurierungsatelier', subtitle: 'Untergeschoss · Schaulager', floor: -1 }
       : { id: 'depot', wing: 'vault', title: 'Schaulager', subtitle: 'Untergeschoss · Studien und Kisten', floor: -1 };
+  }
+  if (isSwimming(y)) {
+    return { id: 'lake', wing: 'terrace', title: 'Alpensee', subtitle: 'Schwimmen · Space klettert an Steg oder Ufer', floor: 0 };
   }
   if (z < -90) {
     return { id: 'pavilion', wing: 'terrace', title: 'Seepavillon', subtitle: 'Insel im Alpensee · Bild des Tages', floor: 0 };

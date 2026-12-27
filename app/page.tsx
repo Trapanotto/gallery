@@ -42,7 +42,7 @@ import {
   type TourLandmark,
   type WeatherMode,
 } from '@/lib/museum/architecture-spec';
-import { getCurrentZone, getSurfaceType, resolveMovement, settleJumpLanding, type ZoneInfo } from '@/lib/museum/navigation';
+import { getCurrentZone, getSurfaceType, isSwimming, resolveMovement, settleJumpLanding, type ZoneInfo } from '@/lib/museum/navigation';
 import { createMaterialLibrary } from '@/lib/museum/materials';
 import { createAlpineEnvironment } from '@/lib/museum/environment';
 import { loadHeightField } from '@/lib/museum/landscape';
@@ -1338,7 +1338,7 @@ export default function Museum() {
           stateRef.current.sitting = null;
           setSittingActive(false);
         } else if (stateRef.current.jumpOffset < 0.03) {
-          stateRef.current.jumpVel = 6.0;
+          stateRef.current.jumpVel = isSwimming(stateRef.current.playerY) ? 5.0 : 6.0;
         }
       }
       // Crouch with C / Control!
@@ -1726,12 +1726,14 @@ export default function Museum() {
               st.playerZ = settled.z;
               const landSurf = getSurfaceType(st.playerX, st.playerY, st.playerZ);
               audio.triggerJumpLanding(landSurf);
-              if (landSurf === 'water') arch?.splashPool?.(st.playerX, st.playerZ, 1.0);
+              if (isSwimming(st.playerY)) env?.lake.addRipple?.(st.playerX, st.playerZ, 1.45);
+              else if (landSurf === 'water') arch?.splashPool?.(st.playerX, st.playerZ, 1.0);
             }
           }
 
-          // Smooth eye height interpolation (standing / crouching / sitting)
-          const targetEye = st.sitting ? 1.22 : st.crouching ? 1.05 : DIMENSIONS.PLAYER_EYE_HEIGHT;
+          // Smooth eye height interpolation (standing / crouching / sitting; head stays above water when swimming)
+          const swimming = isSwimming(st.playerY);
+          const targetEye = swimming ? DIMENSIONS.PLAYER_EYE_HEIGHT : st.sitting ? 1.22 : st.crouching ? 1.05 : DIMENSIONS.PLAYER_EYE_HEIGHT;
           st.eyeHeight = THREE.MathUtils.lerp(st.eyeHeight, targetEye, Math.min(1, dt * 10));
 
           const moving = !st.sitting && !st.inBoat && !st.telescope && Math.hypot(fwd, strafe) > 0.05;
@@ -1739,7 +1741,7 @@ export default function Museum() {
             const len = Math.max(1, Math.hypot(fwd, strafe));
             fwd /= len;
             strafe /= len;
-            const speed = st.crouching ? 2.6 : st.keys.has('shift') ? 8.2 : 5.1;
+            const speed = swimming ? (st.keys.has('shift') ? 4.8 : 3.2) : st.crouching ? 2.6 : st.keys.has('shift') ? 8.2 : 5.1;
             const sinY = Math.sin(st.yaw);
             const cosY = Math.cos(st.yaw);
             const dx = (-sinY * fwd + cosY * strafe) * speed * dt;
@@ -1761,7 +1763,11 @@ export default function Museum() {
               },
             );
             st.playerX = resolved.x;
-            if (resolved.y < st.playerY - 0.15 && (st.jumpOffset > 0.01 || st.jumpVel > 0)) {
+            if (swimming && resolved.y > st.playerY + 0.8) {
+              st.playerY = resolved.y;
+              st.jumpOffset = 0.28;
+              st.jumpVel = 1.2;
+            } else if (resolved.y < st.playerY - 0.15 && (st.jumpOffset > 0.01 || st.jumpVel > 0)) {
               st.jumpOffset += st.playerY - resolved.y;
               st.playerY = resolved.y;
             } else {
@@ -1769,13 +1775,14 @@ export default function Museum() {
             }
             st.playerZ = resolved.z;
             if (st.jumpOffset <= 0.02) {
-              st.headBobPhase += dt * (st.keys.has('shift') ? 10.5 : st.crouching ? 5.2 : 7.8);
+              st.headBobPhase += dt * (swimming ? (st.keys.has('shift') ? 6.2 : 4.2) : st.keys.has('shift') ? 10.5 : st.crouching ? 5.2 : 7.8);
               const halfCycle = Math.floor(st.headBobPhase / Math.PI);
               if (halfCycle !== st.lastStepHalf) {
                 st.lastStepHalf = halfCycle;
                 const stepSurf = getSurfaceType(st.playerX, st.playerY, st.playerZ);
                 audio.triggerFootstep(stepSurf);
-                if (stepSurf === 'water') arch?.splashPool?.(st.playerX, st.playerZ, 0.38);
+                if (swimming) env?.lake.addRipple?.(st.playerX, st.playerZ, 0.55);
+                else if (stepSurf === 'water') arch?.splashPool?.(st.playerX, st.playerZ, 0.38);
               }
             }
           }
@@ -1809,8 +1816,10 @@ export default function Museum() {
             camera.position.set(1.92, 0.72, -62.2);
             camera.rotation.set(st.pitch, st.yaw, 0);
           } else {
-            st.strafeTilt = THREE.MathUtils.lerp(st.strafeTilt, -strafeDir * 0.014, Math.min(1, dt * 8));
-            const bob = st.sitting || st.jumpOffset > 0.02 ? 0 : Math.sin(st.headBobPhase) * 0.022 * (st.keys.size > 0 ? 1 : 0);
+            const swimmingCam = isSwimming(st.playerY);
+            const swimRoll = swimmingCam && st.keys.size > 0 ? Math.sin(st.headBobPhase) * 0.022 : 0;
+            st.strafeTilt = THREE.MathUtils.lerp(st.strafeTilt, -strafeDir * 0.014 + swimRoll, Math.min(1, dt * 8));
+            const bob = swimmingCam ? Math.sin(st.simTime * 2.2) * 0.055 : st.sitting || st.jumpOffset > 0.02 ? 0 : Math.sin(st.headBobPhase) * 0.022 * (st.keys.size > 0 ? 1 : 0);
             const camX = st.sitting ? THREE.MathUtils.lerp(camera.position.x, st.sitting.x, Math.min(1, dt * 8)) : st.playerX;
             const camZ = st.sitting ? THREE.MathUtils.lerp(camera.position.z, st.sitting.z, Math.min(1, dt * 8)) : st.playerZ;
             const baseY = st.sitting ? st.sitting.y : st.playerY;
@@ -2321,7 +2330,7 @@ export default function Museum() {
                 className="kh-touch-pill"
                 onClick={() => {
                   const st = stateRef.current;
-                  if (st.jumpOffset < 0.03) st.jumpVel = 6.0;
+                  if (st.jumpOffset < 0.03) st.jumpVel = isSwimming(st.playerY) ? 5.0 : 6.0;
                 }}
               >
                 Hüpfen

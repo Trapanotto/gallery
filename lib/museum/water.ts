@@ -344,7 +344,7 @@ export function createAlpineLakeSurface({ outdoor, heightTexture, scenery, compa
     multisample: 0,
     shader: {
       name: 'AlpineLake',
-      uniforms: { color: { value: new THREE.Color() }, tDiffuse: { value: null }, textureMatrix: { value: new THREE.Matrix4() }, uCompact: { value: compact ? 1 : 0 } },
+      uniforms: { color: { value: new THREE.Color() }, tDiffuse: { value: null }, textureMatrix: { value: new THREE.Matrix4() }, uCompact: { value: compact ? 1 : 0 }, uSplash: { value: new THREE.Vector4(0, 0, -999, 0) } },
       vertexShader: /* glsl */ `
         uniform mat4 textureMatrix;
         varying vec4 vUvReflect;
@@ -364,6 +364,7 @@ export function createAlpineLakeSurface({ outdoor, heightTexture, scenery, compa
         uniform sampler2D tDepth;
         uniform mat4 uUnproject;
         uniform float uCompact;
+        uniform vec4 uSplash;
 
         vec2 slope( vec2 p ) { return ( texture2D( tWaves, p ).rg - 0.5 ) * 2.0; }
 
@@ -387,6 +388,15 @@ export function createAlpineLakeSurface({ outdoor, heightTexture, scenery, compa
           s += slope( mat2( 0.80, 0.60, -0.60, 0.80 ) * bent / 8.3 - uTime * vec2( 0.021, -0.013 ) ) * 0.050 * ( 1.0 - 0.8 * smoothstep( 40.0, 140.0, dist ) );
           s += slope( mat2( 0.35, -0.94, 0.94, 0.35 ) * xz / 2.7 + uTime * vec2( 0.034, 0.041 ) ) * 0.055 * ( 1.0 - smoothstep( 20.0, 120.0, dist ) );
           s *= wind;
+          float splashAge = uTime - uSplash.z;
+          if ( uSplash.w > 0.001 && splashAge > 0.0 && splashAge < 5.0 ) {
+            vec2 sd = xz - uSplash.xy;
+            float sr = length( sd );
+            float front = splashAge * 2.8;
+            float env = exp( -abs( sr - front ) * 1.15 ) * exp( -splashAge * 0.9 ) * smoothstep( 0.0, 0.16, sr );
+            float wave = cos( ( sr - front ) * 9.5 ) * env * uSplash.w * 0.24;
+            s += ( sd / max( sr, 0.001 ) ) * wave;
+          }
           vec3 n = normalize( vec3( -s.x, 1.0, -s.y ) );
 
           // Waves steeper than the view ray are hidden; this widens the grazing mirror
@@ -490,6 +500,9 @@ export function createAlpineLakeSurface({ outdoor, heightTexture, scenery, compa
   return {
     mesh: reflector,
     update: () => {},
+    addRipple: (x, z, strength = 1.0) => {
+      mat.uniforms.uSplash.value.set(x, z, outdoor.uTime.value, strength);
+    },
     forceNextRender: mirror.refresh,
     setMirrorConfig: (on, every, size) => {
       enabled = on;
