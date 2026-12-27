@@ -798,7 +798,7 @@ export default function Museum() {
             st.sitting = null;
             setSittingActive(false);
             st.yaw = 0.0;
-            st.pitch = -0.22;
+            st.pitch = 0.0;
             setInBoatActive(true);
             setTelescopeActive(false);
           },
@@ -1922,9 +1922,15 @@ export default function Museum() {
         }
 
         if (!foundPrompt && !st.sitting) {
+          const fwdX = -Math.sin(st.yaw);
+          const fwdZ = -Math.cos(st.yaw);
           for (let bi = 0; bi < SEATS.length; bi++) {
             const b = SEATS[bi];
-            if (Math.abs(st.playerY - b.y) < 1.1 && Math.hypot(st.playerX - b.x, st.playerZ - b.z) < 2.15) {
+            const dx = b.x - st.playerX;
+            const dz = b.z - st.playerZ;
+            const dist = Math.hypot(dx, dz);
+            const dot = (fwdX * dx + fwdZ * dz) / Math.max(0.001, dist);
+            if (Math.abs(st.playerY - b.y) < 1.1 && dist < 2.15 && (dot > 0.35 || dist < 1.15)) {
               nextBenchIdx = bi;
               foundPrompt = { title: 'Aussichtsbank', subtitle: 'Ruhepause', cta: 'Hinsetzen · E', kind: 'bench' };
               break;
