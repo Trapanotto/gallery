@@ -283,8 +283,9 @@ export const FURNITURE: FurnitureSpec[] = (() => {
   add('umbrella-stand', -3.9, 0, 24.2, 0, 'shared');
   for (const s of [-1, 1]) {
     for (const z of [18.2, 23.8]) {
-      const pz = z > 20 && s > 0 ? 22.0 : z < 20 && s < 0 ? 16.95 : z;
-      add(z > 20 ? 'pot' : 'plant', s * 7.2, 0, pz, s * 5 + z * 0.3, 'shared', { variant: s < 0 ? 1 : 2 });
+      const px = z < 20 && s < 0 ? -6.2 : s * 7.2;
+      const pz = z > 20 && s > 0 ? 22.0 : z < 20 && s < 0 ? 17.65 : z;
+      add(z > 20 ? 'pot' : 'plant', px, 0, pz, s * 5 + z * 0.3, 'shared', { variant: s < 0 ? 1 : 2 });
     }
     // Rotunda: trees between the columns, a reading corner either side of the entrance
     add('tree', s * 13.3, 0, 7.0, s, 'shared');
@@ -488,7 +489,7 @@ export const SCULPTURES: SculptureSpec[] = [
     pedestalStyle: 'basalt',
     targetHeight: 3.1,
     rotate: true,
-    blockingRadius: 0, // Inside pool
+    blockingRadius: 0.72, // Wading visitors walk around the hanging clock
   },
   // Oneiric GF (East Wing)
   {

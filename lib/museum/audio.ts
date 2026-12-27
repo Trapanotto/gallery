@@ -169,13 +169,25 @@ export function createMuseumAudio(): MuseumAudio {
     const now = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = stepNoiseBuf;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = surface === 'pier' ? 180 : 240;
+    const filt = ctx.createBiquadFilter();
     const g = ctx.createGain();
+    if (surface === 'water') {
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(1100, now);
+      filt.frequency.exponentialRampToValueAtTime(360, now + 0.32);
+      filt.Q.value = 0.8;
+      g.gain.setValueAtTime(0.13, now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+      src.connect(filt).connect(g).connect(masterGain);
+      src.start(now);
+      src.stop(now + 0.36);
+      return;
+    }
+    filt.type = 'lowpass';
+    filt.frequency.value = surface === 'pier' ? 180 : 240;
     g.gain.setValueAtTime(0.075, now);
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
-    src.connect(lp).connect(g).connect(masterGain);
+    src.connect(filt).connect(g).connect(masterGain);
     src.start(now);
     src.stop(now + 0.18);
   };

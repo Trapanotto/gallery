@@ -42,7 +42,7 @@ import {
   type TourLandmark,
   type WeatherMode,
 } from '@/lib/museum/architecture-spec';
-import { getCurrentZone, getSurfaceType, resolveMovement, type ZoneInfo } from '@/lib/museum/navigation';
+import { getCurrentZone, getSurfaceType, resolveMovement, settleJumpLanding, type ZoneInfo } from '@/lib/museum/navigation';
 import { createMaterialLibrary } from '@/lib/museum/materials';
 import { createAlpineEnvironment } from '@/lib/museum/environment';
 import { loadHeightField } from '@/lib/museum/landscape';
@@ -1338,7 +1338,7 @@ export default function Museum() {
           stateRef.current.sitting = null;
           setSittingActive(false);
         } else if (stateRef.current.jumpOffset < 0.03) {
-          stateRef.current.jumpVel = 5.4;
+          stateRef.current.jumpVel = 6.0;
         }
       }
       // Crouch with C / Control!
@@ -1702,7 +1702,7 @@ export default function Museum() {
             env.updateBoatControl(dt, fwd, strafe, true);
           }
 
-          // Jump physics (Spacebar!)
+          // Jump physics (Spacebar — vaults cleanly over waist-high pool & balcony railings!)
           const wasAirborne = st.jumpOffset > 0.01 || st.jumpVel > 0;
           if (wasAirborne) {
             st.jumpVel -= 14.5 * dt;
@@ -1710,7 +1710,23 @@ export default function Museum() {
             if (st.jumpOffset <= 0) {
               st.jumpOffset = 0;
               st.jumpVel = 0;
-              audio.triggerJumpLanding(getSurfaceType(st.playerX, st.playerY, st.playerZ));
+              const sancStateL = arch?.sanctuary.getState();
+              const dStatesL = arch?.getDoorStates();
+              const settled = settleJumpLanding(st.playerX, st.playerY, st.playerZ, DIMENSIONS.PLAYER_RADIUS, {
+                wcOpen: sancStateL?.wcOpen ?? true,
+                vaultOpen: sancStateL?.vaultOpen ?? false,
+                pedestalY: sancStateL?.pedestalY ?? 0,
+                courtyardOpen: dStatesL?.courtyardOpen ?? true,
+                northOpen: dStatesL?.northOpen ?? true,
+                southOpen: dStatesL?.southOpen ?? true,
+                rack: depot?.pulled() ?? -1,
+              });
+              st.playerX = settled.x;
+              st.playerY = settled.y;
+              st.playerZ = settled.z;
+              const landSurf = getSurfaceType(st.playerX, st.playerY, st.playerZ);
+              audio.triggerJumpLanding(landSurf);
+              if (landSurf === 'water') arch?.splashPool?.(st.playerX, st.playerZ, 1.0);
             }
           }
 
@@ -1741,17 +1757,25 @@ export default function Museum() {
                 northOpen: dStates?.northOpen ?? true,
                 southOpen: dStates?.southOpen ?? true,
                 rack: depot?.pulled() ?? -1,
+                jumpOffset: st.jumpOffset,
               },
             );
             st.playerX = resolved.x;
-            st.playerY = THREE.MathUtils.lerp(st.playerY, resolved.y, Math.min(1, dt * 14));
+            if (resolved.y < st.playerY - 0.15 && (st.jumpOffset > 0.01 || st.jumpVel > 0)) {
+              st.jumpOffset += st.playerY - resolved.y;
+              st.playerY = resolved.y;
+            } else {
+              st.playerY = THREE.MathUtils.lerp(st.playerY, resolved.y, Math.min(1, dt * 14));
+            }
             st.playerZ = resolved.z;
             if (st.jumpOffset <= 0.02) {
               st.headBobPhase += dt * (st.keys.has('shift') ? 10.5 : st.crouching ? 5.2 : 7.8);
               const halfCycle = Math.floor(st.headBobPhase / Math.PI);
               if (halfCycle !== st.lastStepHalf) {
                 st.lastStepHalf = halfCycle;
-                audio.triggerFootstep(getSurfaceType(st.playerX, st.playerY, st.playerZ));
+                const stepSurf = getSurfaceType(st.playerX, st.playerY, st.playerZ);
+                audio.triggerFootstep(stepSurf);
+                if (stepSurf === 'water') arch?.splashPool?.(st.playerX, st.playerZ, 0.38);
               }
             }
           }
@@ -2297,7 +2321,7 @@ export default function Museum() {
                 className="kh-touch-pill"
                 onClick={() => {
                   const st = stateRef.current;
-                  if (st.jumpOffset < 0.03) st.jumpVel = 5.4;
+                  if (st.jumpOffset < 0.03) st.jumpVel = 6.0;
                 }}
               >
                 Hüpfen

@@ -8,6 +8,7 @@ import { createRoomPicture, ROOM_PICTURE_GLSL, type RoomPicture } from './room-p
 export interface AnimatedWaterSurface {
   mesh: THREE.Object3D;
   update: (time: number, sunDir?: THREE.Vector3, sunColor?: THREE.Color, skyColor?: THREE.Color) => void;
+  addRipple?: (x: number, z: number, strength?: number) => void;
   forceNextRender?: () => void;
   setMirrorConfig?: (enabled: boolean, interval: number, size?: number) => void;
   setMirrorActive?: (active: boolean) => void;
@@ -114,6 +115,7 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
       uTurn: { value: 0 }, uGrain: { value: 0 }, uCompact: { value: 0 },
       uSunDir: { value: new THREE.Vector3(0.38, 0.72, -0.58).normalize() },
       uSunColor: { value: new THREE.Color('#fff1d6') },
+      uSplash: { value: new THREE.Vector4(0, 0, -999, 0) },
     },
     vertexShader: /* glsl */ `
       uniform mat4 textureMatrix;
@@ -143,6 +145,7 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
       uniform float uTurn, uGrain, uCompact; // spreads the picture's pixels over time, where frames are blended
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
+      uniform vec4 uSplash;
 
       varying vec4 vUvReflect;
       varying vec3 vWorldPos;
@@ -163,6 +166,16 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
           hZ = waterHeight(vWorldPos.xz + vec2(0.0, eps), uTime, uRippleFreq, uRippleSpeed);
         }
         vec3 n = normalize(vec3((hC - hX) * (uRippleStrength * 34.0), 1.0, (hC - hZ) * (uRippleStrength * 34.0)));
+        float splashAge = uTime - uSplash.z;
+        if (uSplash.w > 0.001 && splashAge > 0.0 && splashAge < 4.5) {
+          vec2 sd = vWorldPos.xz - uSplash.xy;
+          float sr = length(sd);
+          float front = splashAge * 2.4;
+          float env = exp(-abs(sr - front) * 1.45) * exp(-splashAge * 1.05) * smoothstep(0.0, 0.12, sr);
+          float wave = cos((sr - front) * 11.0) * env * uSplash.w * 0.22;
+          vec2 sDir = sd / max(sr, 0.001);
+          n = normalize(n + vec3(sDir.x * wave, 0.0, sDir.y * wave));
+        }
 
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
         float NdotV = clamp(dot(n, viewDir), 0.0, 1.0);
@@ -277,6 +290,9 @@ export function createReflectivePool(opts: ReflectivePoolOptions): AnimatedWater
       mat.uniforms.uTurn.value = (mat.uniforms.uTurn.value + 7.3) % 97;
       if (sunDir) mat.uniforms.uSunDir.value.copy(sunDir).normalize();
       if (sunColor) mat.uniforms.uSunColor.value.copy(sunColor);
+    },
+    addRipple: (x, z, strength = 1.0) => {
+      mat.uniforms.uSplash.value.set(x, z, mat.uniforms.uTime.value, strength);
     },
     forceNextRender: mirror.refresh,
     setMirrorConfig: (enabled, interval, size = 512) => {

@@ -53,6 +53,7 @@ export interface BuiltArchitecture {
   updateVisibility: (camX: number, camZ: number, camY?: number) => void;
   forceReflectorsRefresh: () => void;
   setSun: (dir: THREE.Vector3) => void;
+  splashPool: (x: number, z: number, strength?: number) => void;
   update: (dt: number, time: number, sunDir: THREE.Vector3, sunColor: THREE.Color, playerPos: THREE.Vector3) => void;
   dispose: () => void;
 }
@@ -1613,9 +1614,12 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     }
   }
 
-  // North Alpine Mezzanine Skybridge (y = 5.6m, z in [-26.2, -22.0], x in [-18.2, +18.2])
-  addBox(DIMENSIONS.SKYBRIDGE_X_HALF * 2, 0.42, 4.2, 0, DIMENSIONS.MEZZ_Y - 0.21, -24.1, mats.travertineDark, true, true);
-  addWorldUVFloorBox(DIMENSIONS.SKYBRIDGE_X_HALF * 2 - 0.5, 0.026, 3.8, 0, DIMENSIONS.MEZZ_Y + 0.015, -24.1, mats.oakParquet, 1 / 28);
+  // North Alpine Mezzanine Skybridge (y = 5.6m, z in [-26.2, -22.0], x in [-18.0, +18.0], butt-jointed with flush brass thresholds!)
+  addBox(36.0, 0.42, 4.2, 0, DIMENSIONS.MEZZ_Y - 0.214, -24.1, mats.travertineDark, true, true);
+  addWorldUVFloorBox(36.0, 0.012, 4.16, 0, DIMENSIONS.MEZZ_Y - 0.004, -24.1, mats.oakParquet, 1 / 28);
+  for (const sx of [-1, 1]) {
+    addBox(0.14, 0.010, 4.06, sx * DIMENSIONS.WING_X_INNER, DIMENSIONS.MEZZ_Y + 0.004, -24.1, mats.brass, false, true);
+  }
   // Glass guardrails along North & South edges of Skybridge (skip stair openings on South edge!)
   const bridgeRail = (length: number, z: number) => {
     const rail = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.036, length, 14).rotateZ(Math.PI / 2)), mats.brass);
@@ -2945,6 +2949,11 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
       sanctuary.group.visible = inInterior && (inSanctuary || (camZ > 15.0 && Math.abs(camX) < 18));
     },
     setSun,
+    splashPool: (x: number, z: number, strength = 1.0) => {
+      if (x > 18) pools[2]?.addRipple?.(x, z, strength);
+      else if (x < -18) pools[1]?.addRipple?.(x, z, strength);
+      else pools[0]?.addRipple?.(x, z, strength);
+    },
     forceReflectorsRefresh: () => {
       for (const p of pools) p.forceNextRender?.();
       for (const fr of floorReflectors) fr.forceNextRender?.();

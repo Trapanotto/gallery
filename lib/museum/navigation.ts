@@ -25,6 +25,8 @@ export interface DoorStateOptions {
   pedestalY?: number;
   /** The rack of the open storage that is pulled out, or -1. */
   rack?: number;
+  /** Current jump height above floor (m); >= 0.25 lets visitors leap over waist-high pool & balcony railings. */
+  jumpOffset?: number;
 }
 
 export interface ZoneInfo {
@@ -163,6 +165,7 @@ export function getFloorHeight(
   const northOpen = doors.northOpen ?? true;
   const southOpen = doors.southOpen ?? true;
   const pedestalY = doors.pedestalY ?? 0;
+  const leaping = (doors.jumpOffset ?? 0) >= 0.25;
 
   if (isBelow(currentY)) return depotFloor(x, z, pad, doors.rack);
 
@@ -286,14 +289,18 @@ export function getFloorHeight(
         onGround = true;
       }
 
-      // 2. Rotunda Ground Floor (outside reflecting pool curb)
+      // 2. Rotunda Ground Floor (outside reflecting pool curb, or wading inside reflecting pool when leaped in)
       const rDist = Math.hypot(x, z);
-      if (
-        !onGround &&
-        rDist <= DIMENSIONS.ROTUNDA_OUTER_R - 0.35 - pad &&
-        rDist >= DIMENSIONS.ROTUNDA_POOL_CURB_R + pad * 0.85
-      ) {
-        onGround = true;
+      if (!onGround && rDist <= DIMENSIONS.ROTUNDA_OUTER_R - 0.35 - pad) {
+        if (rDist >= DIMENSIONS.ROTUNDA_POOL_CURB_R + pad * 0.85) {
+          onGround = true;
+        } else if (rDist >= DIMENSIONS.ROTUNDA_ISLAND_R + pad * 0.8 && rDist <= DIMENSIONS.ROTUNDA_POOL_R - pad * 0.55) {
+          groundY = -0.10;
+          onGround = true;
+        } else if (leaping && rDist >= DIMENSIONS.ROTUNDA_ISLAND_R + pad * 0.6) {
+          groundY = 0.0;
+          onGround = true;
+        }
       }
 
       // 3. West/East Ground Portals linking Rotunda to Wings
@@ -347,7 +354,7 @@ export function getFloorHeight(
         }
       }
 
-      // 6. West (Helvetia) & East (Oneiric) Ground Floor Rings (excluding glass courtyard / mirror pool)
+      // 6. West (Helvetia) & East (Oneiric) Ground Floor Rings (Oneiric mirror pool is jump-in walkable!)
       const ax = Math.abs(x);
       if (
         !onGround &&
@@ -361,7 +368,27 @@ export function getFloorHeight(
           ax < DIMENSIONS.ATRIUM_X_OUTER + pad &&
           z > DIMENSIONS.ATRIUM_Z_MIN - pad &&
           z < DIMENSIONS.ATRIUM_Z_MAX + pad;
-        if (!inAtrium) onGround = true;
+        if (!inAtrium) {
+          onGround = true;
+        } else if (x > 0) {
+          const inset = 0.16 + pad * 0.65;
+          if (
+            insideRect(
+              x,
+              z,
+              DIMENSIONS.ATRIUM_X_INNER + inset,
+              DIMENSIONS.ATRIUM_X_OUTER - inset,
+              DIMENSIONS.ATRIUM_Z_MIN + inset,
+              DIMENSIONS.ATRIUM_Z_MAX - inset,
+            )
+          ) {
+            groundY = -0.18;
+            onGround = true;
+          } else if (leaping) {
+            groundY = 0.0;
+            onGround = true;
+          }
+        }
       }
 
       if (onGround && !blockedByObstacles(x, z, groundY, pad)) {
@@ -374,16 +401,17 @@ export function getFloorHeight(
       let onMezz = false;
       const ax = Math.abs(x);
 
-      // 1. North Skybridge (connecting top of both stairs, West Upper, East Upper)
+      // 1. North Skybridge (connecting top of both stairs, West Upper, East Upper — overlaps both wing floors cleanly!)
+      const railPad = leaping ? 0 : pad;
       if (
         insideRect(
           x,
           z,
-          -DIMENSIONS.SKYBRIDGE_X_HALF - 0.5,
-          DIMENSIONS.SKYBRIDGE_X_HALF + 0.5,
-          DIMENSIONS.SKYBRIDGE_Z_MIN,
-          DIMENSIONS.SKYBRIDGE_Z_MAX,
-          pad,
+          -DIMENSIONS.SKYBRIDGE_X_HALF - 1.2,
+          DIMENSIONS.SKYBRIDGE_X_HALF + 1.2,
+          DIMENSIONS.SKYBRIDGE_Z_MIN - (leaping ? 0.05 : 0),
+          DIMENSIONS.SKYBRIDGE_Z_MAX + (leaping ? 0.05 : 0),
+          railPad,
         )
       ) {
         onMezz = true;
@@ -394,7 +422,7 @@ export function getFloorHeight(
       if (
         !onMezz &&
         z >= DIMENSIONS.ROTUNDA_MEZZ_Z_CUT + pad * 0.5 &&
-        rDist >= DIMENSIONS.ROTUNDA_MEZZ_INNER_R + pad &&
+        rDist >= DIMENSIONS.ROTUNDA_MEZZ_INNER_R + (leaping ? -0.05 : pad) &&
         rDist <= DIMENSIONS.ROTUNDA_OUTER_R - 0.35 - pad
       ) {
         onMezz = true;
@@ -410,7 +438,7 @@ export function getFloorHeight(
         onMezz = true;
       }
 
-      // 4. Helvetia & Oneiric Upper Mezzanine Rings (excluding inner glass courtyard / mirror atrium)
+      // 4. Helvetia & Oneiric Upper Mezzanine Rings (Helvetia courtyard glass stays solid; Oneiric atrium railing allows leap!)
       if (
         !onMezz &&
         ax >= DIMENSIONS.WING_X_INNER + pad &&
@@ -418,11 +446,12 @@ export function getFloorHeight(
         z >= DIMENSIONS.WING_Z_MIN + pad &&
         z <= DIMENSIONS.WING_Z_MAX - pad
       ) {
+        const atriumEdge = x > 0 && leaping ? 0 : pad;
         const inAtrium =
-          ax > DIMENSIONS.ATRIUM_X_INNER - pad &&
-          ax < DIMENSIONS.ATRIUM_X_OUTER + pad &&
-          z > DIMENSIONS.ATRIUM_Z_MIN - pad &&
-          z < DIMENSIONS.ATRIUM_Z_MAX + pad;
+          ax > DIMENSIONS.ATRIUM_X_INNER - atriumEdge &&
+          ax < DIMENSIONS.ATRIUM_X_OUTER + atriumEdge &&
+          z > DIMENSIONS.ATRIUM_Z_MIN - atriumEdge &&
+          z < DIMENSIONS.ATRIUM_Z_MAX + atriumEdge;
         if (!inAtrium) onMezz = true;
       }
 
@@ -435,8 +464,119 @@ export function getFloorHeight(
   return null;
 }
 
+function isOpenBalconyDrop(curX: number, curY: number, curZ: number, nx: number, nz: number): boolean {
+  if (curY < 1.2) return false;
+  const ax = Math.abs(nx);
+  // Over Alpen-Belvedere / Rotunda past Skybridge south or north railing or stair inner railing
+  if (
+    Math.abs(curX) <= DIMENSIONS.SKYBRIDGE_X_HALF + 0.5 &&
+    curZ >= DIMENSIONS.SKYBRIDGE_Z_MIN - 0.4 &&
+    curZ <= DIMENSIONS.SKYBRIDGE_Z_MAX + 0.4 &&
+    (nz > -21.95 || nz < -26.25) &&
+    ax <= DIMENSIONS.APSE_X_HALF - 0.3 &&
+    nz >= DIMENSIONS.APSE_Z_MIN + 0.9 &&
+    nz <= -8.0
+  ) {
+    return true;
+  }
+  const stCur = getStairHeight(curX, curZ, 0);
+  if (stCur !== null && ax < DIMENSIONS.STAIR_X_INNER - 0.05 && nz >= DIMENSIONS.APSE_Z_MIN + 0.9 && nz <= -8.0) {
+    return true;
+  }
+  // Over Oculus Rotunda past South Mezzanine Balcony inner arc
+  if (
+    curZ >= DIMENSIONS.ROTUNDA_MEZZ_Z_CUT - 0.4 &&
+    Math.hypot(curX, curZ) >= DIMENSIONS.ROTUNDA_MEZZ_INNER_R - 0.2 &&
+    Math.hypot(nx, nz) < DIMENSIONS.ROTUNDA_MEZZ_INNER_R - 0.05
+  ) {
+    return true;
+  }
+  // Over Oneiric Mirror Pool past OG atrium railing (never Helvetia floor-to-ceiling glass!)
+  if (
+    curX > 18 &&
+    nx >= DIMENSIONS.ATRIUM_X_INNER + 0.15 &&
+    nx <= DIMENSIONS.ATRIUM_X_OUTER - 0.15 &&
+    nz >= DIMENSIONS.ATRIUM_Z_MIN + 0.15 &&
+    nz <= DIMENSIONS.ATRIUM_Z_MAX - 0.15
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
- * Smooth collision-sliding movement across both levels and staircases.
+ * Gently settles a visitor off a thin pool curb or balcony railing edge upon landing,
+ * ensuring nobody can ever get wedged straddling a railing.
+ */
+export function settleJumpLanding(
+  x: number,
+  y: number,
+  z: number,
+  radius = DIMENSIONS.PLAYER_RADIUS,
+  doors: DoorStateOptions = {},
+): { x: number; y: number; z: number } {
+  const landed = { ...doors, jumpOffset: 0 };
+  const h = getFloorHeight(x, z, y, radius, landed);
+  if (h !== null) return { x, y: h, z };
+
+  // Oneiric Mirror Pool curb
+  const pad = Math.max(0, radius);
+  if (
+    y < 1.5 &&
+    x >= DIMENSIONS.ATRIUM_X_INNER - pad - 0.05 &&
+    x <= DIMENSIONS.ATRIUM_X_OUTER + pad + 0.05 &&
+    z >= DIMENSIONS.ATRIUM_Z_MIN - pad - 0.05 &&
+    z <= DIMENSIONS.ATRIUM_Z_MAX + pad + 0.05
+  ) {
+    const innerInset = 0.18 + pad * 0.65;
+    const outerPush = pad + 0.04;
+    const opts: Array<[number, number]> = [
+      [DIMENSIONS.ATRIUM_X_INNER + innerInset, z],
+      [DIMENSIONS.ATRIUM_X_INNER - outerPush, z],
+      [DIMENSIONS.ATRIUM_X_OUTER - innerInset, z],
+      [DIMENSIONS.ATRIUM_X_OUTER + outerPush, z],
+      [x, DIMENSIONS.ATRIUM_Z_MIN + innerInset],
+      [x, DIMENSIONS.ATRIUM_Z_MIN - outerPush],
+      [x, DIMENSIONS.ATRIUM_Z_MAX - innerInset],
+      [x, DIMENSIONS.ATRIUM_Z_MAX + outerPush],
+    ];
+    let best: { x: number; y: number; z: number; d: number } | null = null;
+    for (const [cx, cz] of opts) {
+      const ch = getFloorHeight(cx, cz, y, radius, landed);
+      if (ch === null) continue;
+      const d = Math.hypot(cx - x, cz - z);
+      if (!best || d < best.d) best = { x: cx, y: ch, z: cz, d };
+    }
+    if (best) return { x: best.x, y: best.y, z: best.z };
+  }
+
+  // Rotunda Reflecting Pool curb
+  const r = Math.hypot(x, z);
+  if (y < 1.5 && r > 0.01 && r < DIMENSIONS.ROTUNDA_POOL_CURB_R + pad + 0.15) {
+    const ux = x / r, uz = z / r;
+    const innerR = DIMENSIONS.ROTUNDA_POOL_R - pad * 0.58;
+    const outerR = DIMENSIONS.ROTUNDA_POOL_CURB_R + pad * 0.88 + 0.02;
+    const targetR = Math.abs(r - innerR) < Math.abs(r - outerR) ? innerR : outerR;
+    const tx = ux * targetR, tz = uz * targetR;
+    const th = getFloorHeight(tx, tz, y, radius, landed);
+    if (th !== null) return { x: tx, y: th, z: tz };
+  }
+
+  // Generic nearby radial search (Skybridge / Rotunda balcony edge)
+  for (const dist of [0.18, 0.36, 0.54, 0.72]) {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const tx = x + Math.cos(a) * dist;
+      const tz = z + Math.sin(a) * dist;
+      const th = getFloorHeight(tx, tz, y, radius, landed);
+      if (th !== null) return { x: tx, y: th, z: tz };
+    }
+  }
+  return { x, y, z };
+}
+
+/**
+ * Smooth collision-sliding movement across both levels, staircases, and jump-over railings.
  */
 export function resolveMovement(
   curX: number,
@@ -447,20 +587,25 @@ export function resolveMovement(
   radius = DIMENSIONS.PLAYER_RADIUS,
   doors: DoorStateOptions = {},
 ): { x: number; y: number; z: number } {
-  const full = getFloorHeight(nextX, nextZ, curY, radius, doors);
-  if (full !== null && Math.abs(full - curY) <= 0.75 + EPS) {
-    return { x: nextX, y: full, z: nextZ };
-  }
+  const leaping = (doors.jumpOffset ?? 0) >= 0.25;
+  const tryStep = (nx: number, nz: number): number | null => {
+    const h = getFloorHeight(nx, nz, curY, radius, doors);
+    if (h !== null && Math.abs(h - curY) <= 0.75 + EPS) return h;
+    if (leaping && isOpenBalconyDrop(curX, curY, curZ, nx, nz)) {
+      const dropY = getFloorHeight(nx, nz, 0, radius, doors);
+      if (dropY !== null) return dropY;
+    }
+    return null;
+  };
 
-  const slideX = getFloorHeight(nextX, curZ, curY, radius, doors);
-  if (slideX !== null && Math.abs(slideX - curY) <= 0.75 + EPS) {
-    return { x: nextX, y: slideX, z: curZ };
-  }
+  const full = tryStep(nextX, nextZ);
+  if (full !== null) return { x: nextX, y: full, z: nextZ };
 
-  const slideZ = getFloorHeight(curX, nextZ, curY, radius, doors);
-  if (slideZ !== null && Math.abs(slideZ - curY) <= 0.75 + EPS) {
-    return { x: curX, y: slideZ, z: nextZ };
-  }
+  const slideX = tryStep(nextX, curZ);
+  if (slideX !== null) return { x: nextX, y: slideX, z: curZ };
+
+  const slideZ = tryStep(curX, nextZ);
+  if (slideZ !== null) return { x: curX, y: slideZ, z: nextZ };
 
   return { x: curX, y: curY, z: curZ };
 }
@@ -472,6 +617,13 @@ export function getSurfaceType(x: number, y: number, z: number): SurfaceType {
     return Math.abs(lx) < 2.9 && lz > -3.9 && lz < 3.1 ? 'wood' : lz > 10.8 || (Math.abs(lx) < 3.55 && lz < 4.9) ? 'stone' : 'gravel';
   }
   if (z < -49.5) return 'pier';
+  if (x >= DIMENSIONS.ATRIUM_X_INNER && x <= DIMENSIONS.ATRIUM_X_OUTER && z >= DIMENSIONS.ATRIUM_Z_MIN && z <= DIMENSIONS.ATRIUM_Z_MAX && y < 1.5) {
+    return 'water';
+  }
+  const rRot = Math.hypot(x, z);
+  if (y < 1.5 && rRot <= DIMENSIONS.ROTUNDA_POOL_R && rRot >= DIMENSIONS.ROTUNDA_ISLAND_R) {
+    return 'water';
+  }
   if (x >= -41.8 && x <= -30.2 && z >= -12.8 && z <= 0.8 && y < 2.0) {
     const inRill = x >= -38.2 && x <= -34.4 && z >= -11.5 && z <= -0.9;
     return inRill ? 'water' : 'gravel';
@@ -520,6 +672,9 @@ export function getCurrentZone(x: number, y: number, z: number): ZoneInfo {
 
   if (floor === 0 && x >= -41.8 && x <= -30.2 && z >= -12.8 && z <= 0.8) {
     return { id: 'courtyard', wing: 'courtyard', title: 'Botanischer Lichthof', subtitle: 'Helvetia · Außenhof & Wasserlauf', floor: 0 };
+  }
+  if (floor === 0 && x >= DIMENSIONS.ATRIUM_X_INNER && x <= DIMENSIONS.ATRIUM_X_OUTER && z >= DIMENSIONS.ATRIUM_Z_MIN && z <= DIMENSIONS.ATRIUM_Z_MAX) {
+    return { id: 'oneiric-pool', wing: 'oneiric', title: 'Spiegelbecken', subtitle: 'Oneiric · Im Wasser · Space hüpft hinaus', floor: 0 };
   }
 
   if (Math.abs(x) <= 18.0) {

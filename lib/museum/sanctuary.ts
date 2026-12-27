@@ -724,10 +724,10 @@ export function createSanctuaryAndVault(mats: MaterialLibrary): SanctuarySystem 
   if (vaultBackWallMat.map) { vaultBackWallMat.map = vaultBackWallMat.map.clone(); vaultBackWallMat.map.repeat.set(1.0, 1.0); vaultBackWallMat.map.needsUpdate = true; track(vaultBackWallMat.map); }
   if (vaultBackWallMat.normalMap) { vaultBackWallMat.normalMap = vaultBackWallMat.normalMap.clone(); vaultBackWallMat.normalMap.repeat.set(1.0, 1.0); vaultBackWallMat.normalMap.needsUpdate = true; track(vaultBackWallMat.normalMap); }
   addBox(0.45, H, 8.6, -17.5, H / 2, 20.9, vaultBackWallMat, true, true);
-  // Dark-slate interior return jambs sealing right-wall red/navy seam cleanly around hidden doorway!
-  addBox(0.28, H, 2.4, -8.84, H / 2, 18.2, vaultWallMat, false, true);
-  addBox(0.28, H, 3.0, -8.84, H / 2, 23.35, vaultWallMat, false, true);
-  addBox(0.28, 2.0, 2.4, -8.84, 4.6, 20.6, vaultWallMat, false, true);
+  // Dark-slate interior return jambs strictly west of the travertine doorway wall (x <= -8.875) to eliminate coplanar Z-fighting
+  addBox(0.28, H, 2.4, -9.02, H / 2, 18.2, vaultWallMat, false, true);
+  addBox(0.28, H, 3.0, -9.02, H / 2, 23.35, vaultWallMat, false, true);
+  addBox(0.28, 2.0, 2.4, -9.02, 4.6, 20.6, vaultWallMat, false, true);
   // Flanking brass trim pilasters (center pilaster removed so zero glowing pole cuts behind horse!)
   for (const pz of [18.6, 23.2]) {
     addBox(0.08, H - 0.6, 0.06, -17.24, H / 2, pz, mats.brass);
