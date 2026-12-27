@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 export const GRIP_Z = 0.45;
 const GRIP_Y = 0.012;
 const GRIP_R = 0.0225;
-const UPPER = 0.32, FORE = 0.3;
+const UPPER = 0.36, FORE = 0.34;
 const WRIST = new THREE.Vector3(-0.098, 0.04, 0);
 
 interface Ring { p: THREE.Vector3; side: THREE.Vector3; up: THREE.Vector3; w: number; h: number }
@@ -137,6 +137,58 @@ function sleeveGeometry(length: number, r0: number, r1: number, cuff: boolean): 
   return loft(rings, 28, (t, a) => c.copy(base).lerp(dark, cuff && t < 0.2 ? 0.35 + 0.35 * Math.sin(a * 28) : 0.14 + 0.14 * Math.sin(t * 40 + a)));
 }
 
+/** Sculpted knitted-sweater torso with broad rounded shoulders and ribbed crewneck collar. */
+function torsoGeometry(): THREE.BufferGeometry {
+  const X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, -1);
+  const base = new THREE.Color('#2f4350'), dark = new THREE.Color('#202f39'), c = new THREE.Color();
+  const profile: Array<[number, number, number, number]> = [
+    [0.24, 0.0, 0.16, 0.10],
+    [0.27, 0.0, 0.20, 0.125],
+    [0.34, 0.0, 0.21, 0.13],
+    [0.42, 0.0, 0.245, 0.135],
+    [0.49, 0.0, 0.275, 0.135],
+    [0.54, 0.0, 0.255, 0.12],
+    [0.575, 0.0, 0.135, 0.095],
+    [0.60, 0.0, 0.085, 0.085],
+    [0.605, 0.0, 0.068, 0.068],
+    [0.59, 0.0, 0.062, 0.062],
+  ];
+  const rings: Ring[] = profile.map(([y, z, w, h]) => ({ p: new THREE.Vector3(0, y, z), side: X, up: Z, w, h }));
+  return loft(rings, 32, (t, a) => {
+    const collar = t > 0.78 ? 0.32 + 0.32 * Math.sin(a * 28) : 0;
+    return c.copy(base).lerp(dark, Math.min(1, 0.12 + 0.12 * Math.sin(t * 28 + a) + collar));
+  }, 0.2);
+}
+
+/** Seated wool trousers (thighs and lower legs resting toward the slatted duckboards). */
+function legsGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const col = new THREE.Color('#242830'), dark = new THREE.Color('#191c22'), c = new THREE.Color();
+  const X = new THREE.Vector3(1, 0, 0);
+  for (const side of [-1, 1]) {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.105, 0.30, 0.94),
+      new THREE.Vector3(side * 0.125, 0.28, 0.64),
+      new THREE.Vector3(side * 0.135, 0.24, 0.44),
+      new THREE.Vector3(side * 0.13, 0.12, 0.36),
+    ]);
+    const N = 22, rings: Ring[] = [];
+    for (let i = 0; i <= N; i++) {
+      const t = i / N;
+      const tan = curve.getTangentAt(t);
+      const up = new THREE.Vector3().crossVectors(tan, X).normalize();
+      let r = THREE.MathUtils.lerp(0.088, 0.056, t);
+      if (i === 0) r *= 0.7;
+      if (i === N) r *= 0.45;
+      rings.push({ p: curve.getPointAt(t), side: X, up, w: r, h: r * 0.92 });
+    }
+    parts.push(loft(rings, 18, (t, a) => c.copy(col).lerp(dark, 0.12 + 0.14 * Math.sin(t * 24 + a))));
+  }
+  const merged = mergeGeometries(parts)!;
+  parts.forEach((g) => g.dispose());
+  return merged;
+}
+
 function mirrorX(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const m = g.clone().scale(-1, 1, 1);
   const ix = m.index!;
@@ -171,12 +223,17 @@ export function createRower(oars: { left: THREE.Group; right: THREE.Group }): Ro
   knitTex.repeat.set(16, 14);
   knitTex.anisotropy = 4;
   const woolMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, normalMap: knitTex, normalScale: new THREE.Vector2(0.5, 0.5), envMapIntensity: 0.5 });
+  const pantsMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, envMapIntensity: 0.4 });
   // Snow settles on the boat, not on whoever is rowing it
-  for (const m of [skinMat, woolMat]) m.userData.skipAutoPbr = m.userData.weathered = true;
+  for (const m of [skinMat, woolMat, pantsMat]) m.userData.skipAutoPbr = m.userData.weathered = true;
 
   const leftHand = handGeometry(), rightHand = mirrorX(leftHand);
   const fore = sleeveGeometry(FORE, 0.0335, 0.045, true), upper = sleeveGeometry(UPPER, 0.0455, 0.057, false);
+  const torsoGeo = torsoGeometry(), legsGeo = legsGeometry();
   const group = new THREE.Group();
+  const torso = new THREE.Mesh(torsoGeo, woolMat);
+  const legs = new THREE.Mesh(legsGeo, pantsMat);
+  group.add(torso, legs);
   const arms = ([[-1, oars.left, leftHand], [1, oars.right, rightHand]] as const).map(([side, oar, geo]) => {
     const hand = new THREE.Mesh(geo, skinMat);
     hand.position.set(0, GRIP_Y, GRIP_Z);
@@ -185,7 +242,7 @@ export function createRower(oars: { left: THREE.Group; right: THREE.Group }): Ro
     group.add(foreArm, upperArm);
     return { side, oar, hand, foreArm, upperArm };
   });
-  const meshes = arms.flatMap((a) => [a.hand, a.foreArm, a.upperArm]);
+  const meshes = [torso, legs, ...arms.flatMap((a) => [a.hand, a.foreArm, a.upperArm])];
   for (const m of meshes) { m.castShadow = true; m.frustumCulled = false; m.userData.skipLakeReflector = true; }
 
   const wrist = new THREE.Vector3(), shoulder = new THREE.Vector3(), dir = new THREE.Vector3(), pole = new THREE.Vector3(), elbow = new THREE.Vector3();
@@ -198,12 +255,14 @@ export function createRower(oars: { left: THREE.Group; right: THREE.Group }): Ro
     setVisible,
     update: (lean) => {
       if (!meshes[0].visible) return;
+      const torsoZ = 0.96 - lean * 0.14;
+      torso.position.set(0, 0, torsoZ);
+      torso.rotation.x = -lean * 0.16;
       for (const { side, oar, foreArm, upperArm } of arms) {
         wrist.set(-side * WRIST.x, WRIST.y + GRIP_Y, GRIP_Z).applyEuler(oar.rotation).add(oar.position);
-        // Lower than anatomy asks for: a sleeve must never come so near the eye that it is cut open
-        shoulder.set(side * 0.25, 0.5, 0.96 - lean * 0.14);
+        // Rooted inside the sweater shoulders so arms never detach when looking back or sideways
+        shoulder.set(side * 0.23, 0.49, torsoZ);
         dir.subVectors(shoulder, wrist);
-        // Out of reach: the shoulder follows
         const max = (UPPER + FORE) * 0.985;
         if (dir.length() > max) { dir.setLength(max); shoulder.addVectors(wrist, dir); }
         const d = dir.length();
@@ -218,6 +277,6 @@ export function createRower(oars: { left: THREE.Group; right: THREE.Group }): Ro
         upperArm.quaternion.setFromUnitVectors(Z, dir.subVectors(shoulder, elbow).normalize());
       }
     },
-    dispose: () => { for (const x of [leftHand, rightHand, fore, upper, skinMat, woolMat, knitTex]) x.dispose(); },
+    dispose: () => { for (const x of [leftHand, rightHand, fore, upper, torsoGeo, legsGeo, skinMat, woolMat, pantsMat, knitTex]) x.dispose(); },
   };
 }
