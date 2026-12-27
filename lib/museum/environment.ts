@@ -185,18 +185,26 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     const cx = side * 10.2;
     const pSide = new THREE.Mesh(parapetSideGeo, terraceMat);
     pSide.position.set(cx, 0.24, -48.7);
+    pSide.castShadow = true;
+    pSide.receiveShadow = true;
     group.add(pSide);
     const cSide = new THREE.Mesh(copingSideGeo, copingMat);
     cSide.position.set(cx, 0.56, -48.7);
+    cSide.castShadow = true;
+    cSide.receiveShadow = true;
     group.add(cSide);
     const rSide = new THREE.Mesh(topRailSideGeo, bronzeRailMat);
     rSide.position.set(side * 10.09, 1.04, -48.7);
+    rSide.castShadow = true;
+    rSide.receiveShadow = true;
     group.add(rSide);
   }
   const postGeo = new THREE.BoxGeometry(0.045, 0.48, 0.045);
   for (const px of [-14.65, -11.61, -8.57, -5.53, -2.49, 2.49, 5.53, 8.57, 11.61, 14.65]) {
     const post = new THREE.Mesh(postGeo, bronzeRailMat);
     post.position.set(px, 0.80, -48.7);
+    post.castShadow = true;
+    post.receiveShadow = true;
     group.add(post);
   }
 
@@ -205,14 +213,22 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     const x = side * 17.69;
     const wall = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.56, 11.2), terraceMat);
     wall.position.set(x, 0.24, -42.79);
+    wall.castShadow = true;
+    wall.receiveShadow = true;
     const cap = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.09, 11.15), copingMat);
     cap.position.set(x, 0.56, -42.765);
+    cap.castShadow = true;
+    cap.receiveShadow = true;
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.045, 11.5), bronzeRailMat);
     rail.position.set(x, 1.04, -42.95);
+    rail.castShadow = true;
+    rail.receiveShadow = true;
     group.add(wall, cap, rail);
     for (let pz = -48.7; pz <= -37.1; pz += 2.88) {
       const post = new THREE.Mesh(postGeo, bronzeRailMat);
       post.position.set(x, 0.80, pz);
+      post.castShadow = true;
+      post.receiveShadow = true;
       group.add(post);
     }
   }
@@ -264,12 +280,18 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     wetCollar.position.set(px, -1.52, pz);
     const baseCollar = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.05, 0.19), bronzeRailMat);
     baseCollar.position.set(px, -0.825, pz);
+    baseCollar.castShadow = true;
+    baseCollar.receiveShadow = true;
     const bollard = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.62, 0.10), bronzeRailMat);
     bollard.position.set(px, -0.46, pz);
+    bollard.castShadow = true;
+    bollard.receiveShadow = true;
     const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.11), bollardGlowMat);
     lamp.position.set(px, -0.10, pz);
     const cap = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.045, 0.17), bronzeRailMat);
     cap.position.set(px, 0.0, pz);
+    cap.castShadow = true;
+    cap.receiveShadow = true;
     group.add(pile, wetCollar, baseCollar, bollard, lamp, cap);
     if (pz > -60) {
       const bLight = new THREE.PointLight('#ffca82', 6.0, 6.5, 2.0);
@@ -749,9 +771,13 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   moveRange(pierMarkStart, northPierGroup);
   const terPlinth = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.86, 0.92, 32), copingMat);
   terPlinth.position.set(-12.5, 0.42, -42.5);
+  terPlinth.castShadow = true;
+  terPlinth.receiveShadow = true;
   const terRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.085, 16, 64), new THREE.MeshStandardMaterial({ color: '#9c7742', metalness: 0.88, roughness: 0.28 }));
   terRing.position.set(-12.5, 1.85, -42.5);
   terRing.rotation.y = 0.42;
+  terRing.castShadow = true;
+  terRing.receiveShadow = true;
   group.add(terPlinth, terRing);
 
   // MONUMENTAL SOUTH FORECOURT PLAZA (x in [-22, 22], z in [25.0, 46.0])
@@ -1618,7 +1644,6 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     maxDist: 5.5,
     onInteract: () => {
       extLampsOn = !extLampsOn;
-      extSconceGlowMat.emissiveIntensity = extLampsOn ? 1.4 : 0.02;
       applyLamps();
       onEnvSfx?.('switch');
     },
@@ -1863,10 +1888,12 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     const night = currentMoodKey === 'evening';
     const level = !extLampsOn ? 0 : byDay ? 0.1 : night ? 1 : 0.55;
     bollardGlowMat.emissiveIntensity = 0.04 + level * 2.6;
+    extSconceGlowMat.emissiveIntensity = 0.04 + level * 2.1;
     for (const l of bollardLights) l.intensity = byDay ? 0 : level * 8.3;
     for (const l of plazaLights) l.intensity = byDay ? 0 : level * 26;
     lampPoolMat.opacity = byDay ? 0 : level * (night ? 0.30 : 0.10);
   }
+  applyLamps();
 
   const applyWeatherVisuals = () => {
     const isSnow = weatherMode === 'snow';

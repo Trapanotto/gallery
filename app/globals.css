@@ -745,6 +745,7 @@ body,
   display: flex;
   align-items: center;
   gap: 7px;
+  min-width: 0;
   border: none;
   background: transparent;
   padding: 0;
@@ -887,6 +888,8 @@ body,
   position: absolute;
   left: 24px;
   bottom: 22px;
+  max-width: calc(100vw - 248px);
+  line-height: 1.35;
   padding: 7px 14px;
   font-size: 11px;
   letter-spacing: 0.08em;
@@ -1452,6 +1455,19 @@ body,
   .kh-corner-map.is-collapsed {
     width: 138px;
   }
+  .kh-corner-map-head {
+    padding: 6px 8px;
+  }
+  .kh-corner-expand {
+    display: none;
+  }
+  .kh-lock-hint {
+    left: 10px;
+    bottom: 10px;
+    max-width: calc(100vw - 166px);
+    font-size: 10px;
+    padding: 6px 10px;
+  }
   .kh-catalog-book {
     grid-template-columns: 1fr;
     max-height: 76vh;
@@ -1494,6 +1510,9 @@ body,
     width: 16px;
     height: 16px;
     flex-shrink: 0;
+  }
+  .kh-lock-hint {
+    display: none;
   }
 }
 
@@ -1585,6 +1604,9 @@ body,
     display: none;
   }
   .kh-shell .kh-corner-toggle {
+    display: none;
+  }
+  .kh-shell .kh-corner-expand {
     display: none;
   }
   .kh-shell .kh-art-prompt {
@@ -1804,4 +1826,58 @@ body,
   .kh-trail-hint { padding: 9px 10px; gap: 10px; }
   .kh-trail-hint em { font-size: 15px; }
   .kh-trail-next { padding: 4px 10px 8px 50px; }
+}
+
+@media (max-height: 500px) {
+  .kh-catalog-backdrop {
+    padding: 18px 20px;
+  }
+  .kh-catalog-close {
+    top: 6px;
+    right: 6px;
+    width: 32px;
+    height: 32px;
+  }
+  .kh-catalog-book {
+    min-height: 0;
+    max-height: calc(100dvh - 36px);
+  }
+  .kh-catalog-page {
+    padding: 14px 18px 18px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(184, 152, 92, 0.55) transparent;
+  }
+  .kh-trail-list {
+    margin: 8px 0 10px;
+  }
+  .kh-trail-list button {
+    padding: 6px 10px;
+  }
+  .kh-trail-list strong {
+    font-size: 16px;
+  }
+  .kh-trail-list span {
+    font-size: 11.5px;
+  }
+  .kh-trail-name {
+    margin-bottom: 6px;
+    font-size: 20px;
+  }
+  .kh-trail-card {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .kh-trail-card img,
+  .kh-trail-no {
+    aspect-ratio: 1.75;
+  }
+  .kh-trail-card p {
+    margin-top: 3px;
+    font-size: 11.5px;
+    line-height: 1.25;
+  }
+  .kh-guest-note {
+    margin-top: 8px;
+    font-size: 11.5px;
+  }
 }

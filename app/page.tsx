@@ -1264,6 +1264,8 @@ export default function Museum() {
           stateRef.current.search = false;
           setSearchOpen(false);
           if (stateRef.current.catalogOpen) actionsRef.current.closeCatalog?.();
+          if (stateRef.current.photoMode) togglePhotoMode(false);
+          target.blur();
         }
         return;
       }
@@ -2715,7 +2717,7 @@ export default function Museum() {
                         <rect x={mapX(10.3)} y={mapY(-22.2)} width={3.4 * 4} height={11.6 * 4} fill="#cfc4b0" stroke="#7d7261" />
                         <rect x={mapX(-8.5)} y={mapY(16)} width={17 * 4} height={9 * 4} fill="#dcd4c6" stroke="#8a7e6e" />
                         <rect x={mapX(LIFT_ABOVE.x - 0.45)} y={mapY(LIFT_ABOVE.z - 0.65)} width={0.9 * 4} height={1.3 * 4} fill="#d4af68" />
-                        <text x={mapX(LIFT_ABOVE.x - 0.15)} y={mapY(LIFT_ABOVE.z) + 7.2} textAnchor="middle" className="kh-map-label-xs" style={{ fill: '#6b4f20', fontSize: '5px' }}>LIFT</text>
+                        <text x={mapX(LIFT_ABOVE.x - 0.75)} y={mapY(LIFT_ABOVE.z) + 1.6} textAnchor="end" className="kh-map-label-xs" style={{ fill: '#6b4f20', fontSize: '4.6px' }}>LIFT</text>
                         <circle cx={mapX(0)} cy={mapY(0)} r={16.8 * 4} fill="#e5dfd5" stroke="#8a7e6e" strokeWidth="1.5" />
                         <rect x={mapX(-19.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#e5dfd5" />
                         <rect x={mapX(15.5)} y={mapY(-4.4)} width={4 * 4} height={8.8 * 4} fill="#7e7971" />

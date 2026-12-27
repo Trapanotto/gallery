@@ -1399,7 +1399,10 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   addBox(7.0, 13.0, 0.04, -6.7, 6.6, DIMENSIONS.APSE_Z_MIN, mats.glassLowIron, false, false);
   addBox(7.0, 13.0, 0.04, 6.7, 6.6, DIMENSIONS.APSE_Z_MIN, mats.glassLowIron, false, false);
   addBox(6.4, 8.6, 0.04, 0, 8.7, DIMENSIONS.APSE_Z_MIN, mats.glassLowIron, false, false);
-  // Openable glass terrace doors (thin PlaneGeometry panes swung 85° OUTWARD onto terrace -> zero brown box behind apse-key!)
+  // Openable glass terrace doors with complete 4-sided Swiss bronze frames
+  const ndHingeGeo = trackGeo(new THREE.BoxGeometry(0.08, 4.35, 0.10));
+  const ndTopRailGeo = trackGeo(new THREE.BoxGeometry(2.97, 0.09, 0.10));
+  const ndBotRailGeo = trackGeo(new THREE.BoxGeometry(2.97, 0.12, 0.10));
   const northDoorL = new THREE.Group();
   northDoorL.position.set(-3.16, 0, DIMENSIONS.APSE_Z_MIN);
   const ndPaneL = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.12, 4.3)), mats.glassLowIron);
@@ -1407,10 +1410,16 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   ndPaneL.userData.skipGTAO = true;
   const ndFrameL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.10, 4.35, 0.10)), mats.bronzeDark);
   ndFrameL.position.set(3.1, 2.175, 0);
+  const ndHingeL = new THREE.Mesh(ndHingeGeo, mats.bronzeDark);
+  ndHingeL.position.set(0.04, 2.175, 0);
+  const ndTopL = new THREE.Mesh(ndTopRailGeo, mats.bronzeDark);
+  ndTopL.position.set(1.565, 4.305, 0);
+  const ndBotL = new THREE.Mesh(ndBotRailGeo, mats.bronzeDark);
+  ndBotL.position.set(1.565, 0.06, 0);
   const pullGeo = trackGeo(makePullBars());
   const ndHandleL = new THREE.Mesh(pullGeo, mats.brass);
   ndHandleL.position.set(3.1, 1.35, 0);
-  northDoorL.add(ndPaneL, ndFrameL, ndHandleL);
+  northDoorL.add(ndPaneL, ndFrameL, ndHingeL, ndTopL, ndBotL, ndHandleL);
   group.add(northDoorL);
   const northDoorR = new THREE.Group();
   northDoorR.position.set(3.16, 0, DIMENSIONS.APSE_Z_MIN);
@@ -1419,9 +1428,15 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   ndPaneR.userData.skipGTAO = true;
   const ndFrameR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.10, 4.35, 0.10)), mats.bronzeDark);
   ndFrameR.position.set(-3.1, 2.175, 0);
+  const ndHingeR = new THREE.Mesh(ndHingeGeo, mats.bronzeDark);
+  ndHingeR.position.set(-0.04, 2.175, 0);
+  const ndTopR = new THREE.Mesh(ndTopRailGeo, mats.bronzeDark);
+  ndTopR.position.set(-1.565, 4.305, 0);
+  const ndBotR = new THREE.Mesh(ndBotRailGeo, mats.bronzeDark);
+  ndBotR.position.set(-1.565, 0.06, 0);
   const ndHandleR = new THREE.Mesh(pullGeo, mats.brass);
   ndHandleR.position.set(-3.1, 1.35, 0);
-  northDoorR.add(ndPaneR, ndFrameR, ndHandleR);
+  northDoorR.add(ndPaneR, ndFrameR, ndHingeR, ndTopR, ndBotR, ndHandleR);
   group.add(northDoorR);
   let northOpen = false;
   let northAngle = 0;
@@ -2179,7 +2194,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     }
   }
 
-  // Interactive Helvetia Courtyard Glass Door (z = 1.0, x in [-37.2, -34.8])
+  // Interactive Helvetia Courtyard Glass Door (z = 1.0, x in [-37.2, -34.8]) with 4-sided frame
   const courtyardDoorPivot = new THREE.Group();
   courtyardDoorPivot.position.set(-37.16, 0, 1.0);
   const ctDoorPane = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.32, 3.52, 0.05)), mats.glassLowIron);
@@ -2187,9 +2202,15 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   ctDoorPane.userData.skipGTAO = true;
   const ctDoorFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.10, 3.56, 0.12)), mats.bronzeDark);
   ctDoorFrame.position.set(2.3, 1.78, 0);
+  const ctHinge = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 3.56, 0.12)), mats.bronzeDark);
+  ctHinge.position.set(0.04, 1.78, 0);
+  const ctTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.17, 0.09, 0.12)), mats.bronzeDark);
+  ctTop.position.set(1.165, 3.515, 0);
+  const ctBot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.17, 0.12, 0.12)), mats.bronzeDark);
+  ctBot.position.set(1.165, 0.06, 0);
   const ctHandle = new THREE.Mesh(pullGeo, mats.brass);
   ctHandle.position.set(2.26, 1.25, 0);
-  courtyardDoorPivot.add(ctDoorPane, ctDoorFrame, ctHandle);
+  courtyardDoorPivot.add(ctDoorPane, ctDoorFrame, ctHinge, ctTop, ctBot, ctHandle);
   group.add(courtyardDoorPivot);
   let courtyardOpen = true;
   let courtyardAngle = 1.18;
