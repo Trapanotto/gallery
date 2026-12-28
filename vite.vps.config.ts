@@ -1,10 +1,30 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/postcss';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
+function buildRevision() {
+  try {
+    const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const revision = git('rev-parse', 'HEAD');
+    return git('status', '--porcelain') ? revision + '-dirty' : revision;
+  } catch {
+    return 'unknown';
+  }
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'gallery-revision',
+      apply: 'build',
+      transformIndexHtml() {
+        return [{ tag: 'meta', attrs: { name: 'gallery-revision', content: buildRevision() } }];
+      },
+    },
+  ],
   resolve: { alias: { '@': fileURLToPath(new URL('.', import.meta.url)) } },
   css: { postcss: { plugins: [tailwindcss()] } },
   build: {

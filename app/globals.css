@@ -177,10 +177,41 @@ body,
   margin-right: 4px;
 }
 
-.kh-error {
-  color: #f59a8a;
-  font-size: 13px;
-  margin-bottom: 16px;
+.kh-fallback {
+  height: 100%;
+  overflow: auto;
+  text-align: center;
+  padding: 10vh 5vw;
+}
+
+.kh-fallback .kh-lead {
+  max-width: 52ch;
+  margin-inline: auto;
+}
+
+.kh-fallback .kh-enter-btn {
+  min-width: min(240px, 100%);
+  margin-block: 6px;
+  margin-inline: 4px;
+}
+
+.kh-fallback section {
+  margin: 36px auto;
+  max-width: 1200px;
+}
+
+.kh-collection {
+  margin-top: 24px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 24px;
+}
+
+.kh-collection img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  margin-bottom: 8px;
 }
 
 /* Minimal In-World HUD */

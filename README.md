@@ -41,3 +41,20 @@ Die statische Anwendung startet in `vps-main.tsx`. Die enthaltenen Next-/Vinext-
 Der Workflow `.github/workflows/pages.yml` prüft und baut jeden Push auf `main` und veröffentlicht ihn über GitHub Pages.
 
 Der Import vom 1. November 2026 basiert auf dem VPS-Release `20260918-202122` samt Live-Hotfix vom 21. September 2026. Alle 725 öffentlichen Asset-Dateien wurden per SHA-256 mit der Live-Galerie verglichen. Der Hotfix dequantisiert Blender-Geometrie vor dem Transformieren und Batching; der zugehörige Regressionstest ist enthalten.
+
+## Einstieg und Touch-Steuerung prüfen
+
+Wenn WebGL 2 beim Start nicht verfügbar ist, lässt sich die Sammlung in 2D öffnen. Die Grossansicht eines Werks öffnet sich in einem neuen Tab. «Erneut versuchen» lädt die 3D-Ansicht neu.
+
+Der Browsertest simuliert ein Pixel 7, blockiert WebGL beim ersten Aufruf und prüft anschliessend den Neustart, beide Sticks und Mehrfinger-Gesten. Bei laufendem `pnpm dev` in einem zweiten Terminal ausführen.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install playwright==1.60.0
+.venv/bin/python -m playwright install chromium
+.venv/bin/python tools/test_android_sticks.py
+```
+
+Standardadresse ist `http://127.0.0.1:4173/`. Mit `GALLERY_URL` lässt sich ein anderer Build einschliesslich Basispfad prüfen. Mit `BROWSER_CHANNEL=msedge` ist ein lokal installiertes Edge verwendbar.
+
+Der [Versionsvergleich](DEPLOYMENT.md#versionsvergleich) läuft mit `pnpm check:deployments`.

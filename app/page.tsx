@@ -31,6 +31,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { StartupFallback } from '@/components/startup-fallback';
 import { AnalogStick } from '@/components/analog-stick';
 import {
   BENCHES,
@@ -267,12 +268,16 @@ async function museumFonts(): Promise<void> {
 const SEATS = [...BENCHES, ...PAVILION_BENCHES];
 
 export default function Museum() {
+  const [error, setError] = useState('');
+  return error ? <StartupFallback message={error} /> : <MuseumScene setError={setError} />;
+}
+
+function MuseumScene({ setError }: { setError: (message: string) => void }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(10);
   const [loadStage, setLoadStage] = useState('Galerie wird vorbereitet');
   const [entered, setEntered] = useState(false);
-  const [error, setError] = useState('');
   const [mood, setMood] = useState<LightingMood>('morning');
   const [weather, setWeather] = useState<WeatherMode>('clear');
   const [quality, setQuality] = useState<QualityPreset>('high');
@@ -560,11 +565,19 @@ export default function Museum() {
     if (!host) return;
     let disposed = false;
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: false,
-      powerPreference: 'high-performance',
-      preserveDrawingBuffer: false,
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      // Three requests WebGL 2 here. A separate probe canvas would allocate a second context.
+      renderer = new THREE.WebGLRenderer({
+        antialias: false,
+        powerPreference: 'high-performance',
+        preserveDrawingBuffer: false,
+      });
+    } catch (cause) {
+      console.error(cause);
+      setError('Die 3D-Ansicht benötigt WebGL 2. Prüfe die Grafikbeschleunigung im Browser oder öffne die Sammlung direkt hier.');
+      return;
+    }
     renderer.info.autoReset = false;
     // Reading program logs forces a synchronous link and defeats parallel compilation.
     renderer.debug.checkShaderErrors = import.meta.env.DEV;
@@ -777,7 +790,7 @@ export default function Museum() {
     const fontsReady = museumFonts();
     resetModels();
     textures.reset();
-    void loadArtManifest();
+    void loadArtManifest().catch(() => {}); // awaited again when building the exhibition
     void loadHeightField().catch(() => {}); // awaited below
 
     const init = async () => {
@@ -1272,7 +1285,7 @@ export default function Museum() {
         releaseModels((root) => readyLighting.prepareModel(root));
       } catch (e) {
         console.error(e);
-        if (!disposed) setError(`Fehler beim Laden der Galerie: ${String(e)}`);
+        if (!disposed) setError('Die Ausstellung konnte nicht vollständig geladen werden. Prüfe deine Internetverbindung und versuche es erneut.');
       }
     };
 
@@ -2178,7 +2191,7 @@ export default function Museum() {
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [applyMood, applyQuality, applyWeather, closeArtwork, cycleMood, cycleWeather, enterMuseum, openArtwork, showToast, togglePhotoMode, updatePhotoParams]);
+  }, [applyMood, applyQuality, applyWeather, closeArtwork, cycleMood, cycleWeather, enterMuseum, openArtwork, setError, showToast, togglePhotoMode, updatePhotoParams]);
 
   const selectedIdx = selectedArt ? orderedArt.findIndex((a) => a.id === selectedArt.id) : -1;
   const touch = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
@@ -2210,7 +2223,6 @@ export default function Museum() {
               Ruhiges Schweizer Museum aus Jura-Kalkstein und Valser Quarzit: blätterbare
               Ausstellungskataloge, Efeu-Lichthof, Nachtgewölbe, Parklandschaft &amp; freies Rudern auf dem Alpensee.
             </p>
-            {error && <p className="kh-error">{error}</p>}
             <div className="kh-gate">
               {ready ? (
                 <button className="kh-enter-btn" onClick={enterMuseum}>
