@@ -95,6 +95,7 @@ declare global {
       jump: () => void;
       setCrouch: (on: boolean) => void;
       setFlying: (on: boolean) => void;
+      stepPlayer: () => void;
       stepTime: (dt: number) => void;
       renderNow: () => void;
       showAmbientOcclusion: (on: boolean) => void;
@@ -1246,6 +1247,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
           },
           setCrouch: (on) => { stateRef.current.crouching = on; setCrouchingActive(on); },
           setFlying: (on) => actionsRef.current.toggleFlight?.(on),
+          stepPlayer: () => advancePlayer(1 / 60),
           stepTime: (dt) => {
             stateRef.current.simTime += dt;
             env?.update(stateRef.current.simTime);
@@ -1396,7 +1398,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         actionsRef.current.toggleFlight?.();
       }
       if ((k === 'k' || k === '/') && stateRef.current.entered) {
-        if (k === '/') e.preventDefault();
+        e.preventDefault(); // Keep the shortcut out of the newly focused search field.
         const next = !stateRef.current.search;
         stateRef.current.search = next;
         setSearchOpen(next);
@@ -1802,16 +1804,9 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         ].filter(Boolean).join('\n');
       }, 1000);
     }
-    const tick = (now: number) => {
-      if (disposed) return;
-      rafId = requestAnimationFrame(tick);
-      const rawDt = Math.max(0.0001, (now - lastNow) / 1000);
-      const dt = Math.min(rawDt, 0.05);
-      lastNow = now;
+    // Reuse the live movement and collision logic in fixed-step browser tests.
+    const advancePlayer = (dt: number) => {
       const st = stateRef.current;
-      textures.pump();
-      st.simTime += dt;
-
       if (st.tour && st.entered && !st.inspecting) {
         st.tourT = (st.tourT + dt * 0.022) % 1;
         const p = tourPosCurve.getPointAt(st.tourT);
@@ -2003,6 +1998,18 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
           }
         }
       }
+    };
+
+    const tick = (now: number) => {
+      if (disposed) return;
+      rafId = requestAnimationFrame(tick);
+      const rawDt = Math.max(0.0001, (now - lastNow) / 1000);
+      const dt = Math.min(rawDt, 0.05);
+      lastNow = now;
+      const st = stateRef.current;
+      textures.pump();
+      st.simTime += dt;
+      advancePlayer(dt);
 
       lighting?.setCarriedDepth(st.inBoat ? 2.7 : 0);
       env?.update(st.simTime);

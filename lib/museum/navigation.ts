@@ -463,6 +463,10 @@ export function getFloorHeight(
         onGround = true;
       }
 
+      // During jumps the deck must reach the padded shoreline used by inOpenLake.
+      // Otherwise small frame steps get stuck between the deck and swimmable water.
+      const lakePad = pad * 0.75;
+      const pierEdge = Math.max(2.75, 2.65 + lakePad);
       // 1e. North Lake Terrace, Steps & Wooden Alpine Pier
       if (!onGround && northOpen && Math.abs(x) <= 3.2 - pad * 0.4 && z >= -38.0 && z <= -36.0) {
         onGround = true;
@@ -470,7 +474,7 @@ export function getFloorHeight(
       if (
         !onGround &&
         (leaping
-          ? insideRect(x, z, -18.0, 18.0, -49.1, -37.0, 0)
+          ? insideRect(x, z, -18.0 - lakePad, 18.0 + lakePad, Math.min(-49.1, -48.95 - lakePad), -37.0, 0)
           : insideRect(x, z, -17.4, 17.4, -48.6, -37.0, pad * 0.6))
       ) {
         const inPlanter = Math.abs(x) >= 9.35 - pad * 0.4 && Math.abs(x) <= 12.25 + pad * 0.4 && z >= -47.9 && z <= -45.7;
@@ -484,7 +488,7 @@ export function getFloorHeight(
       if (
         !onGround &&
         (leaping
-          ? insideRect(x, z, -2.75, 2.75, -64.15, -50.5, 0)
+          ? insideRect(x, z, -pierEdge, pierEdge, -64.15 - lakePad, -50.5, 0)
           : insideRect(x, z, -2.5, 2.5, -63.5, -50.5, pad * 0.5))
       ) {
         groundY = -0.85;

@@ -1,6 +1,7 @@
 import json
 import os
 import re
+
 from playwright.sync_api import sync_playwright
 
 with sync_playwright() as p:
@@ -9,8 +10,11 @@ with sync_playwright() as p:
         channel=os.getenv("BROWSER_CHANNEL"),
         args=["--enable-unsafe-swiftshader"],
     )
-    context = browser.new_context(**p.devices["Pixel 7"])
+    context = browser.new_context(
+        **{**p.devices["Pixel 7"], "device_scale_factor": 0.5}
+    )
     page = context.new_page()
+    page.set_default_timeout(90000)
     url = os.getenv("GALLERY_URL", "http://127.0.0.1:4173/")
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -27,7 +31,7 @@ with sync_playwright() as p:
     page.goto(url)
     page.get_by_role("alert").filter(has_text="WebGL 2").wait_for()
     assert page.get_by_role("progressbar").count() == 0
-    page.get_by_role("button", name=re.compile("Sammlung in 2D", re.I)).tap()
+    page.get_by_role("button", name=re.compile("Sammlung in 2D", re.IGNORECASE)).tap()
     works = page.get_by_role("region", name="Sammlung").get_by_role("link")
     works.first.wait_for()
     assert works.count() == 200
@@ -38,10 +42,10 @@ with sync_playwright() as p:
         works.first.tap()
     popup.value.wait_for_function("document.images[0]?.naturalWidth > 0")
     popup.value.close()
-    page.get_by_role("button", name=re.compile("Erneut versuchen", re.I)).tap()
-    page.get_by_role("button", name=re.compile("Kunsthalle betreten", re.I)).tap(
-        timeout=120000
-    )
+    page.get_by_role("button", name=re.compile("Erneut versuchen", re.IGNORECASE)).tap()
+    page.get_by_role(
+        "button", name=re.compile("Kunsthalle betreten", re.IGNORECASE)
+    ).tap(timeout=300000)
     page.locator(".analog-stick").nth(1).wait_for()
     print("PASS: WebGL fallback, 200 works, full image, retry and entry", flush=True)
     assert page.evaluate("document.pointerLockElement === null")

@@ -38,7 +38,7 @@ Die statische Anwendung startet in `vps-main.tsx`. Die enthaltenen Next-/Vinext-
 
 ## Veröffentlichung
 
-Der Workflow `.github/workflows/pages.yml` prüft und baut jeden Push auf `main` und veröffentlicht ihn über GitHub Pages.
+Der Workflow `.github/workflows/pages.yml` prüft Pull Requests nach `main` und Pushes auf `main`. Typprüfung, Regressionstests, Pages-Build und beide Browsertests müssen erfolgreich sein. Nur Pushes und manuelle Läufe auf `main` veröffentlichen den geprüften Build auf GitHub Pages.
 
 Der Import vom 1. November 2026 basiert auf dem VPS-Release `20260918-202122` samt Live-Hotfix vom 21. September 2026. Alle 725 öffentlichen Asset-Dateien wurden per SHA-256 mit der Live-Galerie verglichen. Der Hotfix dequantisiert Blender-Geometrie vor dem Transformieren und Batching; der zugehörige Regressionstest ist enthalten.
 
@@ -46,15 +46,21 @@ Der Import vom 1. November 2026 basiert auf dem VPS-Release `20260918-202122` sa
 
 Wenn WebGL 2 beim Start nicht verfügbar ist, lässt sich die Sammlung in 2D öffnen. Die Grossansicht eines Werks öffnet sich in einem neuen Tab. «Erneut versuchen» lädt die 3D-Ansicht neu.
 
-Der Browsertest simuliert ein Pixel 7, blockiert WebGL beim ersten Aufruf und prüft anschliessend den Neustart, beide Sticks und Mehrfinger-Gesten. Bei laufendem `pnpm dev` in einem zweiten Terminal ausführen.
+Die Playwright-Tests laufen gegen den gebauten Pages-Stand unter `/gallery/`. Ein lokaler Server startet dafür auf einem freien Port und endet nach den Tests. Nach Änderungen den Build erneut erstellen.
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install playwright==1.60.0
-.venv/bin/python -m playwright install chromium
-.venv/bin/python tools/test_android_sticks.py
+.venv/bin/python -m pip install -r tools/requirements-browser.txt
+.venv/bin/python -m playwright install --only-shell chromium
+pnpm build:pages
+pnpm test:browser
 ```
 
-Standardadresse ist `http://127.0.0.1:4173/`. Mit `GALLERY_URL` lässt sich ein anderer Build einschliesslich Basispfad prüfen. Mit `BROWSER_CHANNEL=msedge` ist ein lokal installiertes Edge verwendbar.
+- `tools/test_museum.py` prüft den Eintritt, einen Wechsel der Grafikqualität und die Bildansicht in beiden Flügeln. Anschliessend folgen eine zusammenhängende Runde um das Museum, Schwimmen und Klettern am Steg, Rudern und eine Fluglandung.
+- `tools/test_android_sticks.py` simuliert ein Pixel 7, blockiert WebGL beim ersten Aufruf und prüft die Sammlung, den Neustart, beide Sticks und Mehrfinger-Gesten.
+
+Die Tests verwenden eine reduzierte Pixeldichte für Software-Rendering. Für längere Wege startet die Figur an definierten Positionen. Die Bewegung erfolgt in festen Schritten mit der Kollisionslogik der Anwendung. Die Tests messen keine Bildrate.
+
+Für Einzeltests bei laufendem `pnpm dev` eines der beiden Skripte mit `.venv/bin/python` starten. Die Standardadresse ist `http://127.0.0.1:4173/`. Mit `GALLERY_URL` lässt sich beim Einzeltest ein anderer Build einschliesslich Basispfad prüfen. Mit `BROWSER_CHANNEL=msedge pnpm test:browser` läuft die Suite in einem lokal installierten Edge.
 
 Der [Versionsvergleich](DEPLOYMENT.md#versionsvergleich) läuft mit `pnpm check:deployments`.
