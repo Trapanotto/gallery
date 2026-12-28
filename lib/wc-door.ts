@@ -1,3 +1,4 @@
+import { assetUrl } from './assets.ts';
 import {createWCFlush} from './wc-flush.ts';
 import * as THREE from 'three';
 
@@ -37,8 +38,8 @@ export function createWCDoor(){
  else if(action==='sink'){sinkOn=!sinkOn;sinkWater.forEach(o=>o.visible=sinkOn);}
  else if(action==='lid')lidTarget=lidTarget===0?-Math.PI*(98/180):0;
  else if(action==='flush'){if(flushEffect&&!flushEffect.start())return;
- const audio=new AudioContext();const buffer=audio.createBuffer(1,audio.sampleRate*2.8,audio.sampleRate);const data=buffer.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*.22;
- const source=audio.createBufferSource();source.buffer=buffer;const filter=audio.createBiquadFilter();filter.type='lowpass';filter.frequency.setValueAtTime(1700,audio.currentTime);filter.frequency.exponentialRampToValueAtTime(180,audio.currentTime+2.7);const gain=audio.createGain();gain.gain.setValueAtTime(.35,audio.currentTime);gain.gain.exponentialRampToValueAtTime(.001,audio.currentTime+2.8);source.connect(filter).connect(gain).connect(audio.destination);source.start();source.onended=()=>{void audio.close();};
+ void new Audio(assetUrl('audio/flush.mp3')).play().catch(() => {});
+
 }
 
  },

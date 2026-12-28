@@ -1011,7 +1011,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
             setAudioOn(false);
           } else {
             audio.enable();
-            setAudioOn(true);
+            setAudioOn(audio.isEnabled());
           }
         };
 
