@@ -2,6 +2,7 @@ import json
 import os
 import re
 
+from entry_budget import check_entry_budget
 from playwright.sync_api import sync_playwright
 
 with sync_playwright() as p:
@@ -42,10 +43,17 @@ with sync_playwright() as p:
         works.first.tap()
     popup.value.wait_for_function("document.images[0]?.naturalWidth > 0")
     popup.value.close()
+    # Retry should count the complete entry bundle, even after the 2D fallback.
+    cdp = context.new_cdp_session(page)
+    cdp.send("Network.enable")
+    cdp.send("Network.setCacheDisabled", {"cacheDisabled": True})
     page.get_by_role("button", name=re.compile("Erneut versuchen", re.IGNORECASE)).tap()
-    page.get_by_role(
+    entry = page.get_by_role(
         "button", name=re.compile("Kunsthalle betreten", re.IGNORECASE)
-    ).tap(timeout=300000)
+    )
+    entry.wait_for(timeout=300000)
+    check_entry_budget(page)
+    entry.tap(timeout=300000)
     page.locator(".analog-stick").nth(1).wait_for()
     print("PASS: WebGL fallback, 200 works, full image, retry and entry", flush=True)
     assert page.evaluate("document.pointerLockElement === null")
@@ -54,7 +62,6 @@ with sync_playwright() as p:
     sticks = page.locator(".analog-stick")
     boxes = [sticks.nth(i).bounding_box() for i in range(2)]
     print("boxes", json.dumps(boxes), flush=True)
-    cdp = context.new_cdp_session(page)
 
     def touch(kind, points):
         cdp.send(

@@ -41,7 +41,7 @@ export function createPavilion(outdoor: OutdoorUniforms, compact: boolean) {
   const disposables: Array<{ dispose: () => void }> = [];
   const track = <T extends { dispose: () => void }>(o: T): T => { disposables.push(o); return o; };
 
-  const bake = track(textures.get('/landscape/pavilion.webp', { flipY: false, wrap: false, anisotropy: 1, priority: 2, fill: [90, 90, 90] }));
+  const bake = track(textures.get('/landscape/pavilion.webp', { flipY: false, wrap: false, anisotropy: 1, priority: 3, fill: [90, 90, 90] }));
   bake.generateMipmaps = false;
   bake.minFilter = THREE.LinearFilter;
   const shared = {

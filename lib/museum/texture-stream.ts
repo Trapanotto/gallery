@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { assetUrl } from '../assets.ts';
+import type { QualityPreset } from './architecture-spec.ts';
+import mobileAssets from './mobile-assets.json';
 import manifest from './texture-manifest.json';
 
 export interface StreamOptions {
@@ -31,9 +33,10 @@ const MANIFEST = manifest as unknown as Record<string, { fill: [number, number, 
 // Surfaces around the entrance block the loading bar; everything else follows.
 const PRIORITY: Array<[RegExp, number]> = [
   [/^(travertine|valser_slab|micro|brushed)_/, 0],
-  [/^(plaster|parquet|basalt_tile|basalt_wall|valser_mono|concrete)_/, 1],
+  [/^(plaster_albedo|parquet_albedo|basalt_tile_|basalt_wall_|valser_mono_)/, 1],
+  [/^(plaster|parquet|concrete|oak|birch|slate|limewash|jura)_/, 2],
 ];
-const defaultPriority = (path: string) => PRIORITY.find(([re]) => re.test(path))?.[1] ?? 2;
+const defaultPriority = (path: string) => PRIORITY.find(([re]) => re.test(path))?.[1] ?? 3;
 
 /**
  * A request or decode that never answers must not keep its place in the queue for good. Only time
@@ -88,16 +91,49 @@ export class TextureStream {
   private renderer: THREE.WebGLRenderer | null = null;
   private maxAnisotropy = 8;
   private compact = false;
-  private folder = '2k';
+  private quality: QualityPreset = 'high';
   private concurrency = 6;
   private started = false;
+  private entered = false;
+  private maxPriority = 1;
+  private mobile = false;
+  private uploadMs = 0;
 
-  configure(renderer: THREE.WebGLRenderer, compact: boolean, maxAnisotropy: number): void {
+  get uploadTime(): number { return this.uploadMs; }
+
+  // Read back the same decoded bitmap for CPU placement and the terrain shader.
+  ready(path: string, flipY: boolean): Promise<ImageBitmap> {
+    const entry = this.entries.get(`${path}|${flipY}`);
+    if (!entry) return Promise.reject(new Error(`Unknown texture: ${path}`));
+    return new Promise((resolve, reject) => {
+      const finish = () => entry.state === 'done' ? resolve(entry.source.image as ImageBitmap) : reject(new Error(path));
+      if (entry.state === 'done' || entry.state === 'failed') finish();
+      else entry.onReady.push(finish);
+    });
+  }
+
+  warmInterior(): void {
+    if (this.maxPriority > 1) return;
+    this.maxPriority = 2;
+    this.concurrency = 2;
+    this.schedule();
+  }
+
+  enter(): void {
+    if (this.entered) return;
+    this.entered = true;
+    this.maxPriority = Infinity;
+    this.concurrency = this.mobile ? 2 : 4;
+    this.schedule();
+  }
+
+  configure(renderer: THREE.WebGLRenderer, quality: QualityPreset, maxAnisotropy: number): void {
+    this.quality = quality;
+    this.mobile = quality === 'mobile';
     this.renderer = renderer;
-    this.compact = compact;
-    this.folder = compact ? '1k' : '2k';
+    this.compact = this.mobile || quality === 'standard';
     this.maxAnisotropy = Math.min(maxAnisotropy, renderer.capabilities.getMaxAnisotropy());
-    this.concurrency = compact ? 4 : 8;
+    this.concurrency = this.compact ? 4 : 8;
     this.started = false;
   }
 
@@ -111,9 +147,9 @@ export class TextureStream {
       const source = new THREE.Texture(new ImageData(new Uint8ClampedArray([r, g, b, a]), 1, 1) as unknown as HTMLImageElement);
       entry = { path, source, users: [], flipY, priority: options.priority ?? defaultPriority(path), state: 'queued', onReady: [] };
       this.entries.set(key, entry);
-      if (this.started) this.schedule();
     }
     entry.priority = Math.min(entry.priority, options.priority ?? defaultPriority(path));
+    if (this.started && entry.state === 'queued') this.schedule();
     const tex = new THREE.Texture();
     tex.source = entry.source.source;
     tex.name = path;
@@ -143,9 +179,11 @@ export class TextureStream {
   }
 
   private schedule(): void {
-    while (this.loading < this.concurrency) {
+    // Bound the decoded backlog on slow GPUs as well as simultaneous downloads.
+    while (this.loading < this.concurrency && this.uploads.length < this.concurrency) {
       let next: Entry | null = null;
       for (const e of this.entries.values()) {
+        if (e.priority > this.maxPriority) continue;
         if (e.state === 'queued' && (!next || e.priority < next.priority)) next = e;
       }
       if (!next) return;
@@ -157,7 +195,11 @@ export class TextureStream {
     entry.state = 'loading';
     this.loading++;
     try {
-      const url = entry.path.startsWith('/') ? entry.path : `/tex/${this.compact && entry.path.endsWith('_arm') ? '512' : MANIFEST[entry.path]?.large ? this.folder : '1k'}/${entry.path}.webp`;
+      const small = (this.compact && entry.path.endsWith('_arm')) || (this.mobile && mobileAssets.textures.includes(entry.path));
+      // Reserve 2K for close-up colour and entrance surfaces. Full art is unaffected.
+      const detail = this.quality === 'ultra' || (this.quality === 'high' && (entry.priority === 0 || entry.path.endsWith('_albedo')));
+      const size = small ? '512' : detail && MANIFEST[entry.path]?.large ? '2k' : '1k';
+      const url = entry.path.startsWith('/') ? entry.path : `/tex/${size}/${entry.path}.webp`;
       entry.bitmap = await decode(url, entry.flipY);
       entry.state = 'decoded';
       this.uploads.push(entry);
@@ -222,7 +264,16 @@ export class TextureStream {
 
   /** Call once per frame. Uploads for a few milliseconds, always at least one texture. */
   pump(milliseconds = 3): void {
-    const end = performance.now() + milliseconds;
+    if (!this.uploads.length && !this.single.length && !this.paintings.length) return;
+    const start = performance.now();
+    try {
+      this.pumpUntil(start + milliseconds);
+    } finally {
+      this.uploadMs += performance.now() - start;
+    }
+  }
+
+  private pumpUntil(end: number): void {
     do {
       const next = this.paintings.shift() ?? (this.uploads.length === 0 ? this.single.shift() : undefined);
       if (next) {
@@ -252,8 +303,11 @@ export class TextureStream {
           src.dataReady = false;
         }
         next.resolve(next.tex);
-      } else if (this.uploads.length > 0) this.uploadNext();
-      else return;
+      } else if (this.uploads.length > 0) {
+        this.uploadNext();
+        // A driver may defer the expensive part of mip generation past initTexture.
+        if (this.entered) return;
+      } else return;
     } while (performance.now() < end);
   }
 
@@ -277,6 +331,7 @@ export class TextureStream {
       }
       entry.bitmap = undefined;
       this.finish(entry, 'done');
+      this.schedule();
     }
   }
 
@@ -295,6 +350,9 @@ export class TextureStream {
   }
 
   reset(): void {
+    this.uploadMs = 0;
+    this.entered = false;
+    this.maxPriority = 1;
     this.entries.clear();
     this.uploads.length = 0;
     this.single.length = 0;

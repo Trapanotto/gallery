@@ -63,12 +63,12 @@ import { buildMuseumArchitecture } from '@/lib/museum/builder';
 import { buildArtworksAndSculptures, loadArtManifest, type ArtItem } from '@/lib/museum/artworks';
 import { createLightingSystem, type PhotoParams, type AAAPipelineStats } from '@/lib/museum/lighting';
 import { createMuseumAudio } from '@/lib/museum/audio';
-import { TIER_PROFILES, QUALITY_ORDER, detectBrowserQualityPreset } from '@/lib/museum/device-profile';
+import { TIER_PROFILES, QUALITY_ORDER, detectBrowserQualityPreset, nextResolutionScale } from '@/lib/museum/device-profile';
 import { assetUrl } from '@/lib/assets';
 import { installFastLights } from '@/lib/museum/fast-lights';
 import { installSceneWatch } from '@/lib/museum/still-matrices';
 import { textures } from '@/lib/museum/texture-stream';
-import { releaseModels, resetModels } from '@/lib/museum/ph-models';
+import { updateModels, resetModels } from '@/lib/museum/ph-models';
 
 installFastLights();
 installSceneWatch();
@@ -390,6 +390,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
     fpsWindowSec: 0,
     fpsWindowFrames: 0,
     lowFpsStrikes: 0,
+    fastWindows: 0,
     currentZoneId: 'entry',
     nearbyArtId: null as string | null,
     nearbyInteractId: null as string | null,
@@ -628,6 +629,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
     let copiesTimer = 0;
     let lighting: ReturnType<typeof createLightingSystem> | null = null;
     let shadersReady = false;
+    let entranceReadyAt = Infinity;
     let depot: Depot | null = null;
     let cabinetRoom: Cabinet | null = null;
     let liftBusy = false;
@@ -689,6 +691,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
       const st = stateRef.current, pause = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
       st.keys.clear();
       st.sitting = null;
+      st.fastWindows = 0;
       st.fpsWindowSec = 0;
       st.fpsWindowFrames = 0;
       st.lowFpsStrikes = 0;
@@ -789,7 +792,6 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
       }
     };
     const fontsReady = museumFonts();
-    resetModels();
     textures.reset();
     void loadArtManifest().catch(() => {}); // awaited again when building the exhibition
     void loadHeightField().catch(() => {}); // awaited below
@@ -798,9 +800,11 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
       const tStart = performance.now();
       try {
         const detectedQuality = detectBrowserQualityPreset(renderer);
+        const mobile = detectedQuality === 'mobile';
+        resetModels(mobile);
         stateRef.current.quality = detectedQuality;
         setQuality(detectedQuality);
-        textures.configure(renderer, detectedQuality === 'mobile' || detectedQuality === 'standard', TIER_PROFILES[detectedQuality].maxAnisotropy);
+        textures.configure(renderer, detectedQuality, TIER_PROFILES[detectedQuality].maxAnisotropy);
         report(12, 'Materialien werden geladen');
         await yieldUI();
         mats = createMaterialLibrary(renderer);
@@ -929,7 +933,10 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         // Shaders and entrance textures finish side by side; both feed the bar.
         let shaderShare = 0;
         const showShare = () => report(50 + shaderShare * 24 + textures.progress() * 24, 'Licht und Oberflächen');
-        const compiled = lighting.precompile((f) => { shaderShare = f; showShare(); });
+        const compileStart = performance.now();
+        const compiled = lighting.precompile((f) => { shaderShare = f; showShare(); }).then(() => {
+          performance.measure('gallery:shader-precompile', { start: compileStart });
+        });
         const textureDeadline = performance.now() + 12000;
         while (!disposed && textures.progress() < 1 && performance.now() < textureDeadline) {
           showShare();
@@ -941,6 +948,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         await yieldUI();
         lighting.render(); // warms the post-processing chain behind the curtain
         shadersReady = true;
+        entranceReadyAt = performance.now();
         // While the visitor reads the welcome, the rooms beyond are drawn once, unseen
         void (async () => {
           for (const [x, y, z] of [[0, 1.7, 6], [-26, 1.7, 3], [26, 1.7, 3], [-44, 1.7, -20], [44, 1.7, -20], [0, 7.3, -24], [-36, 7.3, -22], [36, 7.3, -22], [0, 1.7, -42]]) {
@@ -1066,6 +1074,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
           arch?.forceReflectorsRefresh();
           env?.forceLakeReflectorRefresh();
           lighting?.resetTemporalHistory();
+          st.fastWindows = 0;
           st.fpsWindowSec = 0;
           st.fpsWindowFrames = 0;
           st.lowFpsStrikes = 0;
@@ -1283,8 +1292,8 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         stateRef.current.loadMs = performance.now() - tStart;
         report(100, 'Bereit');
         setReady(true);
-        const readyLighting = lighting;
-        releaseModels((root) => readyLighting.prepareModel(root));
+        performance.measure('gallery:startup', { start: tStart });
+        performance.measure('gallery:texture-upload-cpu', { start: 0, duration: textures.uploadTime });
       } catch (e) {
         console.error(e);
         if (!disposed) setError('Die Ausstellung konnte nicht vollständig geladen werden. Prüfe deine Internetverbindung und versuche es erneut.');
@@ -2007,7 +2016,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
       const dt = Math.min(rawDt, 0.05);
       lastNow = now;
       const st = stateRef.current;
-      textures.pump();
+      textures.pump(st.entered && st.quality === 'mobile' ? 1.5 : 3);
       st.simTime += dt;
       advancePlayer(dt);
 
@@ -2038,10 +2047,12 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
           const avgFps = st.fpsWindowFrames / st.fpsWindowSec;
           st.fpsWindowSec = 0;
           st.fpsWindowFrames = 0;
-          const minScale = st.quality === 'mobile' ? 0.58 : 0.7;
-          if (avgFps < 48 && resolutionScale > minScale) {
-            // Fewer pixels first: far less visible than losing a whole effect
-            resolutionScale = Math.max(minScale, resolutionScale * (avgFps < 34 ? 0.82 : 0.91));
+          st.fastWindows = avgFps >= 56 && resolutionScale < 1 ? st.fastWindows + 1 : 0;
+          const nextScale = nextResolutionScale(st.quality, resolutionScale, avgFps, st.fastWindows);
+          if (nextScale !== resolutionScale) {
+            resolutionScale = nextScale;
+            st.fastWindows = 0;
+            st.lowFpsStrikes = 0;
             lighting?.setResolutionScale(resolutionScale);
           } else if (avgFps < 24) {
             st.lowFpsStrikes += 1;
@@ -2061,7 +2072,15 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         }
       }
       artworksSys?.updateAnimations(st.simTime);
-      if (shadersReady) artworksSys?.updateProgressiveTextures(camera.position, stateRef.current.yaw);
+      const visiting = st.entered || st.manualCam;
+      if (shadersReady && lighting && !isBelow(camera.position.y) && (visiting || now - entranceReadyAt > 500)) {
+        updateModels(camera, lighting.prepareModel);
+      }
+      if (!visiting && now - entranceReadyAt > 900) textures.warmInterior();
+      if (shadersReady && visiting) {
+        textures.enter();
+        artworksSys?.updateProgressiveTextures(camera.position, st.yaw);
+      }
       audio.update(camera.position.x, camera.position.y, camera.position.z, dt);
 
       // Unified crosshair interaction detection (WC/Vault/Doors, Catalogs, Benches, Artworks)

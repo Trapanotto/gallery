@@ -4,6 +4,7 @@ import os
 import re
 from pathlib import Path
 
+from entry_budget import check_entry_budget
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -41,6 +42,7 @@ def exhibition(page):
         "button", name=re.compile("Kunsthalle betreten", re.IGNORECASE)
     )
     entry.wait_for(timeout=300000)
+    check_entry_budget(page)
     entry.click(timeout=300000)
     page.wait_for_function("window.__MUSEUM_DEBUG__.getStats().entered")
     assert stats(page)["loadedArt"]["total"] == 200

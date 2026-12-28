@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { ModelStream, modelAreas } from './model-stream.ts';
+import assets from './mobile-assets.json';
 import { assetUrl } from '../assets.ts';
 
 const loader = new GLTFLoader();
@@ -9,10 +11,8 @@ let activeMaxAniso = 8;
 let pendingCount = 0;
 let loadedCount = 0;
 let failedCount = 0;
-let openGate: () => void = () => {};
-let gate = new Promise<void>((r) => { openGate = r; });
-let active = 0;
-const waiting: Array<() => void> = [];
+let stream = new ModelStream(3);
+let useMobileAssets = false;
 let prepare: ((root: THREE.Object3D) => Promise<void>) | null = null;
 
 /** Keeps anisotropy on studio-scanned decor textures within the active tier budget. */
@@ -44,30 +44,22 @@ export function setPHMaxAnisotropy(n: number): void {
   }
 }
 
-/** Models are décor: none is fetched until the visitor can walk in. */
-export function releaseModels(prepareModel: (root: THREE.Object3D) => Promise<void>): void {
-  prepare = prepareModel;
-  openGate();
-}
-
-export function resetModels(): void {
+export function resetModels(mobile: boolean): void {
   cache.clear();
   preparedCache.clear();
-  gate = new Promise<void>((r) => { openGate = r; });
+  pendingCount = loadedCount = failedCount = 0;
+  stream = new ModelStream(mobile ? 2 : 3);
+  useMobileAssets = mobile;
   prepare = null;
 }
 
-/** Runs a model download behind the gate, three at a time. */
-export async function queueModel<T>(task: () => Promise<T>): Promise<T> {
-  await gate;
-  if (active >= 3) await new Promise<void>((r) => waiting.push(r));
-  active++;
-  try {
-    return await task();
-  } finally {
-    active--;
-    waiting.shift()?.();
-  }
+export function updateModels(camera: THREE.Camera, prepareModel: (root: THREE.Object3D) => Promise<void>): void {
+  prepare = prepareModel;
+  stream.update(camera.position.x, camera.position.z, camera.rotation.y);
+}
+
+export function queueModel<T>(task: () => Promise<T>, x: number, z: number): Promise<T> {
+  return stream.queue(task, [[x, z, 38]]);
 }
 
 /** Compiles shaders and uploads textures before the model becomes visible. */
@@ -103,7 +95,8 @@ export function loadPHModel(
 ): Promise<THREE.Group> {
   if (!cache.has(id)) {
     pendingCount++;
-    const p = queueModel(() => loader.loadAsync(assetUrl(`/models/ph/${id}.glb`))).then(
+    const dir = useMobileAssets && assets.models.includes(id) ? 'mobile/' : '';
+    const p = stream.queue(() => loader.loadAsync(assetUrl(`/models/ph/${dir}${id}.glb`)), modelAreas(id)).then(
       (gltf) => {
         pendingCount--;
         loadedCount++;

@@ -670,7 +670,7 @@ export async function buildArtworksAndSculptures(
       }
       // Non-blocking background streaming: ZERO splash-screen stall!
       const { url } = spec;
-      queueModel(() => loader.loadAsync(assetUrl(url)))
+      queueModel(() => loader.loadAsync(assetUrl(url)), spec.x, spec.z)
         .then(async (gltf) => {
           mergeStatic(gltf.scene).forEach((g) => disposables.push(g)); // the clock and the wheel come in a hundred parts each
           await prepareModel(gltf.scene);
@@ -706,20 +706,21 @@ export async function buildArtworksAndSculptures(
   const retryAt = new Map<string, number>(); // failed pictures wait before the next attempt
   let thumbsCount = 0;
   let fullCount = 0;
+  let pendingFull = 0;
   let failed = 0;
   let lastError = '';
   let throttleMs = 140;
   let artDirty = true;
   const lastStreamPos = new THREE.Vector3(1e5, 0, 0);
   let lastStreamYaw = 0;
-  const candidates = paintings.map((mp) => ({ mp, dist: 0, rank: 0, facing: 0 }));
+  const candidates = paintings.map((mp) => ({ mp, dist: 0, rank: 0, facing: 0, visible: false }));
   const loadedFull: Array<{ mp: MountedPainting; dist: number }> = [];
 
   const loadTextureForPainting = (mp: MountedPainting, target: 'thumb' | 'full') => {
     const key = `${mp.art.id}:${target}`;
     if (pendingSet.has(key)) return;
     if (target === 'thumb' && mp.loadedLevel !== 'none') return;
-    if (target === 'full' && mp.loadedLevel === 'full') return;
+    if (target === 'full' && (mp.loadedLevel === 'full' || fullCount + pendingFull >= maxFullCached)) return;
     if (performance.now() < (retryAt.get(key) ?? 0)) {
       // The large picture did not work: the small one is far better than none
       if (target === 'full') loadTextureForPainting(mp, 'thumb');
@@ -728,12 +729,14 @@ export async function buildArtworksAndSculptures(
 
     const url = target === 'thumb' && mp.art.thumb ? mp.art.thumb : mp.art.src;
     pendingSet.add(key);
+    if (target === 'full') pendingFull++;
     inFlight++;
 
     textures.load(url, { srgb: true, anisotropy: target === 'full' ? activeAniso : Math.min(4, activeAniso) }).then(
       (tex) => {
         inFlight--;
         pendingSet.delete(key);
+        if (target === 'full') pendingFull--;
         artDirty = true;
         if (target === 'thumb' && mp.loadedLevel === 'full') {
           tex.dispose();
@@ -753,6 +756,7 @@ export async function buildArtworksAndSculptures(
         failed++;
         lastError = String(error);
         pendingSet.delete(key);
+        if (target === 'full') pendingFull--;
         artDirty = true;
         retryAt.set(key, performance.now() + (target === 'full' ? 20000 : 3000));
       },
@@ -780,7 +784,7 @@ export async function buildArtworksAndSculptures(
   const updateProgressiveTextures = (playerPos: THREE.Vector3, yaw = 0, force = false) => {
     const now = performance.now();
     advanceDissolves(now);
-    const initialSettled = thumbsCount + fullCount >= 18 || (inFlight === 0 && thumbsCount + fullCount > 0);
+    const initialSettled = thumbsCount + fullCount >= 18 || inFlight === 0;
     if (!force && initialSettled && now - lastUpdateMs < throttleMs) return;
     if (!force && initialSettled && !artDirty && inFlight === 0 && playerPos.distanceToSquared(lastStreamPos) < 0.12 && Math.abs(yaw - lastStreamYaw) < 0.08) {
       lastUpdateMs = now;
@@ -802,20 +806,30 @@ export async function buildArtworksAndSculptures(
       const dist = Math.hypot(dx, dy * 1.8, dz);
       // What the visitor is looking at comes first
       const facing = (sinY * dx + cosY * dz) / Math.max(0.5, Math.hypot(dx, dz));
+      // Match portal and wing culling. Keep the nearest images warm around corners.
+      c.visible = !!c.mp.mesh.parent?.visible && (c.mp.mesh.visible || dist < 14);
       c.dist = dist;
       c.facing = facing;
-      c.rank = dist * (facing > 0.55 ? 1 : facing > 0 ? 1.7 : 3);
+      c.rank = c.visible ? dist * (facing > 0.55 ? 1 : facing > 0 ? 1.7 : 3) : Infinity;
     }
     candidates.sort((a, b) => a.rank - b.rank);
 
-    // Every picture of the room gets its small file before any gets its large one
-    for (const { mp, dist } of candidates) {
-      if (inFlight >= maxConcurrent * 1.5) break;
+    // Reserve a slot for close-up detail before fetching the rest of a large room.
+    for (const { mp, dist, visible, facing } of candidates) {
+      if (!visible || inFlight >= maxConcurrent) break;
+      if (dist < fullResDist && facing > 0.25 && mp.loadedLevel === 'thumb') {
+        loadTextureForPainting(mp, 'full');
+        break;
+      }
+    }
+    // Every picture of the room gets its small file before distant rooms.
+    for (const { mp, dist, visible } of candidates) {
+      if (!visible || inFlight >= maxConcurrent) break;
       if (dist < 34 && mp.loadedLevel === 'none') loadTextureForPainting(mp, 'thumb');
     }
     for (let idx = 0; idx < candidates.length; idx++) {
       const { mp, dist, facing } = candidates[idx];
-      if (inFlight >= maxConcurrent) break;
+      if (!candidates[idx].visible || inFlight >= maxConcurrent) break;
       if (dist > thumbDist) continue;
       if (mp.loadedLevel === 'none') {
         // The small file first, always: near paintings must not wait as smears for the large one
@@ -823,7 +837,7 @@ export async function buildArtworksAndSculptures(
         if (idx < 4 && dist < Math.min(15, fullResDist) && facing > 0.25 && fullCount < maxFullCached && inFlight < maxConcurrent) {
           loadTextureForPainting(mp, 'full');
         }
-      } else if (mp.loadedLevel === 'thumb' && dist < fullResDist && fullCount < maxFullCached) {
+      } else if (mp.loadedLevel === 'thumb' && dist < fullResDist && (facing > 0 || dist < 4)) {
         loadTextureForPainting(mp, 'full');
       }
     }

@@ -25,10 +25,10 @@ pnpm build:pages
 
 ## Quellcode und Assets
 
-- `app/page.tsx`: Szene, Bewegung, Gemälde und Vorladen bis zwei Räume voraus.
+- `app/page.tsx`: Szene, Bewegung, Gemälde und Vorladen nach Sichtbarkeit und Entfernung.
 - `lib/`: Architektur, Reflexionen, WC-Interaktionen und räumliches Geometrie-Batching.
 - `lib/museum/landscape.ts`, `water.ts`, `outdoor-shading.ts`: Gelände, Wald, Wiese, See und Himmel mit gemeinsamem Licht.
-- `lib/museum/texture-stream.ts`: lädt Texturen erst klein (`public/tex/1k`), dann nach Bedarf gross (`public/tex/2k`).
+- `lib/museum/texture-stream.ts`: wählt je nach Startprofil und Oberfläche 512-, 1K- oder 2K-Texturen und verteilt die Uploads über mehrere Frames.
 - `public/art/`, `public/models/`, `public/tex/`, `public/landscape/`: alle ausgelieferten Projektinhalte.
 - `tools/bake/`: erzeugt Gelände, Bäume und Oberflächen (`node tools/bake/run.mjs <Ziel> <Aufgabe>`, `terrain.mjs`, `detail.mjs`, `finishes.mjs`).
 - `tools/build_textures.mjs`, `tools/build_thumbs.mjs`: verkleinern die Quellen aus `tools/textures/` und die Gemälde-Vorschauen; beide brauchen `ffmpeg`.
@@ -64,3 +64,42 @@ Die Tests verwenden eine reduzierte Pixeldichte für Software-Rendering. Für l�
 Für Einzeltests bei laufendem `pnpm dev` eines der beiden Skripte mit `.venv/bin/python` starten. Die Standardadresse ist `http://127.0.0.1:4173/`. Mit `GALLERY_URL` lässt sich beim Einzeltest ein anderer Build einschliesslich Basispfad prüfen. Mit `BROWSER_CHANNEL=msedge pnpm test:browser` läuft die Suite in einem lokal installierten Edge.
 
 Der [Versionsvergleich](DEPLOYMENT.md#versionsvergleich) läuft mit `pnpm check:deployments`.
+
+## Ladezeit und Bildrate messen
+
+Nach der Playwright-Installation aus dem vorigen Abschnitt die lokale VPS-Version bauen und messen.
+
+```sh
+pnpm build:vps
+pnpm profile:gallery
+```
+
+Mit `BROWSER_CHANNEL=msedge` läuft die Messung in Edge. `GALLERY_BUILD` kann auf ein anderes VPS-Buildverzeichnis zeigen. Für Vergleiche denselben Browser, Rechner und Grafikmodus verwenden. Software-Rendering kann wesentlich länger dauern.
+
+Das Skript öffnet zwei frische Browserkontexte mit dem Pixel-7-Profil und einem Desktopfenster von 1280 × 720 Pixeln. Pro Profil erscheint eine JSON-Zeile.
+
+- `entryMs` misst die Zeit bis zum Eintrittsknopf im DOM. `entry`, `welcome` und `end` summieren die bis dahin fertig geladenen Ressourcen beim Erscheinen des Knopfs, drei Sekunden später und am Ende der Route. Gemessen wird `encodedBodySize` in Bytes auf dem lokalen Server ohne HTTP-Komprimierung. HTML, Header und externe Schriften sind ausgenommen.
+- `route` erfasst an Eingang, Lichthof, Terrasse und Vorplatz nach jeweils 600 ms Anlaufzeit 2,5 Sekunden lang die Bildrate und das 95. Perzentil der Framezeiten. Dreiecke und Zeichenaufrufe sind Momentaufnahmen des letzten Frames.
+- `marks` enthält die Startzeit der Szene, die Dauer der Shader-Vorbereitung und die kumulierte CPU-Zeit der Textur-Uploads beim Start. Diese Zeiten überschneiden sich. Sie messen keine GPU-Laufzeit.
+
+Die Browsertests prüfen vor dem Eintritt weniger als 10 MB, maximal einen Abruf der Geländemaske und das Zurückstellen entfernter Modelle. Die Zielwerte von fünf Sekunden bis zum Einstieg, 30 FPS mobil und 60 FPS am Desktop müssen auf Referenzgeräten mit realer Grafikbeschleunigung geprüft werden. Die Emulation nutzt die Hardware des Testrechners.
+
+### Mobile Dateien erneuern
+
+`node tools/build_mobile.mjs` erzeugt aus den Originalen die in `lib/museum/mobile-assets.json` festgelegten Modell- und Texturvarianten. Das Werkzeug ruft die im Skript versionierten Programme über `pnpm dlx` ab. Die abgeleiteten Dateien sind eingecheckt und werden beim Website-Build direkt übernommen. Die Auswahl der Dateien gilt für das beim Start erkannte Geräteprofil. Manuelle Grafikwechsel passen die Darstellung an, bereits geladene Modelle und Oberflächen bleiben erhalten.
+
+Für die sechs Normalmaps beansprucht WebP bei 512 Pixeln Breite insgesamt 364 kB. Ein lokaler Vergleich mit Basis Universal 1.16.4 und den Optionen `-ktx2 -mipmap -linear -uastc` ergab 1,74 MB zuzüglich der Decoderdateien. WebP bleibt für diese Karten die kleinere Downloadvariante. Ein möglicher Vorteil komprimierter GPU-Texturen beim Grafikspeicher wurde nicht gemessen.
+
+### Lokaler Vergleich mit dem Stand nach Phase 2
+
+Messung in Edge gegen zwei lokale VPS-Builds, jeweils mit frischem Browserkontext. Der Ausgangsstand ist `7ed9469`. Die Zahlen sind einzelne Messläufe. Insbesondere Zeit und Bildrate schwanken je nach Rechner und Auslastung.
+
+| Messpunkt | Pixel-7-Profil vorher | Pixel-7-Profil nachher | Desktop vorher | Desktop nachher |
+|---|---:|---:|---:|---:|
+| Bis zum Eintrittsknopf | 9,84 MB | 4,31 MB | 16,14 MB | 5,09 MB |
+| Nach weiteren 3 Sekunden | 17,04 MB | 6,52 MB | 29,36 MB | 8,26 MB |
+| Am Ende der Route | 22,67 MB | 15,05 MB | 41,18 MB | 22,32 MB |
+| Zeit bis zum Knopf | 1,21 s | 1,17 s | 1,46 s | 1,21 s |
+| Bildrate an den vier Messpunkten | 58,8–60,3 FPS | 58,8–60,2 FPS | 58,2–60,2 FPS | 54,0–60,1 FPS |
+
+Die Downloads sinken über die gesamte Route. Der direkte Sprung in den Lichthof und auf den Vorplatz belastet den Desktop beim Nachladen. Dort lagen die Bildraten in dieser Messung bei 55,8 und 54,0 FPS. Die Detailansicht verwendet weiterhin die vollständigen Gemälde. In der 3D-Szene lädt die Stufe High-End die volle Auflösung in Blickrichtung ab 14 Metern, Mittel ab 12 Metern.

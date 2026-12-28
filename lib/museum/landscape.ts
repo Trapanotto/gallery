@@ -24,11 +24,14 @@ async function pixels(url: string, size: number): Promise<Uint8ClampedArray> {
   const res = await fetch(assetUrl(url));
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   const bitmap = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  try { return readPixels(bitmap, size); } finally { bitmap.close(); }
+}
+
+function readPixels(bitmap: ImageBitmap, size: number): Uint8ClampedArray {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(bitmap, 0, 0, size, size);
-  bitmap.close();
   return ctx.getImageData(0, 0, size, size).data;
 }
 
@@ -898,8 +901,9 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
   };
   const plantForest = async () => {
     const n = 512;
-    const mask = await pixels('/landscape/cover.webp', n);
+    const cover = await textures.ready('/landscape/cover.webp', false);
     if (disposed) return;
+    const mask = readPixels(cover, n);
     interface Tree { x: number; y: number; z: number; s: number; kind: number; rot: number; shade: number; warm: number; d: number }
     const r = seeded(4021);
     const list: Tree[] = [];

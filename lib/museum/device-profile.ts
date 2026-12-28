@@ -110,8 +110,8 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     smallestDetail: 0.001,
     secondaryLights: true,
     maxAnisotropy: 8,
-    artConcurrency: 12,
-    artFullDist: 20,
+    artConcurrency: 8,
+    artFullDist: 14,
     maxFullArtTextures: 120,
     artThumbDist: 62,
     dustRatio: 1.0,
@@ -148,7 +148,7 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     secondaryLights: false,
     maxAnisotropy: 4,
     artConcurrency: 8,
-    artFullDist: 14,
+    artFullDist: 12,
     maxFullArtTextures: 64,
     artThumbDist: 62,
     dustRatio: 0.65,
@@ -266,4 +266,15 @@ export function detectBrowserQualityPreset(renderer: THREE.WebGLRenderer): Quali
     deviceMemory: nav?.deviceMemory,
     gpuRenderer,
   });
+}
+
+// A phone capped at 30 Hz should keep its native detail. Restore resolution only
+// after two sustained fast windows so isolated fast frames cannot cause oscillation.
+export function nextResolutionScale(quality: QualityPreset, scale: number, fps: number, fastWindows: number): number {
+  const mobile = quality === 'mobile';
+  if (fps < (mobile ? 29 : 48)) {
+    return Math.max(mobile ? 0.58 : 0.7, scale * (fps < (mobile ? 23 : 34) ? 0.82 : 0.91));
+  }
+  if (fastWindows >= 2 && fps >= 56) return Math.min(1, scale + 0.06);
+  return scale;
 }
