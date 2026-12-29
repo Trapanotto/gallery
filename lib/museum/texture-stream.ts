@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { assetUrl } from '../assets.ts';
 import type { QualityPreset } from './architecture-spec.ts';
-import mobileAssets from './mobile-assets.json';
-import manifest from './texture-manifest.json';
+import mobileAssets from './mobile-assets.json' with { type: 'json' };
+import manifest from './texture-manifest.json' with { type: 'json' };
 
 export interface StreamOptions {
   srgb?: boolean;
@@ -53,8 +53,8 @@ export const within = <T>(ms: number, job: Promise<T>, what: string, steps = 30)
   job.then(resolve, reject).finally(() => clearInterval(timer));
 });
 
-const decode = async (url: string, flipY: boolean): Promise<ImageBitmap> => {
-  const res = await fetch(assetUrl(url));
+const decode = async (url: string, flipY: boolean, signal: AbortSignal): Promise<ImageBitmap> => {
+  const res = await fetch(assetUrl(url), { signal });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return createImageBitmap(await res.blob(), {
     imageOrientation: flipY ? 'flipY' : 'none',
@@ -64,12 +64,19 @@ const decode = async (url: string, flipY: boolean): Promise<ImageBitmap> => {
 };
 
 let decodeHangs = false;
-const decodeImage = async (url: string): Promise<HTMLImageElement> => {
+const decodeImage = async (url: string, signal: AbortSignal): Promise<HTMLImageElement> => {
   const img = new Image();
   img.decoding = 'async';
   await new Promise<void>((resolve, reject) => {
+    const cancel = () => {
+      img.removeAttribute('src');
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', cancel, { once: true });
     img.onload = () => resolve();
     img.onerror = () => reject(new Error(`image ${url} failed`));
+    img.addEventListener('load', () => signal.removeEventListener('abort', cancel));
+    img.addEventListener('error', () => signal.removeEventListener('abort', cancel));
     img.src = assetUrl(url);
   });
   // Only a hint, onload already guarantees the pixels. Safari can leave it pending forever.
@@ -77,7 +84,7 @@ const decodeImage = async (url: string): Promise<HTMLImageElement> => {
   return img;
 };
 
-interface Upload { tex: THREE.Texture; extras?: THREE.Texture[]; resolve: (t: THREE.Texture) => void; reject?: (error: Error) => void }
+interface Upload { tex: THREE.Texture; extras?: THREE.Texture[]; resolve: (t: THREE.Texture) => void; reject: (error: Error) => void }
 
 /**
  * Streams every image texture. Materials get a usable 1×1 texture at once, so
@@ -85,6 +92,7 @@ interface Upload { tex: THREE.Texture; extras?: THREE.Texture[]; resolve: (t: TH
  * is uploaded per frame, which keeps walking smooth while details arrive.
  */
 export class TextureStream {
+  private controller = new AbortController();
   private entries = new Map<string, Entry>();
   private uploads: Entry[] = [];
   private loading = 0;
@@ -193,6 +201,7 @@ export class TextureStream {
 
   private async fetchEntry(entry: Entry): Promise<void> {
     entry.state = 'loading';
+    const { signal } = this.controller;
     this.loading++;
     try {
       const small = (this.compact && entry.path.endsWith('_arm')) || (this.mobile && mobileAssets.textures.includes(entry.path));
@@ -200,15 +209,20 @@ export class TextureStream {
       const detail = this.quality === 'ultra' || (this.quality === 'high' && (entry.priority === 0 || entry.path.endsWith('_albedo')));
       const size = small ? '512' : detail && MANIFEST[entry.path]?.large ? '2k' : '1k';
       const url = entry.path.startsWith('/') ? entry.path : `/tex/${size}/${entry.path}.webp`;
-      entry.bitmap = await decode(url, entry.flipY);
+      const bitmap = await decode(url, entry.flipY, signal);
+      if (signal.aborted) return bitmap.close();
+      entry.bitmap = bitmap;
       entry.state = 'decoded';
       this.uploads.push(entry);
     } catch (error) {
+      if (signal.aborted) return;
       console.warn(`texture ${entry.path} failed`, error);
       this.finish(entry, 'failed');
     } finally {
-      this.loading--;
-      this.schedule();
+      if (!signal.aborted) {
+        this.loading--;
+        this.schedule();
+      }
     }
   }
 
@@ -221,7 +235,17 @@ export class TextureStream {
   /** One-off texture (paintings): resolves after its upload; the bitmap is freed. */
   async load(url: string, options: { srgb?: boolean; anisotropy?: number } = {}): Promise<THREE.Texture> {
     // Phones upload a plain <img>: ImageBitmaps that are closed right after the upload are not safe on every mobile GPU driver
-    const tex = new THREE.Texture(await within(30000, this.compact ? decodeImage(url) : decode(url, true) as unknown as Promise<HTMLImageElement>, url));
+    const { signal } = this.controller;
+    const job = this.compact ? decodeImage(url, signal) : decode(url, true, signal);
+    const image = await within<HTMLImageElement | ImageBitmap>(30000, job, url).catch((error) => {
+      void job.then((late) => { if ('close' in late) late.close(); }, () => {});
+      throw error;
+    });
+    if (signal.aborted) {
+      if ('close' in image) image.close();
+      throw signal.reason;
+    }
+    const tex = new THREE.Texture(image as HTMLImageElement);
     tex.flipY = this.compact;
     tex.colorSpace = options.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     tex.anisotropy = Math.min(options.anisotropy ?? this.maxAnisotropy, this.maxAnisotropy);
@@ -235,7 +259,7 @@ export class TextureStream {
 
   /** Queues GPU uploads for textures that arrived inside a GLB. */
   upload(tex: THREE.Texture): Promise<THREE.Texture> {
-    return new Promise((resolve) => this.single.push({ tex, resolve }));
+    return new Promise((resolve, reject) => this.single.push({ tex, resolve, reject }));
   }
 
   /**
@@ -257,7 +281,7 @@ export class TextureStream {
     }
     const jobs: Array<Promise<THREE.Texture>> = [];
     for (const list of groups.values()) {
-      jobs.push(new Promise((resolve) => this.single.push({ tex: list[0], extras: list.slice(1), resolve })));
+      jobs.push(new Promise((resolve, reject) => this.single.push({ tex: list[0], extras: list.slice(1), resolve, reject })));
     }
     return Promise.all(jobs).then(() => {});
   }
@@ -275,7 +299,8 @@ export class TextureStream {
 
   private pumpUntil(end: number): void {
     do {
-      const next = this.paintings.shift() ?? (this.uploads.length === 0 ? this.single.shift() : undefined);
+      const painting = this.paintings.shift();
+      const next = painting ?? (this.uploads.length === 0 ? this.single.shift() : undefined);
       if (next) {
         this.renderer?.initTexture(next.tex);
         if (next.extras) {
@@ -288,7 +313,7 @@ export class TextureStream {
           const src = next.tex.source as { data: unknown; dataReady?: boolean };
           src.data = { width, height };
           src.dataReady = false;
-        } else if (next.reject && this.compact) {
+        } else if (painting && this.compact) {
           // Out of memory leaves an unusable black texture; keep the placeholder instead. Asking makes the
           // page wait for the graphics process, so only the few large pictures are asked about
           const gl = (next.tex.image as HTMLImageElement).width > 800 ? this.renderer?.getContext() : undefined;
@@ -350,6 +375,23 @@ export class TextureStream {
   }
 
   reset(): void {
+    const previous = this.controller;
+    previous.abort();
+    this.controller = new AbortController();
+    this.renderer = null;
+    this.loading = 0;
+    for (const entry of this.entries.values()) {
+      entry.bitmap?.close();
+      if (entry.state === 'done') (entry.source.image as ImageBitmap).close();
+      for (const user of [...entry.users]) user.dispose();
+      this.finish(entry, 'failed');
+    }
+    for (const pending of [...this.single, ...this.paintings]) {
+      (pending.tex.image as ImageBitmap | null)?.close?.();
+      pending.tex.dispose();
+      pending.extras?.forEach((tex) => tex.dispose());
+      pending.reject(previous.signal.reason);
+    }
     this.uploadMs = 0;
     this.entered = false;
     this.maxPriority = 1;

@@ -96,13 +96,16 @@ export function loadPHModel(
   if (!cache.has(id)) {
     pendingCount++;
     const dir = useMobileAssets && assets.models.includes(id) ? 'mobile/' : '';
+    const owner = stream;
     const p = stream.queue(() => loader.loadAsync(assetUrl(`/models/ph/${dir}${id}.glb`)), modelAreas(id)).then(
       (gltf) => {
+        if (owner !== stream) throw new DOMException('Scene disposed', 'AbortError');
         pendingCount--;
         loadedCount++;
         return gltf.scene;
       },
       (err) => {
+        if (owner !== stream) throw err;
         pendingCount--;
         failedCount++;
         throw err;

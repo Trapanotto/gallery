@@ -482,7 +482,7 @@ const DENSITY: Record<QualityPreset, { far: number; grass: number; reach: number
   ultra: { far: 1, grass: 1, reach: 46 },
   high: { far: 1, grass: 0.8, reach: 40 },
   standard: { far: 0.7, grass: 0.4, reach: 30 },
-  mobile: { far: 0.55, grass: 0.3, reach: 24 },
+  mobile: { far: 0.45, grass: 0.2, reach: 21 },
 };
 
 export function createLandscape({ field, compact, potted }: LandscapeOptions): Landscape {

@@ -678,6 +678,7 @@ export async function buildArtworksAndSculptures(
   let maxConcurrent = 12;
   let fullResDist = 20;
   let maxFullCached = 120;
+  let disposed = false;
   let thumbDist = 62; // one wing ahead
   let activeAniso = Math.min(8, aniso);
   const pendingSet = new Set<string>();
@@ -716,7 +717,7 @@ export async function buildArtworksAndSculptures(
         pendingSet.delete(key);
         if (target === 'full') pendingFull--;
         artDirty = true;
-        if (target === 'thumb' && mp.loadedLevel === 'full') {
+        if (disposed || (target === 'thumb' && mp.loadedLevel === 'full')) {
           tex.dispose();
           return;
         }
@@ -755,7 +756,8 @@ export async function buildArtworksAndSculptures(
       if (fullCount < maxFullCached || dist < fullResDist) break;
       mp.loadedLevel = 'none';
       fullCount = Math.max(0, fullCount - 1);
-      loadTextureForPainting(mp, 'thumb');
+      if (dist < thumbDist * 1.2 && inFlight < maxConcurrent) loadTextureForPainting(mp, 'thumb');
+      else show(mp.material, mp.swatch);
     }
   };
 
@@ -803,7 +805,7 @@ export async function buildArtworksAndSculptures(
     // Every picture of the room gets its small file before distant rooms.
     for (const { mp, dist, visible } of candidates) {
       if (!visible || inFlight >= maxConcurrent) break;
-      if (dist < 34 && mp.loadedLevel === 'none') loadTextureForPainting(mp, 'thumb');
+      if (dist < Math.min(34, thumbDist) && mp.loadedLevel === 'none') loadTextureForPainting(mp, 'thumb');
     }
     for (let idx = 0; idx < candidates.length; idx++) {
       const { mp, dist, facing } = candidates[idx];
@@ -914,6 +916,7 @@ export async function buildArtworksAndSculptures(
     },
     getLoadedStats: () => ({ thumbs: thumbsCount, full: fullCount, total: paintings.length, waiting: inFlight, failed, lastError }),
     dispose: () => {
+      disposed = true;
       for (const mp of paintings) {
         mp.material.map?.dispose();
         dissolves.get(mp.material)?.tPrev.value.dispose();

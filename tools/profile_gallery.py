@@ -16,8 +16,13 @@ class Quiet(SimpleHTTPRequestHandler):
             super().log_request(code, size)
 
 
-def profile(browser, url, device):
+def profile(browser, url, device, name):
     page = browser.new_page(**device)
+    if name == "laptop":
+        page.add_init_script("""{
+            Object.defineProperty(navigator, 'hardwareConcurrency', {get: () => 4});
+            Object.defineProperty(navigator, 'deviceMemory', {get: () => 4});
+        }""")
     page.set_default_timeout(300000)
     errors = []
     page.on(
@@ -63,8 +68,15 @@ def profile(browser, url, device):
             ['entrance',null,null], ['courtyard',[-26,0,-6],[-36,1.7,-6]],
             ['terrace',[0,0,-43],[0,1,-70]], ['plaza',[0,-0.6,30],[-10,1,43]]
         ]) {
+            const transition = performance.now();
             if (pos) debug.setPlayer(pos,look);
-            await delay(600);
+            let last = transition, worst = 0;
+            do {
+                await new Promise(requestAnimationFrame);
+                const now = performance.now();
+                worst = Math.max(worst, now - last);
+                last = now;
+            } while (last - transition < 600);
             const frames = [];
             const start = performance.now();
             let prev = start;
@@ -76,7 +88,9 @@ def profile(browser, url, device):
             } while (prev-start < 2500);
             const {drawCalls,triangles,quality} = debug.getStats();
             frames.sort((a,b)=>a-b);
-            route[label] = {fps:+(1000*frames.length/(prev-start)).toFixed(1),
+            const canvas = document.querySelector('.kh-viewport canvas');
+            route[label] = {transitionMaxMs: Math.round(worst), pixels: canvas.width*canvas.height,
+                fps:+(1000*frames.length/(prev-start)).toFixed(1),
                 p95ms: Math.round(frames[Math.floor(frames.length*.95)]), drawCalls,triangles,quality};
         }
         const models = performance.getEntriesByType('resource')
@@ -116,9 +130,13 @@ with (
     )
     for name, device in [
         ("mobile", p.devices["Pixel 7"]),
+        ("iphone", p.devices["iPhone 13"]),
+        ("laptop", {"viewport": {"width": 1366, "height": 768}, "device_scale_factor": 1.5}),
         ("desktop", {"viewport": {"width": 1280, "height": 720}}),
     ]:
-        result = profile(browser, f"http://127.0.0.1:{server.server_port}/", device)
+        if os.getenv("GALLERY_PROFILE", name) != name:
+            continue
+        result = profile(browser, f"http://127.0.0.1:{server.server_port}/", device, name)
         print(json.dumps({"device": name, **result}), flush=True)
     browser.close()
     server.shutdown()

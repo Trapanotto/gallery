@@ -65,7 +65,8 @@ import { buildMuseumArchitecture } from '@/lib/museum/builder';
 import { buildArtworksAndSculptures, loadArtManifest, type ArtItem } from '@/lib/museum/artworks';
 import { createLightingSystem, type PhotoParams, type AAAPipelineStats } from '@/lib/museum/lighting';
 import { createMuseumAudio } from '@/lib/museum/audio';
-import { TIER_PROFILES, QUALITY_ORDER, detectBrowserQualityPreset, nextResolutionScale } from '@/lib/museum/device-profile';
+import { FrameBudget, renderRatio } from '@/lib/museum/frame-budget';
+import { TIER_PROFILES, QUALITY_ORDER, detectBrowserQualityPreset } from '@/lib/museum/device-profile';
 import { assetUrl } from '@/lib/assets';
 import { installFastLights } from '@/lib/museum/fast-lights';
 import { installSceneWatch } from '@/lib/museum/still-matrices';
@@ -116,6 +117,7 @@ declare global {
         flying: boolean;
         loadMs: number;
         pointerLocked: boolean;
+        sceneFrames: number;
         drawCalls: number;
         triangles: number;
         loadedArt: { thumbs: number; full: number; total: number; waiting: number; failed: number; lastError: string };
@@ -410,10 +412,6 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
     weather: 'clear' as WeatherMode,
     quality: 'high' as QualityPreset,
     userSelectedQuality: false,
-    fpsWindowSec: 0,
-    fpsWindowFrames: 0,
-    lowFpsStrikes: 0,
-    fastWindows: 0,
     currentZoneId: 'entry',
     nearbyArtId: null as string | null,
     nearbyInteractId: null as string | null,
@@ -629,7 +627,9 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
     renderer.info.autoReset = false;
     // Reading program logs forces a synchronous link and defeats parallel compilation.
     renderer.debug.checkShaderErrors = import.meta.env.DEV;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    const detectedQuality = detectBrowserQualityPreset(renderer);
+    const budget = new FrameBudget();
+    renderer.setPixelRatio(renderRatio(detectedQuality, host.clientWidth, host.clientHeight, window.devicePixelRatio));
     renderer.setSize(host.clientWidth, host.clientHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.domElement.tabIndex = 0;
@@ -740,10 +740,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
       const st = stateRef.current, pause = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
       st.keys.clear();
       st.sitting = null;
-      st.fastWindows = 0;
-      st.fpsWindowSec = 0;
-      st.fpsWindowFrames = 0;
-      st.lowFpsStrikes = 0;
+      budget.reset();
       actionsRef.current.clearPrompt?.();
       setSittingActive(false);
       setLift({ shut: false, down });
@@ -848,7 +845,6 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
     const init = async () => {
       const tStart = performance.now();
       try {
-        const detectedQuality = detectBrowserQualityPreset(renderer);
         const mobile = detectedQuality === 'mobile';
         resetModels(mobile);
         stateRef.current.quality = detectedQuality;
@@ -1007,6 +1003,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         entranceReadyAt = performance.now();
         // While the visitor reads the welcome, the rooms beyond are drawn once, unseen
         void (async () => {
+          if (mobile) return;
           for (const [x, y, z] of [[0, 1.7, 6], [-26, 1.7, 3], [26, 1.7, 3], [-44, 1.7, -20], [44, 1.7, -20], [0, 7.3, -24], [-36, 7.3, -22], [36, 7.3, -22], [0, 1.7, -42]]) {
             await new Promise((r) => { setTimeout(r, stateRef.current.quality === 'mobile' ? 220 : 120); });
             if (disposed || stateRef.current.entered || stateRef.current.manualCam || !lighting) return;
@@ -1051,9 +1048,8 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         };
 
         actionsRef.current.setQuality = (q: QualityPreset) => {
-          if (stateRef.current.userSelectedQuality) resolutionScale = 1;
+          budget.reset(1);
           lighting?.setQuality(q);
-          if (resolutionScale !== 1) lighting?.setResolutionScale(resolutionScale);
           artworksSys?.setQualityTier(q);
         };
 
@@ -1130,10 +1126,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
           arch?.forceReflectorsRefresh();
           env?.forceLakeReflectorRefresh();
           lighting?.resetTemporalHistory();
-          st.fastWindows = 0;
-          st.fpsWindowSec = 0;
-          st.fpsWindowFrames = 0;
-          st.lowFpsStrikes = 0;
+          budget.reset();
           artworksSys?.updateProgressiveTextures(camera.position, st.yaw, true);
           setPlayer2D({ x: st.playerX, y: st.playerY, z: st.playerZ, yaw: st.yaw });
           const zInfo = getCurrentZone(st.playerX, st.playerY, st.playerZ);
@@ -1340,6 +1333,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
             flying: stateRef.current.flying,
             loadMs: Math.round(stateRef.current.loadMs),
             pointerLocked: document.pointerLockElement === renderer.domElement,
+            sceneFrames,
             drawCalls: renderer.info.render.calls,
             triangles: renderer.info.render.triangles,
             loadedArt: artworksSys?.getLoadedStats() ?? { thumbs: 0, full: 0, total: 200, waiting: 0, failed: 0, lastError: '' },
@@ -1827,7 +1821,8 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
     let lastHudYaw = 1e5;
     const playerFootPos = new THREE.Vector3();
 
-    let resolutionScale = 1;
+    let sceneFrames = 0;
+    let lastSceneFrame = -Infinity;
     let frameIndex = 0;
     let recoveryTimer: number | undefined;
     const onContextLost = (e: Event) => {
@@ -2085,11 +2080,21 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
       if (disposed) return;
       rafId = requestAnimationFrame(tick);
       if (recoveryTimer !== undefined) return;
+      const st = stateRef.current;
+      const covered = st.inspecting || st.minimap || st.search || st.catalogOpen;
+      // Drain pending uploads even while a dialog covers the canvas. Do not count
+      // deliberately skipped frames as GPU stalls or advance movement behind a dialog.
+      textures.pump(st.entered && st.quality === 'mobile' ? 1.5 : 3);
+      if (document.hidden || covered) {
+        budget.reset();
+        lastNow = now;
+        return;
+      }
+      if (shadersReady && !st.entered && !st.manualCam && now - lastSceneFrame < 100) return;
+      lastSceneFrame = now;
       const rawDt = Math.max(0.0001, (now - lastNow) / 1000);
       const dt = Math.min(rawDt, 0.05);
       lastNow = now;
-      const st = stateRef.current;
-      textures.pump(st.entered && st.quality === 'mobile' ? 1.5 : 3);
       st.simTime += dt;
       advancePlayer(dt);
 
@@ -2112,37 +2117,13 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
       cabinetRoom?.update(dt);
       showSurroundings();
 
-      // Gentle adaptive FPS guard (only when user hasn't manually pinned a tier!)
-      if (st.entered && !st.manualCam && !st.userSelectedQuality && !st.photoMode && !st.minimap && !st.search && !st.catalogOpen && !st.inspecting && !liftBusy && document.visibilityState === 'visible') {
-        st.fpsWindowSec += Math.min(rawDt, 0.5);
-        st.fpsWindowFrames += 1;
-        if (st.fpsWindowSec >= 2.5) {
-          const avgFps = st.fpsWindowFrames / st.fpsWindowSec;
-          st.fpsWindowSec = 0;
-          st.fpsWindowFrames = 0;
-          st.fastWindows = avgFps >= 56 && resolutionScale < 1 ? st.fastWindows + 1 : 0;
-          const nextScale = nextResolutionScale(st.quality, resolutionScale, avgFps, st.fastWindows);
-          if (nextScale !== resolutionScale) {
-            resolutionScale = nextScale;
-            st.fastWindows = 0;
-            st.lowFpsStrikes = 0;
-            lighting?.setResolutionScale(resolutionScale);
-          } else if (avgFps < 24) {
-            st.lowFpsStrikes += 1;
-            if (st.lowFpsStrikes >= 2) {
-              st.lowFpsStrikes = 0;
-              const curIdx = QUALITY_ORDER.indexOf(st.quality);
-              const nextTier = QUALITY_ORDER[Math.min(QUALITY_ORDER.length - 1, curIdx + 1)];
-              if (nextTier && nextTier !== st.quality) {
-                resolutionScale = 1;
-                applyQuality(nextTier, false);
-                showToast(`Grafik automatisch angepasst: ${TIER_PROFILES[nextTier].label}`);
-              }
-            }
-          } else {
-            st.lowFpsStrikes = 0;
-          }
-        }
+      if (st.entered && !st.manualCam && !st.userSelectedQuality && !st.photoMode && !liftBusy) {
+        const previous = budget.scale;
+        const lower = budget.sample(st.quality, rawDt);
+        if (lower) {
+          applyQuality(lower, false);
+          showToast(`Grafik automatisch angepasst: ${TIER_PROFILES[lower].label}`);
+        } else if (budget.scale !== previous) lighting?.setResolutionScale(budget.scale);
       }
       artworksSys?.updateAnimations(st.simTime);
       const visiting = st.entered || st.manualCam;
@@ -2252,7 +2233,10 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
       }
 
       renderer.info.reset();
-      if (shadersReady) lighting?.render();
+      if (shadersReady && lighting) {
+        lighting.render();
+        sceneFrames++;
+      }
     };
 
     rafId = requestAnimationFrame(tick);
@@ -2288,6 +2272,8 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
       depot?.dispose();
       cabinetRoom?.dispose();
       mats?.dispose();
+      resetModels(false);
+      textures.reset();
       renderer.dispose();
       renderer.domElement.remove();
     };

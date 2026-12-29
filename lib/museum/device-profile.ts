@@ -147,10 +147,10 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     smallestDetail: 0.002,
     secondaryLights: false,
     maxAnisotropy: 4,
-    artConcurrency: 8,
+    artConcurrency: 5,
     artFullDist: 12,
-    maxFullArtTextures: 64,
-    artThumbDist: 62,
+    maxFullArtTextures: 28,
+    artThumbDist: 42,
     dustRatio: 0.65,
     weatherRatio: 0.6,
     showPlazaButterflies: true,
@@ -158,8 +158,8 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
   mobile: {
     preset: 'mobile',
     label: 'Mobil',
-    maxDpr: 1.35,
-    shadowMapSize: 1536,
+    maxDpr: 1.2,
+    shadowMapSize: 1024,
     gtaoEnabled: false,
     gtaoScale: 0.4,
     gtaoSamples: 0,
@@ -181,13 +181,13 @@ export const TIER_PROFILES: Record<QualityPreset, TierProfile> = {
     lakeUpdateInterval: 4,
     lakeMirrorSize: 384,
     showMicroDecor: true,
-    smallestDetail: 0.003,
+    smallestDetail: 0.004,
     secondaryLights: false,
     maxAnisotropy: 2,
-    artConcurrency: 4,
+    artConcurrency: 3,
     artFullDist: 7,
-    maxFullArtTextures: 10,
-    artThumbDist: 34,
+    maxFullArtTextures: 8,
+    artThumbDist: 30,
     dustRatio: 0.25,
     weatherRatio: 0.25,
     showPlazaButterflies: false,
@@ -224,6 +224,12 @@ export function detectDevicePreset(hints: DeviceHints): QualityPreset {
   ) {
     return 'mobile';
   }
+
+  // Small integrated GPUs and CPU renderers cannot sustain the depth/temporal pipeline.
+  const lowMemory = (hints.deviceMemory ?? Infinity) <= 4;
+  const fewCores = (hints.hardwareConcurrency ?? Infinity) <= 4;
+  if ((lowMemory && fewCores) || /SwiftShader|llvmpipe|Intel.*(?:UHD|HD) Graphics|Microsoft Basic Render/i.test(gpu)
+    || (MID_RANGE_GPU_RE.test(gpu) && (lowMemory || fewCores))) return 'mobile';
 
   if (HIGH_END_GPU_RE.test(gpu)) {
     return 'high';

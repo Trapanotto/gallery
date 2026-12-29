@@ -36,8 +36,13 @@ jobs:
         run: pnpm typecheck
       - name: Run regression tests
         run: pnpm test
-      - name: Build gallery
-        run: pnpm build:pages
+      - name: Build both targets from the same revision
+        run: |
+          pnpm build:pages
+          pnpm build:vps
+          for target in dist-pages dist-vps; do
+            grep -Fq "name=\"gallery-revision\" content=\"$GITHUB_SHA\"" "$target/index.html"
+          done
       - name: Install browser test dependencies
         run: |
           python3 -m venv .venv
@@ -57,6 +62,8 @@ jobs:
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -68,3 +75,19 @@ jobs:
       - name: Deploy gallery
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  smoke:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify published revision, 2D collection and 3D entry
+        env:
+          GALLERY_URL: ${{ needs.deploy.outputs.page_url }}
+          GALLERY_REVISION: ${{ github.sha }}
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r tools/requirements-browser.txt
+          .venv/bin/python -m playwright install --with-deps --only-shell chromium
+          .venv/bin/python tools/test_live.py

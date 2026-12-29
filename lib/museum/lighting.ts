@@ -22,6 +22,7 @@ import { trimSmallThings } from './small-things.ts';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { assetUrl } from '../assets.ts';
 import type { LightingMood, QualityPreset, WeatherMode } from './architecture-spec.ts';
+import { renderRatio } from './frame-budget.ts';
 import { TIER_PROFILES } from './device-profile.ts';
 import {
   createSharedPbrMicroMaps,
@@ -620,6 +621,7 @@ export function createLightingSystem(
   };
 
   let currentPreset: QualityPreset = 'high';
+  let resolutionScale = 1;
   let currentMood: LightingMood = 'morning';
   let moodBaseExposure = 0.96;
   let photoExposure = 1;
@@ -713,7 +715,7 @@ export function createLightingSystem(
   const setQuality = (preset: QualityPreset) => {
     currentPreset = preset;
     const profile = TIER_PROFILES[preset];
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.maxDpr));
+    resolutionScale = 1;
 
     if (sunLight.shadow.mapSize.x !== profile.shadowMapSize) {
       sunLight.shadow.map?.dispose();
@@ -989,14 +991,15 @@ export function createLightingSystem(
   const resize = (rw: number, rh: number) => {
     const safeW = Math.max(1, Math.round(rw));
     const safeH = Math.max(1, Math.round(rh));
-    const dpr = renderer.getPixelRatio();
+    const dpr = renderRatio(currentPreset, safeW, safeH, window.devicePixelRatio, resolutionScale);
+    if (renderer.getPixelRatio() !== dpr) renderer.setPixelRatio(dpr);
     const pixW = Math.max(1, Math.floor(safeW * dpr));
     const pixH = Math.max(1, Math.floor(safeH * dpr));
     const profile = TIER_PROFILES[currentPreset];
     composer.renderTarget1.setSize(pixW, pixH);
     composer.renderTarget2.setSize(pixW, pixH);
     scenePass.setSize(scenePass.depthPipelineEnabled ? pixW : 4, scenePass.depthPipelineEnabled ? pixH : 4);
-    atmoPass.setSize(pixW, pixH);
+    atmoPass.setSize(atmoPass.enabled ? pixW : 2, atmoPass.enabled ? pixH : 2);
     taaPass.setSize(taaPass.enabled ? pixW : 2, taaPass.enabled ? pixH : 2);
     gtaoPass.setSize(
       profile.gtaoEnabled ? Math.max(2, Math.floor(pixW * profile.gtaoScale)) : 2,
@@ -1038,16 +1041,14 @@ export function createLightingSystem(
       hdriReady,
       taaEnabled: taaPass.enabled && taaPass.taaEnabled,
       contactShadowStrength: atmoPass.enabled ? Number(atmoPass.uniforms.uContactStrength.value) : 0,
-      atmosphericDepthEnabled: true,
+      atmosphericDepthEnabled: atmoPass.enabled,
       motionBlurStrength: taaPass.enabled ? taaPass.motionBlurStrength : 0,
       upgradedMaterials,
     }),
     resize,
     setResolutionScale: (scale: number) => {
-      const profile = TIER_PROFILES[currentPreset];
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.maxDpr) * scale);
+      resolutionScale = scale;
       const sz = renderer.getSize(new THREE.Vector2());
-      renderer.setSize(sz.x, sz.y, false);
       resize(sz.x, sz.y);
       env.forceLakeReflectorRefresh?.();
     },

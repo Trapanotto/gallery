@@ -91,17 +91,43 @@ def exhibition(page):
     }""")
     print("PASS: entry and live quality switch")
     audio = page.get_by_title("Raumakustik an/aus (V)")
+    assert not page.evaluate("performance.getEntriesByType('resource').some(r => r.name.endsWith('.mp3'))")
     audio.focus()
     page.keyboard.press("Space")
     expect(audio).to_have_attribute("aria-pressed", "true")
+    page.wait_for_function("window.startedLoops === 3")
     page.keyboard.press("Enter")
     expect(audio).to_have_attribute("aria-pressed", "false")
+    page.keyboard.press("Enter")
+    expect(audio).to_have_attribute("aria-pressed", "true")
+    files = sorted(f.name for f in (Path(__file__).resolve().parents[1] / "public/audio").glob("*.mp3"))
+    assert len(files) == 28
+    page.evaluate("""async files => {
+        const ctx = new AudioContext();
+        try {
+            for (const file of files) {
+                const response = await fetch(new URL('audio/' + file, location.href));
+                if (!response.ok) throw Error(file);
+                const clip = await ctx.decodeAudioData(await response.arrayBuffer());
+                if (!(clip.duration > 0)) throw Error(file);
+            }
+        } finally { await ctx.close(); }
+    }""", files)
+    assert page.evaluate("window.startedLoops") == 3
+    page.keyboard.press("Enter")
+    expect(audio).to_have_attribute("aria-pressed", "false")
+    print("PASS: audio opt-in, 3 unique loop starts and 28 decodable clips")
     search = page.get_by_title("Werke suchen & hinspringen (K)")
     search.focus()
     page.keyboard.press("Enter")
     dialog = page.get_by_role("dialog", name="Werkesuche")
     field = dialog.get_by_role("textbox")
     expect(field).to_be_focused()
+    paused = stats(page)["sceneFrames"]
+    page.evaluate("""async () => {
+        for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+    }""")
+    assert stats(page)["sceneFrames"] == paused
     expect(dialog.locator(".kh-search-item")).to_have_count(200)
     dialog.get_by_role("combobox", name="Saal").select_option("0")
     expect(dialog.locator(".kh-search-item")).to_have_count(10)
@@ -115,6 +141,8 @@ def exhibition(page):
     assert dialog.evaluate("d => d.contains(document.activeElement)")
     page.keyboard.press("Escape")
     expect(search).to_be_focused()
+    page.wait_for_function("n => window.__MUSEUM_DEBUG__.getStats().sceneFrames > n", arg=paused)
+    print("PASS: 3D rendering pauses during search and resumes on close")
     page.keyboard.press("m")
     expect(page.get_by_role("dialog", name="Grundriss")).to_be_visible()
     page.keyboard.press("Escape")
@@ -219,6 +247,15 @@ with sync_playwright() as p:
     page = browser.new_page(
         viewport={"width": 1024, "height": 640}, device_scale_factor=0.25
     )
+    page.add_init_script("""{
+        window.startedLoops = 0;
+        const start = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function(...args) {
+            const result = start.apply(this, args);
+            if (this.loop) window.startedLoops++;
+            return result;
+        };
+    }""")
     errors = []
     page.on("console", lambda m: print(m.text[:200]) if m.type == "error" else None)
     page.on("pageerror", lambda error: errors.append(str(error)))
