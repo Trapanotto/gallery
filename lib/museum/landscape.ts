@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { raiseIsland, terrainGeometry } from './terrain-grid.ts';
 import { assetUrl } from '../assets.ts';
 import type { LightingMood, QualityPreset, WeatherMode } from './architecture-spec.ts';
 import {
@@ -42,12 +43,7 @@ export function loadHeightField(): Promise<HeightField> {
     const n = HEIGHT_PX;
     const data = new Float32Array(n * n);
     for (let i = 0; i < data.length; i++) data[i] = ((px[i * 4] * 256 + px[i * 4 + 1]) / 65535) * 480 - 20;
-    // The island of the pavilion rises out of the lake bed; its own finer ground lies just above
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const x = X0 + ((i + 0.5) / n) * SIZE, z = Z0 + ((j + 0.5) / n) * SIZE;
-      const away = Math.hypot(x - ISLAND.x, z - ISLAND.z);
-      if (away < 24) data[j * n + i] = Math.max(data[j * n + i], ISLAND.floorY + islandHeight(...toLocal(x, z)) - 0.16 - Math.max(0, away - 11) * 0.5);
-    }
+    raiseIsland(data, n);
     const at = (x: number, z: number) => {
       const fx = Math.min(n - 1.001, Math.max(0, ((x - X0) / SIZE) * n - 0.5));
       const fz = Math.min(n - 1.001, Math.max(0, ((z - Z0) / SIZE) * n - 0.5));
@@ -58,42 +54,6 @@ export function loadHeightField(): Promise<HeightField> {
     };
     return { data, at };
   }).catch((e) => { heights = null; throw e; }));
-}
-
-/** Grid that is about 2 m wide at the museum and coarser towards the border. */
-function terrainGeometry(field: HeightField, n: number): THREE.BufferGeometry {
-  const cx = 0;
-  const cz = -60;
-  const warp = (t: number, center: number, lo: number, hi: number) => {
-    const u = t * 2 - 1;
-    const s = Math.abs(u);
-    const w = 0.42 * s + 0.58 * Math.pow(s, 2.3);
-    return center + (u < 0 ? -(center - lo) * w : (hi - center) * w);
-  };
-  const pos = new Float32Array((n + 1) * (n + 1) * 3);
-  for (let j = 0, k = 0; j <= n; j++) {
-    const z = warp(j / n, cz, Z0, Z0 + SIZE);
-    for (let i = 0; i <= n; i++, k += 3) {
-      const x = warp(i / n, cx, X0, X0 + SIZE);
-      pos[k] = x;
-      pos[k + 1] = field.at(x, z);
-      pos[k + 2] = z;
-    }
-  }
-  const idx = new Uint32Array(n * n * 6);
-  for (let j = 0, k = 0; j < n; j++) {
-    for (let i = 0; i < n; i++, k += 6) {
-      const a = j * (n + 1) + i;
-      const b = a + 1;
-      const c = a + n + 1;
-      const d = c + 1;
-      idx.set((i + j) % 2 ? [a, c, b, b, c, d] : [a, c, d, a, d, b], k);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setIndex(new THREE.BufferAttribute(idx, 1));
-  return g;
 }
 
 /** Meadow colour is shared by the ground and the blades standing on it. */
