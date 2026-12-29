@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import {
@@ -34,6 +34,7 @@ import {
 import { CollectionFilters, useCollection, WorkInfo } from '@/components/collection';
 import { MuseumDialog } from '@/components/museum-dialog';
 import { galleryHref, StartupFallback } from '@/components/startup-fallback';
+import { createHudPosition, mapFloor, type HudPosition } from '@/lib/museum/hud-position';
 import { AnalogStick } from '@/components/analog-stick';
 import {
   BENCHES,
@@ -46,7 +47,7 @@ import {
   type TourLandmark,
   type WeatherMode,
 } from '@/lib/museum/architecture-spec';
-import { SWIM_FLOOR_Y, getCurrentZone, getFloorHeight, getSurfaceType, getTerrainHeight, inOpenLake, isOutsideBuilding, isSwimming, resolveMovement, setNavigationHeightField, settleJumpLanding, type ZoneInfo } from '@/lib/museum/navigation';
+import { SWIM_FLOOR_Y, getCurrentZone, getFloorHeight, getSurfaceType, getTerrainHeight, inOpenLake, isSwimming, resolveMovement, setNavigationHeightField, settleJumpLanding, type ZoneInfo } from '@/lib/museum/navigation';
 import { createMaterialLibrary } from '@/lib/museum/materials';
 import { createAlpineEnvironment } from '@/lib/museum/environment';
 import { loadHeightField } from '@/lib/museum/landscape';
@@ -293,6 +294,26 @@ function resumeWalk() {
   }
 }
 
+const mapX = (wx: number) => (wx + 56) * 4;
+const mapY = (wz: number) => (wz + 40) * 4;
+const ISLAND_MAP_Y = -112;
+const mapRadarX = (wx: number) => Math.max(10, Math.min(438, mapX(wx)));
+const mapRadarY = (wz: number) =>
+  wz >= -63.5 ? Math.min(344, mapY(wz)) : -94 - ((-63.5 - Math.max(-124, wz)) / (112 - 63.5)) * 18;
+
+function PlayerMarker({ position, below, compact = false }: { position: HudPosition; below: boolean; compact?: boolean }) {
+  const { x, z, yaw } = useSyncExternalStore(position.subscribe, position.snapshot);
+  const scale = below ? (compact ? ' scale(0.45)' : ' scale(0.48)') : '';
+  return (
+    <g transform={`translate(${below ? mapX(x) : mapRadarX(x)}, ${below ? mapY(z) : mapRadarY(z)}) rotate(${(-yaw * 180) / Math.PI})${scale}`}>
+      {compact ? <>
+        <path d="M 0 0 L -24 -42 A 48 48 0 0 1 24 -42 Z" fill="rgba(201,75,56,0.28)" />
+        <polygon points="0,-13 7,8 0,4 -7,8" fill="#d44a35" stroke="#fff" strokeWidth="1.8" />
+      </> : <polygon points="0,-10 5,6 0,3 -5,6" fill="#c94b38" stroke="#fff" strokeWidth="1" />}
+    </g>
+  );
+}
+
 export default function Museum() {
   const [error, setError] = useState('');
   return error ? <StartupFallback message={error} /> : <MuseumScene setError={setError} />;
@@ -362,12 +383,8 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
   const [minimapOpen, setMinimapOpen] = useState(false);
   const [minimapFloor, setMinimapFloor] = useState<-1 | 0 | 1>(0);
   const [tourActive, setTourActive] = useState(false);
-  const [player2D, setPlayer2D] = useState<{ x: number; y: number; z: number; yaw: number }>({
-    x: 0,
-    y: 0,
-    z: 22.8,
-    yaw: 0,
-  });
+  const [hudPosition] = useState(createHudPosition);
+  const activeFloor = useSyncExternalStore(hudPosition.subscribe, () => mapFloor(hudPosition.snapshot(), flyingActive));
 
   const stateRef = useRef({
     entered: false,
@@ -1142,7 +1159,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
           lighting?.resetTemporalHistory();
           budget.reset();
           artworksSys?.updateProgressiveTextures(camera.position, st.yaw, true);
-          setPlayer2D({ x: st.playerX, y: st.playerY, z: st.playerZ, yaw: st.yaw });
+          hudPosition.update({ x: st.playerX, y: st.playerY, z: st.playerZ, yaw: st.yaw });
           const zInfo = getCurrentZone(st.playerX, st.playerY, st.playerZ);
           st.currentZoneId = zInfo.id;
           setZone(zInfo);
@@ -1255,7 +1272,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
             camera.lookAt(lookAt[0], lookAt[1], lookAt[2]);
             const dx = lookAt[0] - pos[0];
             const dz = lookAt[2] - pos[2];
-            setPlayer2D({
+            hudPosition.update({
               x: pos[0],
               y: Math.max(0, pos[1] - DIMENSIONS.PLAYER_EYE_HEIGHT),
               z: pos[2],
@@ -2241,7 +2258,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
             lastHudY = st.playerY;
             lastHudZ = st.playerZ;
             lastHudYaw = hudYaw;
-            setPlayer2D({ x: st.playerX, y: st.playerY, z: st.playerZ, yaw: hudYaw });
+            hudPosition.update({ x: st.playerX, y: st.playerY, z: st.playerZ, yaw: hudYaw });
           }
         }
       }
@@ -2291,7 +2308,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [applyMood, applyQuality, applyWeather, closeArtwork, cycleMood, cycleWeather, enterMuseum, openArtwork, setError, showToast, togglePhotoMode, updatePhotoParams]);
+  }, [applyMood, applyQuality, applyWeather, closeArtwork, cycleMood, cycleWeather, enterMuseum, hudPosition, openArtwork, setError, showToast, togglePhotoMode, updatePhotoParams]);
 
   useEffect(() => {
     if (searchOpen || minimapOpen) stateRef.current.keys.clear();
@@ -2306,18 +2323,6 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
   const selectedIdx = selectedArt ? sequence.findIndex((a) => a.id === selectedArt.id) : -1;
   const touch = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
   const selectedCat = selectedArt ? CATEGORIES.find((c) => c.id === selectedArt.category) : null;
-
-  const mapX = (wx: number) => (wx + 56) * 4;
-  const mapY = (wz: number) => (wz + 40) * 4;
-  const ISLAND_MAP_Y = -112;
-  const mapRadarX = (wx: number) => Math.max(10, Math.min(438, mapX(wx)));
-  const mapRadarY = (wz: number) =>
-    wz >= -63.5 ? Math.min(344, mapY(wz)) : -94 - ((-63.5 - Math.max(-124, wz)) / (112 - 63.5)) * 18;
-  const activeFloor: -1 | 0 | 1 = isBelow(player2D.y)
-    ? -1
-    : !flyingActive && isOutsideBuilding(player2D.x, player2D.z, player2D.y)
-      ? 0
-      : player2D.y >= DIMENSIONS.MEZZ_Y * 0.55 ? 1 : 0;
 
   return (
     <main className="kh-shell">
@@ -2511,7 +2516,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
           )}
 
           {trail.active && !tourActive && !photoMode && !telescopeActive && !inBoatActive && !selectedArt && !lift && (
-            <TrailHud state={trail} at={player2D} onOpen={() => actionsRef.current.openTrails?.()} />
+            <TrailHud state={trail} position={hudPosition} onOpen={() => actionsRef.current.openTrails?.()} />
           )}
 
           {/* Always-Visible Live Corner Minimap (requested explicitly!) */}
@@ -2633,10 +2638,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
                     </>
                   )}
                   {/* Subtle FOV vision cone + player directional arrow */}
-                  <g transform={`translate(${activeFloor === -1 ? mapX(player2D.x) : mapRadarX(player2D.x)}, ${activeFloor === -1 ? mapY(player2D.z) : mapRadarY(player2D.z)}) rotate(${(-player2D.yaw * 180) / Math.PI})${activeFloor === -1 ? ' scale(0.45)' : ''}`}>
-                    <path d="M 0 0 L -24 -42 A 48 48 0 0 1 24 -42 Z" fill="rgba(201,75,56,0.28)" />
-                    <polygon points="0,-13 7,8 0,4 -7,8" fill="#d44a35" stroke="#fff" strokeWidth="1.8" />
-                  </g>
+                  <PlayerMarker position={hudPosition} below={activeFloor === -1} compact />
                 </g>
               </svg>
             )}
@@ -3184,9 +3186,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
                 })}
 
                 {activeFloor === minimapFloor && (
-                  <g transform={`translate(${minimapFloor === -1 ? mapX(player2D.x) : mapRadarX(player2D.x)}, ${minimapFloor === -1 ? mapY(player2D.z) : mapRadarY(player2D.z)}) rotate(${(-player2D.yaw * 180) / Math.PI})${minimapFloor === -1 ? ' scale(0.48)' : ''}`}>
-                    <polygon points="0,-10 5,6 0,3 -5,6" fill="#c94b38" stroke="#fff" strokeWidth="1" />
-                  </g>
+                  <PlayerMarker position={hudPosition} below={minimapFloor === -1} />
                 )}
               </g>
             </svg>

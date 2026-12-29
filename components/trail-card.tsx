@@ -1,7 +1,8 @@
 'use client';
 
 import { MuseumDialog } from './museum-dialog';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import type { HudPosition } from '@/lib/museum/hud-position';
 import { assetUrl } from '@/lib/assets';
 import type { ArtItem } from '@/lib/museum/artworks';
 import { PAINTING_SLOTS } from '@/lib/museum/architecture-spec';
@@ -97,10 +98,11 @@ export function TrailPanel({ state, collection, cabinetFull, onTake, onClear, on
   );
 }
 
-interface HudProps { state: TrailState; at: { x: number; y: number; z: number; yaw: number }; onOpen: () => void }
+interface HudProps { state: TrailState; position: HudPosition; onOpen: () => void }
 
 /** The hint one is following, with a needle that points to it. */
-export function TrailHud({ state, at, onOpen }: HudProps) {
+export function TrailHud({ state, position, onOpen }: HudProps) {
+  const at = useSyncExternalStore(position.subscribe, position.snapshot);
   const trail = trailOf(state), [pick, setPick] = useState<string | null>(null);
   const open = trail ? trail.stops.filter((s) => !state.stamps[s.art]) : [];
   const far = (art: string) => { const s = slotOf(art), above = at.y > 3 ? 1 : 0; return Math.hypot(s.standPos[0] - at.x, s.standPos[2] - at.z) + (s.floor !== above ? 25 : 0); };
