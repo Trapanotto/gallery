@@ -1948,7 +1948,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
             st.jumpVel = 0;
           } else {
             // Jump physics (Spacebar — vaults cleanly over waist-high pool & balcony railings!)
-            const wasAirborne = st.jumpOffset > 0.01 || st.jumpVel > 0;
+            const wasAirborne = st.jumpOffset > 0 || st.jumpVel > 0;
             if (wasAirborne) {
               st.jumpVel -= 14.5 * dt;
               st.jumpOffset += st.jumpVel * dt;
