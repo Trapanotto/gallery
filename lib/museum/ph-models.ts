@@ -1,10 +1,16 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ModelStream, modelAreas } from './model-stream.ts';
 import assets from './mobile-assets.json';
 import { assetUrl } from '../assets.ts';
 
-const loader = new GLTFLoader();
+// Fetch the first GLB and its parser together, so splitting the code does not
+// add a network round trip before the model transfer starts.
+const files = new THREE.FileLoader().setResponseType('arraybuffer');
+export async function loadGLB(url: string) {
+  const [data, { parser }] = await Promise.all([files.loadAsync(url), import('./glb-parser.ts')]);
+  return parser.parseAsync(data, THREE.LoaderUtils.extractUrlBase(url));
+}
+
 const cache = new Map<string, Promise<THREE.Group>>();
 const preparedCache = new Map<string, Promise<THREE.Group>>();
 let activeMaxAniso = 8;
@@ -97,7 +103,7 @@ export function loadPHModel(
     pendingCount++;
     const dir = useMobileAssets && assets.models.includes(id) ? 'mobile/' : '';
     const owner = stream;
-    const p = stream.queue(() => loader.loadAsync(assetUrl(`/models/ph/${dir}${id}.glb`)), modelAreas(id)).then(
+    const p = stream.queue(() => loadGLB(assetUrl(`/models/ph/${dir}${id}.glb`)), modelAreas(id)).then(
       (gltf) => {
         if (owner !== stream) throw new DOMException('Scene disposed', 'AbortError');
         pendingCount--;

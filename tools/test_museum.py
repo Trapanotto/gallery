@@ -90,6 +90,17 @@ def exhibition(page):
         return s.quality === 'mobile' && s.triangles > 0 && s.drawCalls > 0;
     }""")
     print("PASS: entry and live quality switch")
+    if "/gallery/" in page.url:
+        # The first model and the parser should be requested together after startup.
+        page.wait_for_function("""() => performance.getEntriesByType('resource').some(
+            r => r.name.includes('/assets/glb-parser-'))""")
+        assert page.evaluate("""() => {
+            const startup = performance.getEntriesByName('gallery:startup')[0];
+            const parsers = performance.getEntriesByType('resource').filter(
+                r => r.name.includes('/assets/glb-parser-'));
+            return parsers.length === 1 && parsers[0].startTime >= startup.startTime + startup.duration - 1;
+        }""")
+        print("PASS: GLB parser and decoder deferred until after 3D startup")
     audio = page.get_by_title("Raumakustik an/aus (V)")
     assert not page.evaluate("performance.getEntriesByType('resource').some(r => r.name.endsWith('.mp3'))")
     audio.focus()

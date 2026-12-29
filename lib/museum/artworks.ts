@@ -1,8 +1,6 @@
 import { loadArtManifest, type ArtItem } from './art-manifest.ts';
 export { loadArtManifest, type ArtItem } from './art-manifest.ts';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PAINTING_SLOTS, SCULPTURES, DIMENSIONS, type PaintingSlot, type QualityPreset } from './architecture-spec.ts';
 import { TIER_PROFILES } from './device-profile.ts';
@@ -12,7 +10,7 @@ import { assetUrl } from '../assets.ts';
 import type { InteractiveTarget } from './sanctuary.ts';
 import type { SoundEffectKind } from './audio.ts';
 import { textures } from './texture-stream.ts';
-import { prepareModel, queueModel } from './ph-models.ts';
+import { loadGLB, prepareModel, queueModel } from './ph-models.ts';
 import { mergeStatic } from './merge-static.ts';
 import { isOutsideBuilding } from './navigation.ts';
 
@@ -465,9 +463,6 @@ export async function buildArtworksAndSculptures(
   onProgress?.(60);
 
   // Build pedestals & synchronous centerpiece/procedural sculptures; stream external GLBs in background!
-  const loader = new GLTFLoader();
-  loader.setMeshoptDecoder(MeshoptDecoder);
-
   for (const spec of SCULPTURES) {
     const scGroup = new THREE.Group();
     scGroup.position.set(spec.x, spec.y, spec.z);
@@ -648,7 +643,7 @@ export async function buildArtworksAndSculptures(
       }
       // Non-blocking background streaming: ZERO splash-screen stall!
       const { url } = spec;
-      queueModel(() => loader.loadAsync(assetUrl(url)), spec.x, spec.z)
+      queueModel(() => loadGLB(assetUrl(url)), spec.x, spec.z)
         .then(async (gltf) => {
           mergeStatic(gltf.scene).forEach((g) => disposables.push(g)); // the clock and the wheel come in a hundred parts each
           await prepareModel(gltf.scene);

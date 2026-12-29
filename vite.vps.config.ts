@@ -35,7 +35,10 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         codeSplitting: {
+          includeDependenciesRecursively: false,
           groups: [
+            // Keep the parser and its decoder out of the eager Three.js bundle.
+            { name: 'glb-parser', priority: 10, test: /[\\/](glb-parser\.ts|GLTFLoader\.js|meshopt_decoder\.module\.js)$/ },
             { name: 'three', test: /node_modules[\\/]three/ },
             { name: 'react', test: /node_modules/ },
           ],
