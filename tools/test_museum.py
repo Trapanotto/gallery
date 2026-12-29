@@ -43,7 +43,18 @@ def exhibition(page):
     )
     entry.wait_for(timeout=300000)
     check_entry_budget(page)
-    entry.click(timeout=300000)
+    direct = page.get_by_role("link", name="Sammlung in 2D öffnen")
+    expect(direct).to_be_visible()
+    with page.context.browser.new_page() as gallery:
+        gallery.goto(direct.get_attribute("href"), wait_until="domcontentloaded")
+        expect(gallery.locator(".kh-collection a")).to_have_count(200)
+        assert gallery.locator("canvas").count() == 0
+        assert gallery.evaluate(r"""() => !performance.getEntriesByType('resource')
+            .some(r => /\/assets\/three-|\.glb$/.test(r.name))""")
+        assert "mode=2d" not in gallery.get_by_role("link", name="Zur 3D-Kunsthalle").get_attribute("href")
+    print("PASS: direct collection without WebGL or models")
+    entry.focus()
+    page.keyboard.press("Space")
     page.wait_for_function("window.__MUSEUM_DEBUG__.getStats().entered")
     assert stats(page)["loadedArt"]["total"] == 200
     page.evaluate("document.exitPointerLock()")
@@ -59,19 +70,47 @@ def exhibition(page):
         return s.quality === 'mobile' && s.triangles > 0 && s.drawCalls > 0;
     }""")
     print("PASS: entry and live quality switch")
+    audio = page.get_by_title("Raumakustik an/aus (V)")
+    audio.focus()
+    page.keyboard.press("Space")
+    expect(audio).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Enter")
+    expect(audio).to_have_attribute("aria-pressed", "false")
+    search = page.get_by_title("Werke suchen & hinspringen (K)")
+    search.focus()
+    page.keyboard.press("Enter")
+    dialog = page.get_by_role("dialog", name="Werkesuche")
+    field = dialog.get_by_role("textbox")
+    expect(field).to_be_focused()
+    expect(dialog.locator(".kh-search-item")).to_have_count(200)
+    field.fill("keinTreffer123xyz")
+    expect(dialog.get_by_role("status")).to_contain_text("Keine Treffer")
+    field.fill("")
+    page.keyboard.press("Tab")
+    assert dialog.evaluate("d => d.contains(document.activeElement)")
+    page.keyboard.press("Escape")
+    expect(search).to_be_focused()
+    page.keyboard.press("m")
+    expect(page.get_by_role("dialog", name="Grundriss")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(search).to_be_focused()
+    print("PASS: Space, Enter, modal focus, Tab, Escape and 200 results")
     for wing in ("Helvetia", "Oneiric"):
         page.keyboard.press("k")
         expect(page.locator(".kh-search-input")).to_have_value("")
         page.get_by_role(
             "button", name=re.compile(wing + r" \(100\)", re.IGNORECASE)
         ).click()
-        item = page.locator(".kh-search-item").first
+        expect(page.locator(".kh-search-item")).to_have_count(100)
+        item = page.locator(".kh-search-item").last
         title = item.locator("strong").inner_text()
         item.click()
         expect(page.locator(".kh-art-prompt strong")).to_have_text(title, timeout=90000)
         assert stats(page)["zone"]["wing"] == wing.lower(), stats(page)
         page.keyboard.press("e")
         expect(page.locator(".kh-lb-caption h2")).to_have_text(title)
+        expect(page.get_by_role("dialog", name="Werkansicht")).to_be_visible()
+        expect(page.locator(".kh-lb-close")).to_be_focused()
         page.wait_for_function("""() => {
             const image = document.querySelector('.kh-lb-stage img');
             return image?.naturalWidth > 0 && !image.dataset.fallback;
@@ -127,6 +166,24 @@ def outdoors(page):
     print("PASS: takeoff, ascent, descent, landing and walking")
 
 
+def recovery(page):
+    place(page, [0, 0, 19], [1, 1.74, 18])
+    page.evaluate("""() => {
+        const gl = document.querySelector('.kh-viewport canvas').getContext('webgl2');
+        gl.getExtension('WEBGL_lose_context').loseContext();
+    }""")
+    expect(page.get_by_role("alert")).to_contain_text("wiederhergestellt", timeout=30000)
+    page.get_by_role("button", name=re.compile("Sammlung in 2D", re.I)).click()
+    expect(page.locator(".kh-collection a")).to_have_count(200)
+    print("PASS: lost WebGL context offers the complete collection")
+    page.get_by_role("button", name=re.compile("Erneut versuchen", re.I)).click()
+    page.get_by_role("button", name=re.compile("Kunsthalle betreten", re.I)).click(timeout=300000)
+    page.wait_for_function("window.__MUSEUM_DEBUG__.getStats().entered")
+    recovered = stats(page)
+    assert recovered["pos"] == [0, 0, 19] and abs(recovered["yaw"] + 0.785) < 0.01, recovered
+    print("PASS: walking position and view restored after retry")
+
+
 expect.set_options(timeout=60000)
 
 with sync_playwright() as p:
@@ -147,6 +204,7 @@ with sync_playwright() as p:
         )
         exhibition(page)
         outdoors(page)
+        recovery(page)
         assert not errors, errors
     except Exception:
         print("Browser errors:", errors)

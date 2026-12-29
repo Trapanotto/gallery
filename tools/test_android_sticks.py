@@ -57,8 +57,7 @@ with sync_playwright() as p:
     page.locator(".analog-stick").nth(1).wait_for()
     print("PASS: WebGL fallback, 200 works, full image, retry and entry", flush=True)
     assert page.evaluate("document.pointerLockElement === null")
-    # Pause expensive software 3D rendering; real browser touch dispatch and React remain active.
-    page.evaluate("window.requestAnimationFrame=()=>0")
+
     sticks = page.locator(".analog-stick")
     boxes = [sticks.nth(i).bounding_box() for i in range(2)]
     print("boxes", json.dumps(boxes), flush=True)
@@ -85,6 +84,38 @@ with sync_playwright() as p:
             )
         )
 
+    page.get_by_title("Werke suchen & hinspringen (K)").tap()
+    close = page.get_by_role("button", name="Suche schließen")
+    close.wait_for()
+    box = close.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= page.viewport_size["width"]
+    close.tap()
+    # Exercise the actual camera and player before freezing the expensive render loop.
+    page.get_by_title("Rundgänge und Kamerafahrt (T)").tap()
+    page.get_by_role("button", name=re.compile("zurücklehnen", re.I)).tap()
+    page.wait_for_function("window.__MUSEUM_DEBUG__.getStats().touring")
+    x, y = boxes[0]["x"] + boxes[0]["width"]/2, boxes[0]["y"] + boxes[0]["height"]/2
+    touch("touchStart", [(0, x, y)])
+    touch("touchMove", [(0, x, y - 30)])
+    page.wait_for_function("!window.__MUSEUM_DEBUG__.getStats().touring")
+    touch("touchEnd", [])
+    page.evaluate("window.__MUSEUM_DEBUG__.setPlayer([0,0,21],[0,1.74,20])")
+    bx, by = boxes[1]["x"] + boxes[1]["width"]/2, boxes[1]["y"] + boxes[1]["height"]/2
+    touch("touchStart", [(0,x,y), (1,bx,by)])
+    touch("touchMove", [(0,x,y-30), (1,bx+30,by)])
+    page.wait_for_function("""() => {
+        const s = window.__MUSEUM_DEBUG__.getStats();
+        return s.pos[2] < 20.98 && Math.abs(s.yaw) > 0.01;
+    }""")
+    touch("touchEnd", [])
+    page.evaluate("window.requestAnimationFrame=()=>0")
+    page.evaluate("""() => {
+        const d = window.__MUSEUM_DEBUG__, start = d.getStats();
+        for (let i = 0; i < 10; i++) d.stepPlayer();
+        const end = d.getStats();
+        if (start.yaw !== end.yaw || start.pos.join() !== end.pos.join()) throw Error('Stick drift');
+    }""")
+    print("PASS: interrupt tour, move, turn and stop on release")
     results = []
     for i, b in enumerate(boxes):
         x = b["x"] + b["width"] / 2

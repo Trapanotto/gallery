@@ -31,7 +31,8 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { StartupFallback } from '@/components/startup-fallback';
+import { MuseumDialog } from '@/components/museum-dialog';
+import { galleryHref, StartupFallback } from '@/components/startup-fallback';
 import { AnalogStick } from '@/components/analog-stick';
 import {
   BENCHES,
@@ -110,6 +111,7 @@ declare global {
         quality: QualityPreset;
         ready: boolean;
         entered: boolean;
+        touring: boolean;
         flying: boolean;
         loadMs: number;
         pointerLocked: boolean;
@@ -267,6 +269,26 @@ async function museumFonts(): Promise<void> {
 }
 
 const SEATS = [...BENCHES, ...PAVILION_BENCHES];
+
+const recoveryKey = 'kunsthalle.walking-position';
+
+function resumeWalk() {
+  try {
+    const saved = sessionStorage.getItem(recoveryKey);
+    if (!saved) return;
+    sessionStorage.removeItem(recoveryKey);
+    const values = JSON.parse(saved);
+    if (!Array.isArray(values) || values.length !== 6 || !values.every(Number.isFinite)) return;
+    const [x, y, z, yaw, pitch, time] = values;
+    if (Date.now() - time > 10 * 60_000 || Math.abs(x) > 500 || Math.abs(z) > 500) return;
+    const floor = getFloorHeight(x, z, y, DIMENSIONS.PLAYER_RADIUS, { vaultOpen: false, wcOpen: false });
+    if (floor === null || Math.abs(floor - y) > 0.5) return;
+    return { x, y: floor, z, yaw, pitch };
+  } catch {
+    // Storage can be unavailable in a private tab. The entrance is always safe.
+    return;
+  }
+}
 
 export default function Museum() {
   const [error, setError] = useState('');
@@ -554,6 +576,15 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
     setSearchOpen(false);
     stateRef.current.minimap = false;
     stateRef.current.search = false;
+    const walk = resumeWalk();
+    if (walk) {
+      const { x, y, z, yaw, pitch } = walk;
+      actionsRef.current.teleportToLandmark?.({
+        id: 'resume', label: 'Letzter Standort', subtitle: '', floor: isBelow(y) ? -1 : y >= 5 ? 1 : 0,
+        pos: [x, y, z],
+        lookAt: [x - Math.sin(yaw), y + DIMENSIONS.PLAYER_EYE_HEIGHT + Math.tan(pitch), z - Math.cos(yaw)],
+      });
+    }
     // Someone who came by a shared link needs the mouse to accept the invitation
     if (!invitedRef.current) actionsRef.current.requestLock?.();
   }, []);
@@ -586,6 +617,8 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     renderer.setSize(host.clientWidth, host.clientHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.domElement.tabIndex = 0;
+    renderer.domElement.setAttribute('aria-label', '3D-Rundgang, mit WASD oder Pfeiltasten bewegen');
     host.appendChild(renderer.domElement);
 
     const requestLock = () => {
@@ -599,6 +632,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
 
     const onPointerLockChange = () => {
       const locked = document.pointerLockElement === renderer.domElement;
+      if (locked) renderer.domElement.focus({ preventScroll: true });
       setPointerLocked(locked);
       if (!locked) {
         stateRef.current.dragging = false;
@@ -807,13 +841,16 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         textures.configure(renderer, detectedQuality, TIER_PROFILES[detectedQuality].maxAnisotropy);
         report(12, 'Materialien werden geladen');
         await yieldUI();
+        if (disposed) return;
         mats = createMaterialLibrary(renderer);
         textures.start();
         report(16, 'Landschaft entsteht');
         await yieldUI();
+        if (disposed) return;
         await fontsReady; // signs and labels are painted once
         const compact = detectedQuality === 'mobile' || detectedQuality === 'standard';
         const heightField = await loadHeightField();
+        if (disposed) return;
         setNavigationHeightField(heightField.at);
         env = createAlpineEnvironment(heightField, compact);
         if (disposed) return;
@@ -852,6 +889,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         scene.add(env.group);
         report(28, 'Räume werden gebaut');
         await yieldUI();
+        if (disposed) return;
         arch = buildMuseumArchitecture(mats);
         arch.setCallbacks({
           onSfx: (k) => audio.triggerEffect(k),
@@ -876,13 +914,14 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         env.furnish(arch.outdoorFurniture);
         report(38, 'Gemälde werden gehängt');
         await yieldUI();
+        if (disposed) return;
         artworksSys = await buildArtworksAndSculptures(
           renderer,
           mats,
           undefined,
           () => { lighting?.refreshShadows(); lighting?.refreshGtaoCache(); arch?.forceReflectorsRefresh(); },
         );
-        if (disposed) return;
+        if (disposed) { artworksSys.dispose(); return; }
         artworksSys.setSfxCallback((k) => audio.triggerEffect(k));
         scene.add(artworksSys.group);
         setOrderedArt(artworksSys.paintings.map((p) => p.art));
@@ -919,6 +958,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
 
         report(46, 'Licht wird eingerichtet');
         await yieldUI();
+        if (disposed) return;
         lighting = createLightingSystem(renderer, scene, camera, arch, env);
         lighting.setQuality(detectedQuality);
         artworksSys.setQualityTier(detectedQuality);
@@ -946,6 +986,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         if (disposed) return;
         report(98, 'Türen öffnen sich');
         await yieldUI();
+        if (disposed) return;
         lighting.render(); // warms the post-processing chain behind the curtain
         shadersReady = true;
         entranceReadyAt = performance.now();
@@ -1280,6 +1321,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
             quality: stateRef.current.quality,
             ready: true,
             entered: stateRef.current.entered,
+            touring: stateRef.current.tour,
             flying: stateRef.current.flying,
             loadMs: Math.round(stateRef.current.loadMs),
             pointerLocked: document.pointerLockElement === renderer.domElement,
@@ -1303,30 +1345,27 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
     void init();
 
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
-        if (e.key === 'Escape') {
-          stateRef.current.search = false;
-          setSearchOpen(false);
-          if (stateRef.current.catalogOpen) actionsRef.current.closeCatalog?.();
-          if (stateRef.current.photoMode) togglePhotoMode(false);
-          target.blur();
+      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      const k = e.key.toLowerCase();
+      const st = stateRef.current;
+      if (!st.entered || recoveryTimer !== undefined) return;
+      // Native dialogs own Escape, Tab and button activation. Keep page-turn shortcuts.
+      if (st.catalogOpen || st.inspecting || st.search || st.minimap) {
+        if (target?.closest('input, textarea, select, [contenteditable]')) return;
+        if (k === 'arrowleft' || k === 'arrowright') {
+          const direction = k === 'arrowleft' ? -1 : 1;
+          if (st.inspecting) changeArtworkRef.current(direction);
+          else if (st.catalogOpen) actionsRef.current.turnCatalog?.(direction);
         }
         return;
       }
-      const k = e.key.toLowerCase();
-      if (stateRef.current.catalogOpen) {
-        if (k === 'escape') actionsRef.current.closeCatalog?.();
-        if (k === 'arrowleft') actionsRef.current.turnCatalog?.(-1);
-        if (k === 'arrowright') actionsRef.current.turnCatalog?.(1);
+      if (target?.closest('input, textarea, select, [contenteditable]')) {
+        if (k === 'escape' && st.photoMode) togglePhotoMode(false);
         return;
       }
-      if (stateRef.current.inspecting) {
-        if (k === 'escape') closeArtwork();
-        if (k === 'arrowleft') changeArtworkRef.current(-1);
-        if (k === 'arrowright') changeArtworkRef.current(1);
-        return;
-      }
+      if (target?.closest('button, a, [role="button"]') &&
+        [' ', 'enter', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd', 'c'].includes(k)) return;
       if (k === 'escape' && stateRef.current.inBoat) {
         leaveBoat();
         return;
@@ -1334,16 +1373,6 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
       if (k === 'escape' && stateRef.current.telescope) {
         stateRef.current.telescope = false;
         setTelescopeActive(false);
-        return;
-      }
-      if (k === 'escape' && stateRef.current.search) {
-        stateRef.current.search = false;
-        setSearchOpen(false);
-        return;
-      }
-      if (k === 'escape' && stateRef.current.minimap) {
-        stateRef.current.minimap = false;
-        setMinimapOpen(false);
         return;
       }
       if (k === 'escape' && stateRef.current.photoMode) {
@@ -1785,11 +1814,31 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
 
     let resolutionScale = 1;
     let frameIndex = 0;
+    let recoveryTimer: number | undefined;
     const onContextLost = (e: Event) => {
       e.preventDefault();
-      showToast('Die Grafikausgabe wurde unterbrochen und startet gleich neu.');
+      if (recoveryTimer !== undefined) return;
+      const st = stateRef.current;
+      st.keys.clear();
+      audio.disable();
+      setAudioOn(false);
+      if (document.pointerLockElement) document.exitPointerLock?.();
+      if (st.entered && !st.inBoat && !st.flying && !st.tour && !st.telescope) {
+        try {
+          sessionStorage.setItem(recoveryKey, JSON.stringify([st.playerX, st.playerY, st.playerZ, st.yaw, st.pitch, Date.now()]));
+        } catch { /* Recovery also works without storage. */ }
+      }
+      showToast('Grafik unterbrochen. Die Kunsthalle versucht, die Ansicht wiederherzustellen.');
+      recoveryTimer = window.setTimeout(() => {
+        recoveryTimer = undefined;
+        setError('Die Grafik konnte nicht wiederhergestellt werden. Öffne die Sammlung in 2D oder starte die Kunsthalle neu.');
+      }, 5000);
     };
-    const onContextRestored = () => window.location.reload();
+    const onContextRestored = () => {
+      if (disposed || recoveryTimer === undefined) return;
+      window.clearTimeout(recoveryTimer);
+      window.location.reload();
+    };
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
     // ?diagnose: what this device makes of the paintings, readable from a screenshot
@@ -1816,12 +1865,20 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
     // Reuse the live movement and collision logic in fixed-step browser tests.
     const advancePlayer = (dt: number) => {
       const st = stateRef.current;
+      if (st.tour && st.entered && !st.inspecting && !st.catalogOpen && !st.minimap && !st.search &&
+        (Math.hypot(st.stickMove.x, st.stickMove.y) > 0.25 || Math.hypot(st.stickLook.x, st.stickLook.y) > 0.25)) {
+        st.tour = false;
+        st.manualCam = false;
+        setTourActive(false);
+      }
       if (st.tour && st.entered && !st.inspecting) {
         st.tourT = (st.tourT + dt * 0.022) % 1;
         const p = tourPosCurve.getPointAt(st.tourT);
         const l = tourLookCurve.getPointAt(st.tourT);
         camera.position.copy(p);
         camera.lookAt(l);
+        st.yaw = camera.rotation.y;
+        st.pitch = camera.rotation.x;
         st.playerX = p.x;
         st.playerY = Math.max(0, p.y - DIMENSIONS.PLAYER_EYE_HEIGHT);
         st.playerZ = p.z;
@@ -1841,9 +1898,9 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
           fwd -= st.stickMove.y; // screen y grows downwards
           strafe += st.stickMove.x;
           strafeDir = strafe;
-          if ((st.sitting || st.tour) && Math.hypot(st.stickMove.x, st.stickMove.y) > 0.25) {
-            if (st.sitting) { st.sitting = null; setSittingActive(false); }
-            if (st.tour) { st.tour = false; setTourActive(false); }
+          if (st.sitting && Math.hypot(st.stickMove.x, st.stickMove.y) > 0.25) {
+            st.sitting = null;
+            setSittingActive(false);
             st.manualCam = false;
           }
 
@@ -2012,6 +2069,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
     const tick = (now: number) => {
       if (disposed) return;
       rafId = requestAnimationFrame(tick);
+      if (recoveryTimer !== undefined) return;
       const rawDt = Math.max(0.0001, (now - lastNow) / 1000);
       const dt = Math.min(rawDt, 0.05);
       lastNow = now;
@@ -2186,6 +2244,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
 
     return () => {
       disposed = true;
+      window.clearTimeout(recoveryTimer);
       window.clearTimeout(copiesTimer);
       cancelAnimationFrame(rafId);
       window.clearInterval(diagnosisTimer);
@@ -2218,6 +2277,23 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
       renderer.domElement.remove();
     };
   }, [applyMood, applyQuality, applyWeather, closeArtwork, cycleMood, cycleWeather, enterMuseum, openArtwork, setError, showToast, togglePhotoMode, updatePhotoParams]);
+
+  const query = searchQuery.trim().toLowerCase();
+  const results = searchOpen ? orderedArt.filter((art) => {
+    const room = CATEGORIES.find((c) => c.id === art.category);
+    return (searchWing === 'all' || room?.wing === searchWing)
+      && (!query || art.title.toLowerCase().includes(query) || room?.name.toLowerCase().includes(query));
+  }) : [];
+
+  useEffect(() => {
+    if (searchOpen || minimapOpen) stateRef.current.keys.clear();
+  }, [searchOpen, minimapOpen]);
+
+  const visitLandmark = (landmark: TourLandmark) => {
+    actionsRef.current.teleportToLandmark?.(landmark);
+    stateRef.current.minimap = false;
+    setMinimapOpen(false);
+  };
 
   const selectedIdx = selectedArt ? orderedArt.findIndex((a) => a.id === selectedArt.id) : -1;
   const touch = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
@@ -2262,6 +2338,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
               <div className="kh-load-row"><span>{loadStage}</span><b>{loadProgress} %</b></div>
               </>)}
             </div>
+            <a className="kh-collection-link" href={galleryHref('2d')}>Sammlung in 2D öffnen</a>
             <div className="kh-hints kh-hints-touch">
               <span><b>Linker Stick</b> Gehen</span>
               <span><b>Rechter Stick</b> Umsehen</span>
@@ -2330,6 +2407,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
             <button
               className={`kh-tool-btn${audioOn ? ' is-active' : ''}`}
               onClick={() => actionsRef.current.toggleAudio?.()}
+              aria-pressed={audioOn}
               title="Raumakustik an/aus (V)"
             >
               {audioOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
@@ -2396,7 +2474,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
 
           {pointerLocked && <div className={`kh-reticle${nearbyArt || activePrompt ? ' is-active' : ''}`} aria-hidden="true" />}
 
-          {toast && <div className="kh-toast">{toast}</div>}
+          {toast && <div className="kh-toast" role="status">{toast}</div>}
 
           {showLockHint && !pointerLocked && !minimapOpen && !searchOpen && !tourActive && !photoMode && !activePrompt && !inBoatActive && !telescopeActive && !sittingActive && !flyingActive && !cabinetOpen && !trailOpen && !guestOpen && catalogSpread === null && !lift && (
             <div className="kh-lock-hint">Klick ins Bild für Maus-Steuerung · ESC löst Maus · F Fliegen · Space Hüpfen · C Ducken</div>
@@ -2722,9 +2800,9 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         });
         const plateArt = wingItems[sp.plateOffset % Math.max(1, wingItems.length)] ?? orderedArt[0];
         return (
-          <div
+          <MuseumDialog label="Ausstellungskatalog"
             className="kh-catalog-backdrop"
-            onClick={() => actionsRef.current.closeCatalog?.()}
+            onDismiss={() => actionsRef.current.closeCatalog?.()}
           >
             <div className="kh-catalog-shell" onClick={(e) => e.stopPropagation()}>
               <button
@@ -2734,7 +2812,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
               >
                 <X size={18} />
               </button>
-              <div className="kh-catalog-book" role="dialog" aria-label="Ausstellungskatalog">
+              <div className="kh-catalog-book">
                 <div className="kh-catalog-page is-left">
                   <div className="kh-catalog-head">
                     <span>Kunsthalle Trapanotto · Edition XI</span>
@@ -2812,15 +2890,15 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
                 </button>
               </div>
             </div>
-          </div>
+          </MuseumDialog>
         );
       })()}
 
       {/* 200-Artwork Search & Quick-Jump Modal (K) */}
       {entered && searchOpen && !selectedArt && (
-        <div
+        <MuseumDialog label="Werkesuche"
           className="kh-search-backdrop"
-          onClick={() => {
+          onDismiss={() => {
             stateRef.current.search = false;
             setSearchOpen(false);
           }}
@@ -2829,7 +2907,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
             <div className="kh-minimap-header" style={{ marginBottom: 4 }}>
               <div>
                 <p className="kh-kicker">Sammlung · 200 Werke</p>
-                <h2>Werke-Suche &amp; Schnell-Sprung</h2>
+                <h2>Werke suchen</h2>
               </div>
               <button
                 className="kh-icon-close"
@@ -2843,63 +2921,55 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
               </button>
             </div>
             <input
-              autoFocus
+              data-initial-focus
+              aria-label="Titel oder Saal suchen"
               className="kh-search-input"
-              placeholder="Titel oder Saal suchen (z. B. Glacial, Weather, Clock)…"
+              placeholder="Titel oder Saal eingeben …"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
             <div className="kh-search-chips">
               {(['all', 'helvetia', 'oneiric'] as const).map((w) => (
-                <button key={w} className={searchWing === w ? 'is-active' : ''} onClick={() => setSearchWing(w)}>
+                <button key={w} aria-pressed={searchWing === w} className={searchWing === w ? 'is-active' : ''} onClick={() => setSearchWing(w)}>
                   {w === 'all' ? 'Alle (200)' : w === 'helvetia' ? 'Helvetia (100)' : 'Oneiric (100)'}
                 </button>
               ))}
             </div>
+            <p className="kh-result-count" role="status">
+              {results.length ? `${results.length} ${results.length === 1 ? 'Werk' : 'Werke'}` : 'Keine Treffer. Ändere den Suchbegriff oder den Filter.'}
+            </p>
             <div className="kh-search-grid-wrap">
-              <div className="kh-search-grid">
-                {orderedArt
-                  .filter((art) => {
-                    const cat = CATEGORIES.find((c) => c.id === art.category);
-                    if (searchWing !== 'all' && cat?.wing !== searchWing) return false;
-                    const q = searchQuery.trim().toLowerCase();
-                    if (!q) return true;
-                    return art.title.toLowerCase().includes(q) || (cat?.name.toLowerCase().includes(q) ?? false);
-                  })
-                  .slice(0, 60)
-                  .map((art) => {
-                    const cat = CATEGORIES.find((c) => c.id === art.category);
-                    const slot = PAINTING_SLOTS.find((s) => s.id === art.id);
-                    return (
-                      <button
-                        key={art.id}
-                        className="kh-search-item"
-                        onClick={() => {
-                          if (slot) actionsRef.current.teleport?.(slot.standPos, slot.inspectionPoint);
-                          stateRef.current.search = false;
-                          setSearchOpen(false);
-                        }}
-                      >
-                        <img src={assetUrl(art.thumb ?? art.src)} alt={art.title} loading="lazy" />
-                        <strong>{art.title}</strong>
-                        <span>{cat?.name} · {slot?.floor === 1 ? 'OG' : 'EG'}</span>
-                      </button>
-                    );
-                  })}
-              </div>
-              <div className="kh-search-scroll-rail" aria-hidden="true">
-                <div className="kh-search-scroll-thumb" />
+              <div className="kh-search-grid" key={searchWing + ':' + query}>
+                {results.map((art) => {
+                  const cat = CATEGORIES.find((c) => c.id === art.category);
+                  const slot = PAINTING_SLOTS.find((s) => s.id === art.id);
+                  return (
+                    <button
+                      key={art.id}
+                      className="kh-search-item"
+                      onClick={() => {
+                        if (slot) actionsRef.current.teleport?.(slot.standPos, slot.inspectionPoint);
+                        stateRef.current.search = false;
+                        setSearchOpen(false);
+                      }}
+                    >
+                      <img src={assetUrl(art.thumb ?? art.src)} alt="" loading="lazy" />
+                      <strong>{art.title}</strong>
+                      <span>{cat?.name} · {slot?.floor === 1 ? 'OG' : 'EG'}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
-        </div>
+        </MuseumDialog>
       )}
 
       {/* Full Interactive Three-Level Architectural Floorplan Modal */}
       {entered && minimapOpen && !selectedArt && (
-        <div
+        <MuseumDialog label="Grundriss"
           className="kh-minimap-backdrop"
-          onClick={() => {
+          onDismiss={() => {
             stateRef.current.minimap = false;
             setMinimapOpen(false);
           }}
@@ -2911,13 +2981,13 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
                 <h2>Architektur-Grundriss</h2>
               </div>
               <div className="kh-floor-tabs">
-                <button className={minimapFloor === -1 ? 'is-active' : ''} onClick={() => setMinimapFloor(-1)}>
+                <button aria-pressed={minimapFloor === -1} className={minimapFloor === -1 ? 'is-active' : ''} onClick={() => setMinimapFloor(-1)}>
                   Untergeschoss (−9 m)
                 </button>
-                <button className={minimapFloor === 0 ? 'is-active' : ''} onClick={() => setMinimapFloor(0)}>
+                <button aria-pressed={minimapFloor === 0} className={minimapFloor === 0 ? 'is-active' : ''} onClick={() => setMinimapFloor(0)}>
                   Erdgeschoss (0 m)
                 </button>
-                <button className={minimapFloor === 1 ? 'is-active' : ''} onClick={() => setMinimapFloor(1)}>
+                <button aria-pressed={minimapFloor === 1} className={minimapFloor === 1 ? 'is-active' : ''} onClick={() => setMinimapFloor(1)}>
                   Mezzanin (+5.6 m)
                 </button>
                 <button
@@ -3085,10 +3155,15 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
                     <g
                       key={lm.id}
                       className="kh-map-pin"
-                      onClick={() => {
-                        actionsRef.current.teleportToLandmark?.(lm);
-                        stateRef.current.minimap = false;
-                        setMinimapOpen(false);
+                      role="button"
+                      tabIndex={0}
+                      aria-label={lm.label}
+                      onClick={() => visitLandmark(lm)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          visitLandmark(lm);
+                        }
                       }}
                     >
                       <circle cx={mapX(lm.pos[0])} cy={mapY(lm.pos[2])} r={isUG ? 2.6 : 5.5} fill="#a8844c" stroke="#fff" strokeWidth={isUG ? 0.7 : 1.4} />
@@ -3121,23 +3196,19 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
               {[...LANDMARKS, ...(vaultFound ? [{ id: 'vault', label: 'Schatzkammer', subtitle: 'Geheimer Tresor', pos: [-10.4, 0, 20.9] as [number, number, number], lookAt: [-13.2, 1.8, 20.9] as [number, number, number], floor: 0 as const }] : [])].filter((lm) => lm.floor === minimapFloor).map((lm) => (
                 <button
                   key={lm.id}
-                  onClick={() => {
-                    actionsRef.current.teleportToLandmark?.(lm);
-                    stateRef.current.minimap = false;
-                    setMinimapOpen(false);
-                  }}
+                  onClick={() => visitLandmark(lm)}
                 >
                   {lm.label}
                 </button>
               ))}
             </div>
           </div>
-        </div>
+        </MuseumDialog>
       )}
 
       {/* Full-Screen Luxury Artwork Lightbox */}
       {selectedArt && (
-        <div className="kh-lightbox" onClick={closeArtwork}>
+        <MuseumDialog label="Werkansicht" className="kh-lightbox" onDismiss={closeArtwork}>
           <button className="kh-lb-close" onClick={closeArtwork} aria-label="Schliessen">
             <X size={24} />
           </button>
@@ -3193,7 +3264,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
             />
           </div>
 
-          <div className="kh-lb-caption" onClick={(e) => e.stopPropagation()}>
+          <div className="kh-lb-caption" aria-live="polite" onClick={(e) => e.stopPropagation()}>
             <span className="kh-lb-meta">
               {selectedCat?.wing === 'oneiric' ? 'Sammlung Oneiric' : 'Sammlung Helvetia'} · {selectedCat?.name} · Werk{' '}
               {selectedIdx + 1} / {orderedArt.length}
@@ -3219,7 +3290,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
               <Frame size={15} /> {cabinet.works.includes(selectedArt.id) ? 'Hängt in Ihrem Kabinett' : 'Ins Kabinett hängen'}
             </button>
           </div>
-        </div>
+        </MuseumDialog>
       )}
     </main>
   );

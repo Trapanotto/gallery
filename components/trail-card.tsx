@@ -1,5 +1,6 @@
 'use client';
 
+import { MuseumDialog } from './museum-dialog';
 import { useEffect, useState } from 'react';
 import { assetUrl } from '@/lib/assets';
 import type { ArtItem } from '@/lib/museum/artworks';
@@ -39,10 +40,10 @@ export function TrailPanel({ state, collection, cabinetFull, onTake, onClear, on
   const [shownId, setShownId] = useState(state.active ?? TRAILS[0].id);
   const shown = TRAILS.find((t) => t.id === shownId)!, count = stampsOn(state, shown), done = count === shown.stops.length;
   return (
-    <div className="kh-catalog-backdrop" onClick={onClose}>
+    <MuseumDialog label="Rundgänge" className="kh-catalog-backdrop" onDismiss={onClose}>
       <div className={`kh-catalog-shell kh-guest kh-trails${state.active === shown.id ? ' is-carried' : ''}`} onClick={(e) => e.stopPropagation()}>
         <button className="kh-catalog-close" onClick={onClose} aria-label="Rundgänge schliessen">✕</button>
-        <div className="kh-catalog-book" role="dialog" aria-label="Rundgänge">
+        <div className="kh-catalog-book">
           <div className="kh-catalog-page is-left">
             <h2 className="kh-catalog-title">Rundgänge</h2>
             <ul className="kh-trail-list">
@@ -92,7 +93,7 @@ export function TrailPanel({ state, collection, cabinetFull, onTake, onClear, on
           </div>
         </div>
       </div>
-    </div>
+    </MuseumDialog>
   );
 }
 

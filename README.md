@@ -44,7 +44,9 @@ Der Import vom 1. November 2026 basiert auf dem VPS-Release `20260918-202122` sa
 
 ## Einstieg und Touch-Steuerung prüfen
 
-Wenn WebGL 2 beim Start nicht verfügbar ist, lässt sich die Sammlung in 2D öffnen. Die Grossansicht eines Werks öffnet sich in einem neuen Tab. «Erneut versuchen» lädt die 3D-Ansicht neu.
+Die Startseite bietet die 3D-Kunsthalle und die Sammlung in 2D. Der Direktaufruf mit `?mode=2d` lädt die 200 Werke ohne Three.js oder WebGL. Die Grossansicht eines Werks öffnet sich in einem neuen Tab. In 3D öffnet K die Suche über alle Werke und M den Grundriss. Tab wechselt zwischen Bedienelementen, Escape schliesst Dialoge. Die virtuelle Kamerafahrt lässt sich mit beiden Sticks übernehmen.
+
+Wenn WebGL 2 beim Start fehlt oder die Grafik länger als fünf Sekunden ausfällt, stehen «Sammlung in 2D öffnen» und «Erneut versuchen» zur Wahl. Kehrt die Grafik vorher zurück, wird die Seite neu geladen. Nach einem Ausfall bleibt eine begehbare Position samt Blickrichtung für den Wiedereintritt bis zu zehn Minuten im Tab gespeichert, sofern Sitzungsspeicher verfügbar ist. Bei Flug, Boot, Teleskop oder Kamerafahrt beginnt der nächste Besuch am Eingang.
 
 Die Playwright-Tests laufen gegen den gebauten Pages-Stand unter `/gallery/`. Ein lokaler Server startet dafür auf einem freien Port und endet nach den Tests. Nach Änderungen den Build erneut erstellen.
 
@@ -56,8 +58,8 @@ pnpm build:pages
 pnpm test:browser
 ```
 
-- `tools/test_museum.py` prüft den Eintritt, einen Wechsel der Grafikqualität und die Bildansicht in beiden Flügeln. Anschliessend folgen eine zusammenhängende Runde um das Museum, Schwimmen und Klettern am Steg, Rudern und eine Fluglandung.
-- `tools/test_android_sticks.py` simuliert ein Pixel 7, blockiert WebGL beim ersten Aufruf und prüft die Sammlung, den Neustart, beide Sticks und Mehrfinger-Gesten.
+- `tools/test_museum.py` prüft den direkten 2D-Zugang, Tastatur und Dialogfokus, die vollständige Suche, die Bildansicht beider Flügel, Grafikqualität und WebGL-Ausfall mit Wiedereinstieg. Anschliessend folgen eine zusammenhängende Runde um das Museum, Schwimmen und Klettern am Steg, Rudern und eine Fluglandung.
+- `tools/test_android_sticks.py` simuliert ein Pixel 7, blockiert WebGL beim ersten Aufruf und prüft die Sammlung, den Neustart, die mobile Suche, die Übernahme der Kamerafahrt, Bewegung und Stillstand mit beiden Sticks sowie Mehrfinger-Gesten.
 
 Die Tests verwenden eine reduzierte Pixeldichte für Software-Rendering. Für längere Wege startet die Figur an definierten Positionen. Die Bewegung erfolgt in festen Schritten mit der Kollisionslogik der Anwendung. Die Tests messen keine Bildrate.
 

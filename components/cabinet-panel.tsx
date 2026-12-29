@@ -1,5 +1,6 @@
 'use client';
 
+import { MuseumDialog } from './museum-dialog';
 import { useState } from 'react';
 import { assetUrl } from '@/lib/assets';
 import type { ArtItem } from '@/lib/museum/artworks';
@@ -44,10 +45,10 @@ export function CabinetPanel({ own, guest, collection, onChange, onKeep, onDropG
     }
   };
   return (
-    <div className="kh-catalog-backdrop" onClick={onClose}>
+    <MuseumDialog label="Mein Kabinett" className="kh-catalog-backdrop" onDismiss={onClose}>
       <div className="kh-catalog-shell kh-guest kh-cabinet" onClick={(e) => e.stopPropagation()}>
         <button className="kh-catalog-close" onClick={onClose} aria-label="Kabinett schliessen">✕</button>
-        <div className="kh-catalog-book" role="dialog" aria-label="Mein Kabinett">
+        <div className="kh-catalog-book">
           <div className="kh-catalog-page is-left">
             <p className="kh-catalog-kicker">Untergeschoss, beim Lift</p>
             <h2 className="kh-catalog-title">{guest ? guest.title || 'Ein geteiltes Kabinett' : 'Mein Kabinett'}</h2>
@@ -103,6 +104,6 @@ export function CabinetPanel({ own, guest, collection, onChange, onKeep, onDropG
           </div>
         </div>
       </div>
-    </div>
+    </MuseumDialog>
   );
 }

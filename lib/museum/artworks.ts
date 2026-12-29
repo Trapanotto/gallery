@@ -1,3 +1,5 @@
+import { loadArtManifest, type ArtItem } from './art-manifest.ts';
+export { loadArtManifest, type ArtItem } from './art-manifest.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -16,15 +18,6 @@ import { isOutsideBuilding } from './navigation.ts';
 
 /** Counters the tint that the colour grading lays over the whole picture at that hour. */
 export const artWhite = { value: new THREE.Vector3(1, 1, 1) };
-
-export interface ArtItem {
-  id: string;
-  category: number;
-  title: string;
-  src: string;
-  thumb?: string;
-  description?: string;
-}
 
 export interface MountedPainting {
   slot: PaintingSlot;
@@ -94,21 +87,6 @@ function bakeGeo(base: THREE.BufferGeometry, matrix: THREE.Matrix4): THREE.Buffe
   g.applyMatrix4(matrix);
   if (!g.attributes.normal) g.computeVertexNormals();
   return g;
-}
-
-let manifestPromise: Promise<ArtItem[]> | null = null;
-/** Call early so the list downloads while the building is constructed. */
-export function loadArtManifest(): Promise<ArtItem[]> {
-  manifestPromise ??= fetch(assetUrl('/art/manifest.json')).then((r) => r.json() as Promise<ArtItem[]>).then((list) => {
-    // A few files carry names of their own; everywhere else a work is known by the place where it hangs
-    const count = new Map<number, number>();
-    return list.map((art) => { const i = count.get(art.category) ?? 0; count.set(art.category, i + 1); return { ...art, id: `${art.category}-${i}` }; });
-  }).catch((error) => {
-    // Allow the 2D collection to retry after a failed scene preload.
-    manifestPromise = null;
-    throw error;
-  });
-  return manifestPromise;
 }
 
 /** Picture frame with mitred corners: a bevelled moulding swept round the opening, grain along each bar. */

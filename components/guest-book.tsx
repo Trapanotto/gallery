@@ -1,5 +1,6 @@
 'use client';
 
+import { MuseumDialog } from './museum-dialog';
 import { useState } from 'react';
 import { readGuestBook, signGuestBook, type GuestEntry } from '@/lib/museum/guest-book';
 
@@ -17,10 +18,10 @@ export function GuestBook({ onClose, onSigned }: { onClose: () => void; onSigned
     onSigned(all);
   };
   return (
-    <div className="kh-catalog-backdrop" onClick={onClose}>
+    <MuseumDialog label="Gästebuch" className="kh-catalog-backdrop" onDismiss={onClose}>
       <div className="kh-catalog-shell kh-guest" onClick={(e) => e.stopPropagation()}>
         <button className="kh-catalog-close" onClick={onClose} aria-label="Gästebuch schließen">✕</button>
-        <div className="kh-catalog-book" role="dialog" aria-label="Gästebuch">
+        <div className="kh-catalog-book">
           <div className="kh-catalog-page is-left">
             <p className="kh-catalog-kicker">Seepavillon</p>
             <h2 className="kh-catalog-title">Gästebuch</h2>
@@ -49,6 +50,6 @@ export function GuestBook({ onClose, onSigned }: { onClose: () => void; onSigned
           </form>
         </div>
       </div>
-    </div>
+    </MuseumDialog>
   );
 }
