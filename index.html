@@ -5,6 +5,37 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="Kunsthalle Trapanotto – Monumentale begehbare 3D-Kunstgalerie mit 200 Gemälden, Skulpturen, Lichthof und Alpenblick." />
     <title>Kunsthalle Trapanotto</title>
+    <script>
+      // Start the first artwork before the module graph and the 3D assets.
+      (() => {
+        const params = new URLSearchParams(location.search);
+        if (params.get('mode') === '2d' || !matchMedia('(pointer: coarse)').matches) return;
+        const preload = (path, as, priority) => {
+          const link = document.createElement('link');
+          link.rel = 'preload';
+          link.as = as;
+          link.href = './' + path;
+          link.fetchPriority = priority;
+          link.crossOrigin = 'anonymous';
+          document.head.append(link);
+        };
+        let started = false;
+        function preloadScene() {
+          if (started) return;
+          started = true;
+          preload('art/manifest.json', 'fetch', 'auto');
+          preload('landscape/height.webp', 'fetch', 'auto');
+          preload('art/swatches.webp', 'image', 'low');
+        }
+        if (params.has('work')) return preloadScene();
+        const image = new Image();
+        image.fetchPriority = 'high';
+        image.addEventListener('load', preloadScene, { once: true });
+        image.src = './art/5-8-thumb.webp';
+        window.galleryPreview = image;
+        setTimeout(preloadScene, 450);
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -22,6 +53,17 @@
         #boot div { width: min(76vw, 340px); height: 3px; overflow: hidden; background: rgba(203, 176, 125, .2); }
         #boot i { display: block; height: 100%; background: #cbb07d; transform: scaleX(.02); transform-origin: 0 50%; transition: transform .25s ease-out; }
         #boot span { margin-top: 12px; font-variant-numeric: tabular-nums; }
+        #boot span::before { content: attr(data-prefix); }
+        #boot figure { margin: 0 0 22px; text-align: center; }
+        #boot a { color: #e2c89d; text-decoration: underline; text-underline-offset: 4px; }
+        #boot img { display: block; margin: 0 auto 10px; width: min(76vw, 340px); height: min(38dvh, 340px); object-fit: contain; }
+        #boot small { display: block; margin-top: 20px; font-size: 14px; }
+        #boot small a { display: inline-block; padding: 12px; }
+        #boot { overflow: auto; align-content: safe center; }
+        @media (max-height: 480px) {
+          #boot p, #boot figure { margin-bottom: 10px; }
+          #boot small { margin-top: 2px; }
+        }
       </style>
       <p>Kunsthalle Trapanotto</p>
       <div role="progressbar" aria-label="Ladefortschritt"><i></i></div>
@@ -30,9 +72,38 @@
         (() => {
           // 2 → 10 % as the code chunks arrive; the app takes over from there.
           const boot = document.getElementById('boot');
+          if (window.galleryPreview) {
+            const params = new URLSearchParams(location.search);
+            let lang = params.get('lang');
+            try { lang ||= localStorage.getItem('kh-language'); } catch {}
+            const en = lang === 'en';
+            const figure = document.createElement('figure');
+            const work = document.createElement('a');
+            const image = window.galleryPreview;
+            delete window.galleryPreview;
+            image.alt = '';
+            image.decode().then(() => requestAnimationFrame(() => {
+              if (image.isConnected) performance.mark('gallery:preview');
+            })).catch(() => image.remove());
+            params.set('mode', '2d');
+            const more = document.createElement('a');
+            more.href = '?' + params;
+            more.textContent = en ? 'Open the 2D collection' : 'Sammlung in 2D öffnen';
+            params.set('work', '5-8');
+            work.href = '?' + params;
+            work.append(image, 'The Last Dip ↗');
+            figure.append(work);
+            boot.querySelector('p').after(figure);
+            const footer = document.createElement('small');
+            footer.append(more);
+            boot.append(footer);
+            boot.querySelector('span').setAttribute('data-prefix', en ? 'Loading 3D · ' : '3D lädt · ');
+            document.getElementById('root').inert = true;
+          }
           let done = 0;
           try {
-            new PerformanceObserver((list) => {
+            new PerformanceObserver((list, observer) => {
+              if (!boot.isConnected || boot.dataset.scene) return observer.disconnect();
               for (const e of list.getEntries()) if (/\.(js|css)$/.test(new URL(e.name).pathname)) done++;
               const pct = Math.min(9, 2 + done * 2);
               boot.querySelector('i').style.transform = 'scaleX(' + pct / 100 + ')';

@@ -603,8 +603,20 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
   }, []);
 
   useEffect(() => {
-    document.getElementById('boot')?.remove();
-  }, []);
+    const boot = document.getElementById('boot');
+    if (!boot) return;
+    if (ready || !boot.querySelector('figure')) {
+      const focused = boot.contains(document.activeElement);
+      boot.remove();
+      document.getElementById('root')!.inert = false;
+      if (focused) document.querySelector<HTMLButtonElement>('.kh-welcome .kh-enter-btn')?.focus();
+      return;
+    }
+    boot.dataset.scene = 'true';
+    boot.querySelector('i')!.style.transform = `scaleX(${loadProgress / 100})`;
+    boot.querySelector('span')!.textContent = `${loadProgress} %`;
+    boot.querySelector('[role="progressbar"]')!.setAttribute('aria-valuenow', String(loadProgress));
+  }, [ready, loadProgress]);
 
   useEffect(() => {
     const host = mountRef.current;
@@ -837,7 +849,8 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         setLoadProgress(next);
       }
     };
-    const fontsReady = museumFonts();
+    // Mobile signs can use fallback fonts even if a remote font server stalls.
+    const fontsReady = detectedQuality === 'mobile' ? Promise.resolve() : museumFonts();
     textures.reset();
     void loadArtManifest().catch(() => {}); // awaited again when building the exhibition
     void loadHeightField().catch(() => {}); // awaited below
@@ -989,7 +1002,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
           performance.measure('gallery:shader-precompile', { start: compileStart });
         });
         const textureDeadline = performance.now() + 12000;
-        while (!disposed && textures.progress() < 1 && performance.now() < textureDeadline) {
+        while (!mobile && !disposed && textures.progress() < 1 && performance.now() < textureDeadline) {
           showShare();
           await new Promise((r) => setTimeout(r, 30));
         }
@@ -999,6 +1012,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         await yieldUI();
         if (disposed) return;
         lighting.render(); // warms the post-processing chain behind the curtain
+        textures.warmExterior();
         shadersReady = true;
         entranceReadyAt = performance.now();
         // While the visitor reads the welcome, the rooms beyond are drawn once, unseen

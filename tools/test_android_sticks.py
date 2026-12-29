@@ -19,6 +19,18 @@ with sync_playwright() as p:
     url = os.getenv("GALLERY_URL", "http://127.0.0.1:4173/")
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
+    # The preview must work before the app bundle executes, including under /gallery/.
+    with context.new_page() as preview:
+        preview.route("**/assets/*.js", lambda route: route.abort())
+        preview.goto(url, wait_until="domcontentloaded")
+        preview.wait_for_function("document.querySelector('#boot figure img')?.naturalWidth > 0")
+        assert "mode=2d" in preview.locator("#boot small a").get_attribute("href")
+        preview.unroute("**/assets/*.js")
+        preview.locator("#boot figure a").tap()
+        preview.wait_for_function("document.querySelector('.kh-lb-stage img')?.naturalWidth > 0")
+        assert preview.locator(".kh-lb-caption h2").inner_text() == "The Last Dip"
+        assert not preview.locator("canvas").count()
+        print("PASS: mobile artwork before JS bundles, direct link opens 2D detail")
     # Block only the first load, so retry must recover into the real 3D scene.
     page.add_init_script("""{
       if (!sessionStorage.getItem('webgl-test')) {

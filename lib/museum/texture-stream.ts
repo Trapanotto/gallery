@@ -120,6 +120,12 @@ export class TextureStream {
     });
   }
 
+  warmExterior(): void {
+    if (this.maxPriority >= 1) return;
+    this.maxPriority = 1;
+    this.schedule();
+  }
+
   warmInterior(): void {
     if (this.maxPriority > 1) return;
     this.maxPriority = 2;
@@ -138,6 +144,8 @@ export class TextureStream {
   configure(renderer: THREE.WebGLRenderer, quality: QualityPreset, maxAnisotropy: number): void {
     this.quality = quality;
     this.mobile = quality === 'mobile';
+    // The entrance uses swatches until its surfaces arrive. Terrain can follow the first frame.
+    this.maxPriority = this.mobile ? 0 : 1;
     this.renderer = renderer;
     this.compact = this.mobile || quality === 'standard';
     this.maxAnisotropy = Math.min(maxAnisotropy, renderer.capabilities.getMaxAnisotropy());

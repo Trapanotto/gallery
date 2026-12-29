@@ -103,6 +103,17 @@ Die Laptop-Simulation prüft die Auswahl der Grafikstufe. CPU, GPU und Arbeitssp
 
 Die Browsertests prüfen vor dem Eintritt weniger als 10 MB, maximal einen Abruf der Geländemaske und das Zurückstellen entfernter Modelle. Die Zielwerte von fünf Sekunden bis zum Einstieg, 30 FPS mobil und 60 FPS am Desktop müssen auf Referenzgeräten mit realer Grafikbeschleunigung geprüft werden. Die Emulation nutzt die Hardware des Testrechners.
 
+### Mobilen Kaltstart prüfen
+
+Auf Touchgeräten mit grobem primärem Zeiger erscheint beim normalen Einstieg zuerst das verlinkte Vorschaubild von „The Last Dip“. Das Bild und der Link zur 2D-Sammlung funktionieren schon vor dem Start der Anwendung. Die 3D-Szene lädt automatisch weiter. Direkte Werklinks und der 2D-Modus überspringen diese Vorschau. In der mobilen Grafikstufe lassen sich die Räume betreten, sobald das erste 3D-Bild gerendert ist. Oberflächen, Landschaft und Umgebungslicht können danach noch sichtbar nachladen. Bei langsamen Schriftservern verwenden die 3D-Schilder Ersatzschriften.
+
+```sh
+pnpm build:vps
+.venv/bin/python tools/profile_startup.py
+```
+
+Das Skript öffnet einen frischen Pixel-7-Kontext in Chromium mit 4 Mbit/s Download, 100 ms Latenz und gzip für Textdateien. `GALLERY_BUILD` und `BROWSER_CHANNEL` funktionieren wie bei der Streckenmessung. `previewMs` misst bis zum ersten Animationsframe nach dem Dekodieren der anklickbaren Vorschau. `ready3Dms` misst bis zum verfügbaren 3D-Eintrittsknopf. Die Bytewerte summieren HTML und abgeschlossene Abrufe vom selben Server. Laufende Downloads und externe Schriften sind ausgenommen. Die Messwerte beschreiben verschiedene Zeitpunkte und sind getrennt zu vergleichen.
+
 ### Grafikbudget für kleine Geräte
 
 Die Automatik wählt „Mobil“ auch für Intel HD/UHD, Software-Rendering und Geräte mit höchstens vier gemeldeten logischen Kernen und höchstens 4 GB gemeldetem Speicher. Die Bildschirmauflösung für Bedienelemente und die Werkansicht bleibt erhalten. Die 3D-Szene verwendet folgende Obergrenzen.

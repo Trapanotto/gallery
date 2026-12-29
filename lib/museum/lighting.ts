@@ -369,8 +369,10 @@ export function createLightingSystem(
   });
 
   // Stream REAL CC0 2K Alpine HDRI for physically accurate reflections across ALL moods (morning, golden & evening!)
+  let disposed = false;
   const environmentReady = loadCompactHDR(assetUrl('/tex/alps.webp')).then(
     (hdrTex) => {
+      if (disposed) return hdrTex.dispose();
       hdriRT = pmrem.fromEquirectangular(hdrTex);
       hdrTex.dispose();
       hdriReady = true;
@@ -813,17 +815,20 @@ export function createLightingSystem(
   };
 
   const setMood = (mood: LightingMood) => {
+    const changed = currentMood !== mood;
     currentMood = mood;
     const envColors = env.setMood(mood);
     sunLight.position.copy(envColors.sunDir).multiplyScalar(58);
     sunLight.color.copy(envColors.sunColor);
     arch.setSun(envColors.sunDir);
 
-    const oldRT = envRT;
-    envRT = buildMoodPMREM(pmrem, mood);
+    if (changed && !hdriReady) {
+      const oldRT = envRT;
+      envRT = buildMoodPMREM(pmrem, mood);
+      oldRT.dispose();
+    }
     // Use real CC0 2K Alpine HDRI across ALL 3 moods once loaded, rotated & attenuated per mood!
     scene.environment = (hdriReady && hdriRT) ? hdriRT.texture : envRT.texture;
-    oldRT.dispose();
 
     (atmoPass.uniforms.uSunDirWorld.value as THREE.Vector3).copy(envColors.sunDir).normalize();
 
@@ -1102,7 +1107,9 @@ export function createLightingSystem(
       renderer.shadowMap.needsUpdate = shadows;
     },
     precompile: async (onProgress) => {
-      await environmentReady;
+      // The procedural environment and the HDR use identical shader variants.
+      if (currentPreset !== 'mobile') await environmentReady;
+      if (disposed) return;
       const lit = secondaryFillLights[0].visible;
       await compileScene(onProgress);
       compiledFor.add(lit);
@@ -1110,6 +1117,7 @@ export function createLightingSystem(
       onProgress?.(1);
     },
     dispose: () => {
+      disposed = true;
       registerPHMaterialUpgrader(null);
       releaseFastLights(renderer);
       warmRT?.dispose();
