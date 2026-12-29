@@ -5,6 +5,14 @@ Begehbares Museum mit 200 Gemälden in zwei Flügeln, 20 Galerieräumen, rotiere
 - GitHub Pages: <https://trapanotto.github.io/gallery/>
 - Bestehende Galerie: <https://gallery.trapanotto.ch/>
 
+## Sammlung und Werklinks
+
+Mit `?mode=2d` öffnet sich die Sammlung ohne WebGL. Ein Klick auf die Vorschau öffnet die Werkansicht. «Grossansicht» öffnet das Bild in einem eigenen Tab. Die Suche in 2D und über K in 3D berücksichtigt Originaltitel, Saal und beide Beschreibungssprachen. Flügel, Etage, Saal, Themenrundgang und Favoriten lassen sich kombinieren. Die fünf Rundgänge verwenden die Reihenfolge der Stempelkarten. Beim Blättern in 2D werden nur die aktuellen Treffer angezeigt.
+
+Die Auswahl DE/EN gilt für den Einstieg, die Sammlung, die Werkansicht und die Werkzeugleiste. Die Titel bleiben im Original. Die deutschen und englischen Kurztexte stehen in `public/art/manifest.json` unter `descriptionDe` und `description`. «Vorlesen» verwendet die verfügbare Sprachausgabe des Browsers. Die Stimmen hängen vom Gerät ab.
+
+«Link kopieren» erzeugt einen 2D-Link, etwa `?mode=2d&work=0-0&lang=de`. «In 3D besuchen» führt beim Eintritt vor das ausgewählte Bild. Für Links, Favoriten und Rundgänge gilt dieselbe Kennung aus Saalnummer und Position ab null. Beim Erweitern des Manifests die Reihenfolge innerhalb der Säle beibehalten. Favoriten und Sprache werden im jeweiligen Browser pro Domain gespeichert. Das Kabinett mit acht Plätzen bleibt unabhängig davon.
+
 ## Lokal starten
 
 Node.js 24 und pnpm 11.25.0 verwenden:

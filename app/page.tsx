@@ -31,6 +31,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { CollectionFilters, useCollection, WorkInfo } from '@/components/collection';
 import { MuseumDialog } from '@/components/museum-dialog';
 import { galleryHref, StartupFallback } from '@/components/startup-fallback';
 import { AnalogStick } from '@/components/analog-stick';
@@ -327,8 +328,6 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
   const cabinetRef = useRef<{ own: CabinetState; guest: CabinetState | null }>({ own: emptyCabinet(), guest: null });
   const guestBookRef = useRef<(entries: ReturnType<typeof readGuestBook>) => void>(() => {});
   const [catalogSpread, setCatalogSpread] = useState<number | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchWing, setSearchWing] = useState<'all' | 'helvetia' | 'oneiric'>('all');
   const [cornerMapVisible, setCornerMapVisible] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 640 : true));
   const [inBoatActive, setInBoatActive] = useState(false);
   const [telescopeActive, setTelescopeActive] = useState(false);
@@ -355,6 +354,8 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
   const [selectedArt, setSelectedArt] = useState<ArtItem | null>(null);
   const [zoomed, setZoomed] = useState(false);
   const [orderedArt, setOrderedArt] = useState<ArtItem[]>([]);
+  const collection = useCollection(orderedArt);
+  const { en, results, filters } = collection;
   const [visited, setVisited] = useState<Set<string>>(new Set());
   const [minimapOpen, setMinimapOpen] = useState(false);
   const [minimapFloor, setMinimapFloor] = useState<-1 | 0 | 1>(0);
@@ -545,24 +546,31 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
     stampVisitedArtwork(art);
   }, [stampVisitedArtwork]);
 
+  // A 3D link is consumed on entry. Closing it must not reopen it on reload.
   const closeArtwork = useCallback(() => {
+    const url = new URL(location.href);
+    if (url.searchParams.has('work')) {
+      url.searchParams.delete('work');
+      history.replaceState(history.state, '', url);
+    }
     stateRef.current.inspecting = false;
     setSelectedArt(null);
     setZoomed(false);
   }, []);
 
+  const sequence = selectedArt && results.length > 1 && results.some(a => a.id === selectedArt.id) ? results : orderedArt;
   const changeArtworkRef = useRef<(dir: number) => void>(() => {});
   const changeArtwork = useCallback(
     (dir: number) => {
-      if (!selectedArt || !orderedArt.length) return;
-      const idx = orderedArt.findIndex((a) => a.id === selectedArt.id);
+      if (!selectedArt || !sequence.length) return;
+      const idx = sequence.findIndex((a) => a.id === selectedArt.id);
       if (idx < 0) return;
-      const next = orderedArt[(idx + dir + orderedArt.length) % orderedArt.length];
+      const next = sequence[(idx + dir + sequence.length) % sequence.length];
       setSelectedArt(next);
       setZoomed(false);
       stampVisitedArtwork(next);
     },
-    [selectedArt, orderedArt, stampVisitedArtwork],
+    [selectedArt, sequence, stampVisitedArtwork],
   );
   useEffect(() => {
     changeArtworkRef.current = changeArtwork;
@@ -577,6 +585,13 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
     stateRef.current.minimap = false;
     stateRef.current.search = false;
     const walk = resumeWalk();
+    const destination = new URLSearchParams(location.search).get('work');
+    const slot = destination && PAINTING_SLOTS.find(p => p.id === destination);
+    if (slot) {
+      actionsRef.current.teleport?.(slot.standPos, slot.inspectionPoint);
+      actionsRef.current.openArtById?.(slot.id);
+      return;
+    }
     if (walk) {
       const { x, y, z, yaw, pitch } = walk;
       actionsRef.current.teleportToLandmark?.({
@@ -2278,13 +2293,6 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
     };
   }, [applyMood, applyQuality, applyWeather, closeArtwork, cycleMood, cycleWeather, enterMuseum, openArtwork, setError, showToast, togglePhotoMode, updatePhotoParams]);
 
-  const query = searchQuery.trim().toLowerCase();
-  const results = searchOpen ? orderedArt.filter((art) => {
-    const room = CATEGORIES.find((c) => c.id === art.category);
-    return (searchWing === 'all' || room?.wing === searchWing)
-      && (!query || art.title.toLowerCase().includes(query) || room?.name.toLowerCase().includes(query));
-  }) : [];
-
   useEffect(() => {
     if (searchOpen || minimapOpen) stateRef.current.keys.clear();
   }, [searchOpen, minimapOpen]);
@@ -2295,7 +2303,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
     setMinimapOpen(false);
   };
 
-  const selectedIdx = selectedArt ? orderedArt.findIndex((a) => a.id === selectedArt.id) : -1;
+  const selectedIdx = selectedArt ? sequence.findIndex((a) => a.id === selectedArt.id) : -1;
   const touch = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
   const selectedCat = selectedArt ? CATEGORIES.find((c) => c.id === selectedArt.category) : null;
 
@@ -2318,43 +2326,44 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
       {/* Welcome Overlay */}
       {!entered && (
         <div className="kh-welcome">
-          <div className="kh-welcome-card">
-            <p className="kh-kicker">Schweiz · Edition XI</p>
+          <div className="kh-welcome-card" lang={collection.language}>
+            <p className="kh-kicker">{en ? 'Switzerland' : 'Schweiz'} · Edition XI</p>
             <h1 className="kh-title">Kunsthalle Trapanotto</h1>
             <p className="kh-lead">
-              Ruhiges Schweizer Museum aus Jura-Kalkstein und Valser Quarzit: blätterbare
-              Ausstellungskataloge, Efeu-Lichthof, Nachtgewölbe, Parklandschaft &amp; freies Rudern auf dem Alpensee.
+              {en ? 'Explore 200 paintings in two wings, follow a themed trail or take a rowing boat out on the alpine lake.'
+                : 'Entdecke 200 Gemälde in zwei Flügeln, folge einem Themenrundgang oder rudere über den Alpensee.'}
             </p>
             <div className="kh-gate">
               {ready ? (
                 <button className="kh-enter-btn" onClick={enterMuseum}>
-                  <span>Kunsthalle betreten</span>
+                  <span>{en ? 'Enter gallery' : 'Kunsthalle betreten'}</span>
                   <ArrowUpRight size={18} />
                 </button>
               ) : (<>
-              <div className="kh-load-track" role="progressbar" aria-label="Ladefortschritt" aria-valuemin={0} aria-valuemax={100} aria-valuenow={loadProgress}>
+              <div className="kh-load-track" role="progressbar" aria-label={en ? 'Loading progress' : 'Ladefortschritt'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={loadProgress}>
                 <i style={{ transform: `scaleX(${loadProgress / 100})` }} />
               </div>
-              <div className="kh-load-row"><span>{loadStage}</span><b>{loadProgress} %</b></div>
+              <div className="kh-load-row"><span>{en ? 'Preparing gallery' : loadStage}</span><b>{loadProgress} %</b></div>
               </>)}
             </div>
-            <a className="kh-collection-link" href={galleryHref('2d')}>Sammlung in 2D öffnen</a>
+            <a className="kh-collection-link" href={galleryHref('2d')}>{en ? 'Open the 2D collection' : 'Sammlung in 2D öffnen'}</a>
+            <button className="kh-collection-link" onClick={collection.switchLanguage}>{en ? 'Deutsch' : 'English'}</button>
             <div className="kh-hints kh-hints-touch">
-              <span><b>Linker Stick</b> Gehen</span>
-              <span><b>Rechter Stick</b> Umsehen</span>
-              <span><b>Antippen</b> Bild öffnen</span>
+              <span><b>{en ? 'Left stick' : 'Linker Stick'}</b> {en ? 'Walk' : 'Gehen'}</span>
+              <span><b>{en ? 'Right stick' : 'Rechter Stick'}</b> {en ? 'Look around' : 'Umsehen'}</span>
+              <span><b>{en ? 'Tap' : 'Antippen'}</b> {en ? 'View artwork' : 'Bild öffnen'}</span>
             </div>
             <div className="kh-hints kh-hints-keys">
-              <span><b>WASD</b> Gehen</span>
-              <span><b>F</b> Fliegen</span>
-              <span><b>Space</b> Hüpfen</span>
-              <span><b>C</b> Ducken</span>
-              <span><b>E</b> Interagieren</span>
-              <span><b>K</b> Suche</span>
-              <span><b>G</b> Wetter</span>
-              <span><b>M</b> Grundriss</span>
-              <span><b>L</b> Licht</span>
-              <span><b>P</b> Foto</span>
+              <span><b>WASD</b> {en ? 'Walk' : 'Gehen'}</span>
+              <span><b>F</b> {en ? 'Fly' : 'Fliegen'}</span>
+              <span><b>Space</b> {en ? 'Jump' : 'Hüpfen'}</span>
+              <span><b>C</b> {en ? 'Crouch' : 'Ducken'}</span>
+              <span><b>E</b> {en ? 'Interact' : 'Interagieren'}</span>
+              <span><b>K</b> {en ? 'Search' : 'Suche'}</span>
+              <span><b>G</b> {en ? 'Weather' : 'Wetter'}</span>
+              <span><b>M</b> {en ? 'Map' : 'Grundriss'}</span>
+              <span><b>L</b> {en ? 'Light' : 'Licht'}</span>
+              <span><b>P</b> {en ? 'Photo' : 'Foto'}</span>
             </div>
           </div>
         </div>
@@ -2368,26 +2377,26 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
             <strong className="kh-zone-title">{zone.title}</strong>
           </div>
 
-          <div className="kh-toolbar">
-            <button className="kh-tool-btn" onClick={cycleMood} title="Lichtstimmung wechseln (L)">
+          <div className="kh-toolbar" lang={collection.language}>
+            <button className="kh-tool-btn" onClick={cycleMood} title={en ? 'Change lighting (L)' : 'Lichtstimmung wechseln (L)'}>
               {mood === 'morning' ? <Sun size={14} /> : mood === 'golden' ? <Sunset size={14} /> : <Moon size={14} />}
-              <span>{mood === 'morning' ? 'Morgen' : mood === 'golden' ? 'Abendlicht' : 'Vernissage'}</span>
+              <span>{mood === 'morning' ? (en ? 'Morning' : 'Morgen') : mood === 'golden' ? (en ? 'Sunset' : 'Abendlicht') : 'Vernissage'}</span>
             </button>
-            <button className="kh-tool-btn" onClick={cycleWeather} title="Wetter wechseln (G)">
+            <button className="kh-tool-btn" onClick={cycleWeather} title={en ? 'Change weather (G)' : 'Wetter wechseln (G)'}>
               {weather === 'clear' ? <CloudSun size={14} /> : weather === 'mist' ? <CloudFog size={14} /> : mood === 'evening' ? <Sparkles size={13} /> : <Snowflake size={13} />}
-              <span>{weather === 'clear' ? 'Klar' : weather === 'mist' ? 'Nebel' : mood === 'evening' ? 'Glühwürmchen' : 'Schnee'}</span>
+              <span>{weather === 'clear' ? (en ? 'Clear' : 'Klar') : weather === 'mist' ? (en ? 'Mist' : 'Nebel') : mood === 'evening' ? (en ? 'Fireflies' : 'Glühwürmchen') : (en ? 'Snow' : 'Schnee')}</span>
             </button>
-            <button className="kh-tool-btn" onClick={cycleQuality} title="Grafikqualität wechseln (Ultra / High-End / Mittel / Mobil)">
+            <button className="kh-tool-btn" onClick={cycleQuality} title={en ? 'Change graphics quality' : 'Grafikqualität wechseln (Ultra / High-End / Mittel / Mobil)'}>
               <SlidersHorizontal size={14} />
-              <span>{TIER_PROFILES[quality].label}</span>
+              <span>{en ? quality : TIER_PROFILES[quality].label}</span>
             </button>
             <button
               className={`kh-tool-btn${flyingActive ? ' is-active' : ''}`}
               onClick={() => actionsRef.current.toggleFlight?.()}
-              title="Flugmodus an/aus (F)"
+              title={en ? 'Toggle flight (F)' : 'Flugmodus an/aus (F)'}
             >
               <Feather size={14} />
-              <span className="kh-hide-xs">{flyingActive ? 'Landen' : 'Fliegen'}</span>
+              <span className="kh-hide-xs">{flyingActive ? (en ? 'Land' : 'Landen') : (en ? 'Fly' : 'Fliegen')}</span>
             </button>
             <button
               className={`kh-tool-btn${searchOpen ? ' is-active' : ''}`}
@@ -2400,7 +2409,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
                   if (document.pointerLockElement) document.exitPointerLock?.();
                 }
               }}
-              title="Werke suchen & hinspringen (K)"
+              title={en ? 'Search and visit works (K)' : 'Werke suchen & hinspringen (K)'}
             >
               <Search size={14} />
             </button>
@@ -2408,14 +2417,14 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
               className={`kh-tool-btn${audioOn ? ' is-active' : ''}`}
               onClick={() => actionsRef.current.toggleAudio?.()}
               aria-pressed={audioOn}
-              title="Raumakustik an/aus (V)"
+              title={en ? 'Toggle sound (V)' : 'Raumakustik an/aus (V)'}
             >
               {audioOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
             </button>
-            <button className={`kh-tool-btn${cabinetOpen ? ' is-active' : ''}`} onClick={() => actionsRef.current.openCabinet?.()} title="Mein Kabinett einrichten" aria-label="Mein Kabinett einrichten">
+            <button className={`kh-tool-btn${cabinetOpen ? ' is-active' : ''}`} onClick={() => actionsRef.current.openCabinet?.()} title={en ? 'Arrange my cabinet' : 'Mein Kabinett einrichten'} aria-label={en ? 'Arrange my cabinet' : 'Mein Kabinett einrichten'}>
               <Frame size={14} />
             </button>
-            <button className="kh-tool-btn" onClick={() => togglePhotoMode(true)} title="Foto-Modus mit DoF (P)">
+            <button className="kh-tool-btn" onClick={() => togglePhotoMode(true)} title={en ? 'Photo mode (P)' : 'Foto-Modus mit DoF (P)'}>
               <Camera size={14} />
             </button>
             <button
@@ -2425,10 +2434,10 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
                 stateRef.current.tour = false;
                 setTourActive(false);
               }}
-              title={tourActive ? 'Kamerafahrt beenden (T)' : 'Rundgänge und Kamerafahrt (T)'}
+              title={tourActive ? (en ? 'End camera tour (T)' : 'Kamerafahrt beenden (T)') : (en ? 'Tours (T)' : 'Rundgänge und Kamerafahrt (T)')}
             >
               {tourActive ? <Square size={12} /> : <Play size={12} />}
-              <span className="kh-hide-xs">{tourActive ? 'Stopp' : 'Rundgänge'}</span>
+              <span className="kh-hide-xs">{tourActive ? (en ? 'Stop' : 'Stopp') : (en ? 'Tours' : 'Rundgänge')}</span>
             </button>
             <button
               className={`kh-tool-btn${minimapOpen ? ' is-active' : ''}`}
@@ -2439,7 +2448,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
                 if (next) actionsRef.current.clearPrompt?.();
                 setMinimapFloor(activeFloor);
               }}
-              title="Grundriss & Teleport (M)"
+              title={en ? 'Map and destinations (M)' : 'Grundriss & Teleport (M)'}
             >
               <MapIcon size={14} />
             </button>
@@ -2641,7 +2650,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
                 aria-pressed={flyingActive}
                 onClick={() => actionsRef.current.toggleFlight?.()}
               >
-                {flyingActive ? 'Landen' : 'Fliegen'}
+                {flyingActive ? (en ? 'Land' : 'Landen') : (en ? 'Fly' : 'Fliegen')}
               </button>
               <button
                 type="button"
@@ -2896,18 +2905,18 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
 
       {/* 200-Artwork Search & Quick-Jump Modal (K) */}
       {entered && searchOpen && !selectedArt && (
-        <MuseumDialog label="Werkesuche"
+        <MuseumDialog label={en ? 'Search works' : 'Werkesuche'}
           className="kh-search-backdrop"
           onDismiss={() => {
             stateRef.current.search = false;
             setSearchOpen(false);
           }}
         >
-          <div className="kh-search-card" onClick={(e) => e.stopPropagation()}>
+          <div className="kh-search-card" lang={collection.language} onClick={(e) => e.stopPropagation()}>
             <div className="kh-minimap-header" style={{ marginBottom: 4 }}>
               <div>
-                <p className="kh-kicker">Sammlung · 200 Werke</p>
-                <h2>Werke suchen</h2>
+                <p className="kh-kicker">{en ? 'Collection · 200 works' : 'Sammlung · 200 Werke'}</p>
+                <h2>{en ? 'Search works' : 'Werke suchen'}</h2>
               </div>
               <button
                 className="kh-icon-close"
@@ -2915,31 +2924,14 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
                   stateRef.current.search = false;
                   setSearchOpen(false);
                 }}
-                aria-label="Suche schließen"
+                aria-label={en ? 'Close search' : 'Suche schließen'}
               >
                 <X size={18} />
               </button>
             </div>
-            <input
-              data-initial-focus
-              aria-label="Titel oder Saal suchen"
-              className="kh-search-input"
-              placeholder="Titel oder Saal eingeben …"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-            <div className="kh-search-chips">
-              {(['all', 'helvetia', 'oneiric'] as const).map((w) => (
-                <button key={w} aria-pressed={searchWing === w} className={searchWing === w ? 'is-active' : ''} onClick={() => setSearchWing(w)}>
-                  {w === 'all' ? 'Alle (200)' : w === 'helvetia' ? 'Helvetia (100)' : 'Oneiric (100)'}
-                </button>
-              ))}
-            </div>
-            <p className="kh-result-count" role="status">
-              {results.length ? `${results.length} ${results.length === 1 ? 'Werk' : 'Werke'}` : 'Keine Treffer. Ändere den Suchbegriff oder den Filter.'}
-            </p>
+            <CollectionFilters model={collection} />
             <div className="kh-search-grid-wrap">
-              <div className="kh-search-grid" key={searchWing + ':' + query}>
+              <div className="kh-search-grid" key={JSON.stringify(filters)}>
                 {results.map((art) => {
                   const cat = CATEGORIES.find((c) => c.id === art.category);
                   const slot = PAINTING_SLOTS.find((s) => s.id === art.id);
@@ -2955,7 +2947,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
                     >
                       <img src={assetUrl(art.thumb ?? art.src)} alt="" loading="lazy" />
                       <strong>{art.title}</strong>
-                      <span>{cat?.name} · {slot?.floor === 1 ? 'OG' : 'EG'}</span>
+                      <span>{cat?.name} · {slot?.floor === 1 ? (en ? 'Upper floor' : 'OG') : (en ? 'Ground floor' : 'EG')}</span>
                     </button>
                   );
                 })}
@@ -3208,8 +3200,8 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
 
       {/* Full-Screen Luxury Artwork Lightbox */}
       {selectedArt && (
-        <MuseumDialog label="Werkansicht" className="kh-lightbox" onDismiss={closeArtwork}>
-          <button className="kh-lb-close" onClick={closeArtwork} aria-label="Schliessen">
+        <MuseumDialog label={en ? 'Work details' : 'Werkansicht'} className="kh-lightbox" onDismiss={closeArtwork}>
+          <button className="kh-lb-close" onClick={closeArtwork} aria-label={en ? 'Close' : 'Schliessen'}>
             <X size={24} />
           </button>
           <button
@@ -3218,7 +3210,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
               e.stopPropagation();
               setZoomed((z) => !z);
             }}
-            aria-label={zoomed ? 'Verkleinern' : 'Vergrössern'}
+            aria-label={zoomed ? (en ? 'Zoom out' : 'Verkleinern') : (en ? 'Zoom in' : 'Vergrössern')}
           >
             {zoomed ? <ZoomOut size={20} /> : <ZoomIn size={20} />}
           </button>
@@ -3228,7 +3220,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
               e.stopPropagation();
               changeArtwork(-1);
             }}
-            aria-label="Vorheriges Werk"
+            aria-label={en ? 'Previous work' : 'Vorheriges Werk'}
           >
             <ArrowLeft size={26} />
           </button>
@@ -3238,7 +3230,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
               e.stopPropagation();
               changeArtwork(1);
             }}
-            aria-label="Nächstes Werk"
+            aria-label={en ? 'Next work' : 'Nächstes Werk'}
           >
             <ArrowRight size={26} />
           </button>
@@ -3264,13 +3256,13 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
             />
           </div>
 
-          <div className="kh-lb-caption" aria-live="polite" onClick={(e) => e.stopPropagation()}>
+          <div className="kh-lb-caption" lang={collection.language} aria-live="polite" onClick={(e) => e.stopPropagation()}>
             <span className="kh-lb-meta">
-              {selectedCat?.wing === 'oneiric' ? 'Sammlung Oneiric' : 'Sammlung Helvetia'} · {selectedCat?.name} · Werk{' '}
-              {selectedIdx + 1} / {orderedArt.length}
+              {selectedCat?.wing === 'oneiric' ? 'Oneiric' : 'Helvetia'} · {selectedCat?.name} · {en ? 'Work' : 'Werk'}{' '}
+              {selectedIdx + 1} / {sequence.length}
             </span>
             <h2>{selectedArt.title}</h2>
-            {selectedCat && <p>{selectedCat.description}</p>}
+            <WorkInfo model={collection} art={selectedArt} />
             {freshStamp === selectedArt.id && trailOf(trail) && (
               <div className="kh-lb-stamp" role="status">
                 <Stamp day={trail.stamps[freshStamp]} turn={trailOf(trail)!.stops.findIndex((s) => s.art === freshStamp)} fresh />
@@ -3287,7 +3279,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
                 showToast(done === 'full' ? 'Alle acht Plätze im Kabinett sind belegt.' : done === 'taken' ? 'Aus dem Kabinett genommen.' : left ? `Hängt in Ihrem Kabinett, noch ${left} ${left === 1 ? 'Platz' : 'Plätze'} frei.` : 'Hängt in Ihrem Kabinett, alle Plätze sind belegt.');
               }}
             >
-              <Frame size={15} /> {cabinet.works.includes(selectedArt.id) ? 'Hängt in Ihrem Kabinett' : 'Ins Kabinett hängen'}
+              <Frame size={15} /> {cabinet.works.includes(selectedArt.id) ? (en ? 'In your cabinet' : 'Hängt in Ihrem Kabinett') : (en ? 'Add to cabinet' : 'Ins Kabinett hängen')}
             </button>
           </div>
         </MuseumDialog>

@@ -7,6 +7,7 @@ export interface ArtItem {
   src: string;
   thumb?: string;
   description?: string;
+  descriptionDe?: string;
 }
 
 let manifestPromise: Promise<ArtItem[]> | null = null;
