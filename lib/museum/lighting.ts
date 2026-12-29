@@ -1,10 +1,9 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import type { createDesktopEffects } from './desktop-effects.ts';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import type { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { textures } from './texture-stream.ts';
@@ -48,6 +47,7 @@ export interface AAAPipelineStats {
   hdriReady: boolean;
   taaEnabled: boolean;
   smaaEnabled: boolean;
+  gtaoEnabled: boolean;
   contactShadowStrength: number;
   atmosphericDepthEnabled: boolean;
   motionBlurStrength: number;
@@ -57,7 +57,7 @@ export interface AAAPipelineStats {
 export interface LightingSystem {
   composer: EffectComposer;
   bloom: UnrealBloomPass;
-  gtaoPass: GTAOPass;
+  showAmbientOcclusion: (on: boolean) => void;
   bokehPass: BokehPass;
   gradePass: ShaderPass;
   sunLight: THREE.DirectionalLight;
@@ -67,7 +67,6 @@ export interface LightingSystem {
   setPhotoParams: (params: Partial<PhotoParams>) => void;
   toggleAccentLights: (zone: 'rotunda' | 'helvetia' | 'oneiric') => boolean;
   refreshShadows: () => void;
-  refreshGtaoCache: () => void;
   resetTemporalHistory: () => void;
   setCarriedDepth: (metres: number) => void;
   getAAAPipelineStats: () => AAAPipelineStats;
@@ -507,84 +506,6 @@ export function createLightingSystem(
   const atmoPass = new AtmosphereContactPass(scenePass, camera);
   composer.addPass(atmoPass);
 
-  // High-res real-time GTAO with pre-cached skipGTAO array (crisp architectural crevices & contact AO!)
-  const gtaoPass = new GTAOPass(scene, camera, Math.max(1, Math.floor(w * 0.62)), Math.max(1, Math.floor(h * 0.62)));
-  gtaoPass.output = GTAOPass.OUTPUT.Default;
-  // Reconstruct normals from the depth already drawn instead of rendering the scene twice.
-  gtaoPass.setGBuffer(scenePass.depthTexture);
-  // Half-size AO must read the depth texel it reconstructs from, or tilted planes shade themselves;
-  // samples beyond the frame know nothing, and far terrain is finer than the depth buffer.
-  gtaoPass.gtaoMaterial.fragmentShader = gtaoPass.gtaoMaterial.fragmentShader
-    .replace('float sampleSceneDepth = getDepth(sampleUv);', 'vec2 texels = vec2(textureSize(tDepth, 0));\n sampleUv = (floor(sampleUv * texels) + 0.5) / texels;\n float sampleSceneDepth = any(lessThan(sampleUv, vec2(0.0))) || any(greaterThan(sampleUv, vec2(1.0))) ? 1.0 : getDepth(sampleUv);')
-    .replace('void main() {\n\t\t\tfloat depth = getDepth(vUv.xy);', 'void main() {\n\t\t\tvec2 depthSize = vec2(textureSize(tDepth, 0));\n\t\t\tvec2 pUv = (floor(vUv * depthSize) + 0.5) / depthSize;\n\t\t\tfloat depth = getDepth(pUv);')
-    .replace('getViewPosition(vUv, depth)', 'getViewPosition(pUv, depth)')
-    .replace('getViewNormal(vUv)', 'getViewNormal(pUv)')
-    .replaceAll('dot(viewDir, normalize(viewDelta));', 'dot(viewDir, normalize(viewDelta)) - 0.08;')
-    .replace('ao = pow(ao, scale);', 'ao = mix(pow(ao, scale), 1.0, smoothstep(25.0, 60.0, -viewPos.z));');
-  gtaoPass.blendIntensity = 0.66;
-  gtaoPass.updateGtaoMaterial({
-    radius: 0.42,
-    distanceExponent: 1.8,
-    thickness: 0.9,
-    scale: 1.15,
-    samples: 12,
-  });
-  gtaoPass.updatePdMaterial({
-    lumaPhi: 10,
-    depthPhi: 2,
-    normalPhi: 3,
-    radius: 5,
-    rings: 2,
-    samples: 8,
-  });
-  // The raw AO repeats a 5 x 5 noise tile. Averaging exactly one tile removes it without a trace, where the
-  // stock eight scattered taps leave a dotted weave; only the plane is compared, so it reads less as well.
-  gtaoPass.pdMaterial.fragmentShader = gtaoPass.pdMaterial.fragmentShader.replace(/void main\(\) \{[\s\S]*$/, /* glsl */`void main() {
-			float depth = getDepth(vUv);
-			if (depth == 1.) { discard; return; }
-			vec3 viewNormal = getViewNormal(vUv);
-			vec3 viewPos = getViewPosition(vUv, depth);
-			float reach = 0.02 - 0.006 * viewPos.z;
-			vec3 denoised = vec3(0.);
-			float totalWeight = 0.;
-			for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
-				vec2 sampleUv = vUv + vec2(float(x), float(y)) / resolution;
-				float off = abs(dot(viewPos - getViewPosition(sampleUv, getDepth(sampleUv)), viewNormal));
-				float w = max(1. - off / reach, x == 0 && y == 0 ? 1. : 0.);
-				denoised += w * textureLod(tDiffuse, sampleUv, 0.).rgb;
-				totalWeight += w;
-			}
-			denoised /= totalWeight;
-			gl_FragColor = FRAGMENT_OUTPUT;
-		}`);
-  gtaoPass.pdMaterial.needsUpdate = true;
-  let skipGtaoCache: THREE.Object3D[] = [];
-  const refreshGtaoCache = () => {
-    skipGtaoCache = [];
-    scene.traverse((obj) => {
-      if (obj.userData?.skipGTAO) skipGtaoCache.push(obj);
-    });
-  };
-  const anyGtao = gtaoPass as unknown as {
-    _overrideVisibility: () => void;
-    _restoreVisibility: () => void;
-    _visibilityCache: THREE.Object3D[];
-  };
-  const origOverride = anyGtao._overrideVisibility.bind(gtaoPass);
-  anyGtao._overrideVisibility = () => {
-    origOverride();
-    const cache = anyGtao._visibilityCache;
-    for (let i = 0; i < skipGtaoCache.length; i++) {
-      const obj = skipGtaoCache[i];
-      if (obj.visible) {
-        obj.visible = false;
-        cache.push(obj);
-      }
-    }
-  };
-  refreshGtaoCache();
-  composer.addPass(gtaoPass);
-
   const taaPass = new TemporalAAVelocityPass(scenePass, camera, w, h);
   composer.addPass(taaPass);
 
@@ -605,31 +526,6 @@ export function createLightingSystem(
 
   const outputPass = new OutputPass();
   composer.addPass(outputPass);
-
-  // The mobile finish shader already smooths edges. Fetch the separate SMAA
-  // shaders and lookup images only if the user actually needs this pass.
-  let smaaPass: SMAAPass | undefined;
-  let smaaPending = false;
-  let smaaRequested = false;
-  const setSmaa = (enabled: boolean) => {
-    smaaRequested = enabled;
-    if (smaaPass) {
-      smaaPass.enabled = enabled;
-      return;
-    }
-    if (!enabled || smaaPending) return;
-    smaaPending = true;
-    void import('three/addons/postprocessing/SMAAPass.js').then(({ SMAAPass }) => {
-      if (disposed || !smaaRequested) return;
-      const pass = new SMAAPass();
-      composer.insertPass(pass, composer.passes.indexOf(outputPass));
-      // The render scale may have changed while the module was in flight.
-      pass.setSize(composer.renderTarget1.width, composer.renderTarget1.height);
-      smaaPass = pass;
-    }).catch((error) => {
-      console.warn('SMAA unavailable, continuing with the current scene', error);
-    }).finally(() => { smaaPending = false; });
-  };
 
   const finishPass = new ShaderPass(PhoneFinishShader);
   for (const k of ['uContrast', 'uSaturation', 'uVignette', 'uCA', 'uWarmTint', 'uCoolShadow', 'uResolution', 'uSharpness']) finishPass.uniforms[k] = gradePass.uniforms[k]; // one set of dials for both
@@ -735,6 +631,32 @@ export function createLightingSystem(
     showFillLights(on);
   };
 
+  let desktop: ReturnType<typeof createDesktopEffects> | undefined;
+  let desktopPending = false;
+  let showOcclusion = false;
+  const configureDesktop = () => {
+    const profile = TIER_PROFILES[currentPreset];
+    if (desktop) {
+      desktop.configure(currentPreset, profile);
+      return;
+    }
+    if (currentPreset === 'mobile' || desktopPending) return;
+    desktopPending = true;
+    void import('./desktop-effects.ts').then(({ createDesktopEffects }) => {
+      // A quality switch, resize or context loss may have occurred during import.
+      if (disposed || currentPreset === 'mobile') return;
+      const latest = TIER_PROFILES[currentPreset];
+      desktop = createDesktopEffects(scene, camera, scenePass.depthTexture);
+      composer.insertPass(desktop.gtaoPass, composer.passes.indexOf(taaPass));
+      composer.insertPass(desktop.smaaPass, composer.passes.indexOf(outputPass));
+      desktop.configure(currentPreset, latest);
+      desktop.showAmbientOcclusion(showOcclusion);
+      desktop.resize(composer.renderTarget1.width, composer.renderTarget1.height, latest.gtaoScale);
+    }).catch((error) => {
+      console.warn('Desktop effects unavailable, continuing with the current scene', error);
+    }).finally(() => { desktopPending = false; });
+  };
+
   const setQuality = (preset: QualityPreset) => {
     currentPreset = preset;
     const profile = TIER_PROFILES[preset];
@@ -759,15 +681,10 @@ export function createLightingSystem(
     taaPass.motionBlurStrength = bokehPass.enabled ? 0.0 : profile.motionBlurStrength;
     taaPass.resetHistory();
 
-    gtaoPass.enabled = profile.gtaoEnabled;
-    if (profile.gtaoEnabled) {
-      gtaoPass.blendIntensity = preset === 'ultra' ? 0.72 : preset === 'high' ? 0.66 : 0.52;
-      gtaoPass.updateGtaoMaterial({ samples: profile.gtaoSamples });
-    }
     bloom.enabled = profile.bloomEnabled;
     finishPass.enabled = preset === 'mobile';
     gradePass.enabled = outputPass.enabled = !finishPass.enabled;
-    setSmaa(profile.smaaEnabled && !finishPass.enabled);
+    configureDesktop();
     gradePass.uniforms.uSharpness.value = profile.casSharpness;
     gradePass.uniforms.uCA.value = preset === 'ultra' ? 0.00035 : 0.0;
 
@@ -1027,16 +944,12 @@ export function createLightingSystem(
     scenePass.setSize(scenePass.depthPipelineEnabled ? pixW : 4, scenePass.depthPipelineEnabled ? pixH : 4);
     atmoPass.setSize(atmoPass.enabled ? pixW : 2, atmoPass.enabled ? pixH : 2);
     taaPass.setSize(taaPass.enabled ? pixW : 2, taaPass.enabled ? pixH : 2);
-    gtaoPass.setSize(
-      profile.gtaoEnabled ? Math.max(2, Math.floor(pixW * profile.gtaoScale)) : 2,
-      profile.gtaoEnabled ? Math.max(2, Math.floor(pixH * profile.gtaoScale)) : 2,
-    );
+    desktop?.resize(pixW, pixH, profile.gtaoScale);
     bloom.setSize(
       profile.bloomEnabled ? Math.max(2, Math.floor(safeW * profile.bloomScale)) : 2,
       profile.bloomEnabled ? Math.max(2, Math.floor(safeH * profile.bloomScale)) : 2,
     );
     bokehPass.setSize(bokehPass.enabled ? pixW : 2, bokehPass.enabled ? pixH : 2);
-    smaaPass?.setSize(smaaPass.enabled ? pixW : 2, smaaPass.enabled ? pixH : 2);
     gradePass.uniforms.uResolution.value.set(pixW, pixH);
     syncBloomFusion();
   };
@@ -1049,7 +962,10 @@ export function createLightingSystem(
   return {
     composer,
     bloom,
-    gtaoPass,
+    showAmbientOcclusion: (on) => {
+      showOcclusion = on;
+      desktop?.showAmbientOcclusion(on);
+    },
     bokehPass,
     gradePass,
     sunLight,
@@ -1059,13 +975,13 @@ export function createLightingSystem(
     setPhotoParams,
     toggleAccentLights,
     refreshShadows: () => { renderer.shadowMap.needsUpdate = true; },
-    refreshGtaoCache,
     resetTemporalHistory: () => taaPass.resetHistory(),
     setCarriedDepth: (metres) => { taaPass.carriedDepth = metres; },
     getAAAPipelineStats: () => ({
       hdriReady,
       taaEnabled: taaPass.enabled && taaPass.taaEnabled,
-      smaaEnabled: smaaPass?.enabled ?? false,
+      smaaEnabled: desktop?.smaaPass.enabled ?? false,
+      gtaoEnabled: desktop?.gtaoPass.enabled ?? false,
       contactShadowStrength: atmoPass.enabled ? Number(atmoPass.uniforms.uContactStrength.value) : 0,
       atmosphericDepthEnabled: atmoPass.enabled,
       motionBlurStrength: taaPass.enabled ? taaPass.motionBlurStrength : 0,
@@ -1149,9 +1065,8 @@ export function createLightingSystem(
       scenePass.dispose();
       atmoPass.dispose();
       taaPass.dispose();
-      gtaoPass.dispose();
+      desktop?.dispose();
       bokehPass.dispose();
-      smaaPass?.dispose();
       composer.dispose();
       bloom.dispose();
       sunLight.shadow.dispose();

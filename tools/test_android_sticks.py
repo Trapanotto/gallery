@@ -66,9 +66,10 @@ with sync_playwright() as p:
     entry.wait_for(timeout=300000)
     check_entry_budget(page)
     assert page.evaluate("window.__MUSEUM_DEBUG__.getStats().quality") == "mobile"
-    assert not page.evaluate("window.__MUSEUM_DEBUG__.getAAAPipelineStats().smaaEnabled")
+    effects = page.evaluate("window.__MUSEUM_DEBUG__.getAAAPipelineStats()")
+    assert not effects["smaaEnabled"] and not effects["gtaoEnabled"]
     assert not page.evaluate("""performance.getEntriesByType('resource').some(
-        r => r.name.includes('/assets/desktop-smaa-'))""")
+        r => r.name.includes('/assets/desktop-effects-'))""")
     entry.tap(timeout=300000)
     page.locator(".analog-stick").nth(1).wait_for()
     print("PASS: WebGL fallback, 200 works, full image, retry and entry", flush=True)

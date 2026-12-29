@@ -1,7 +1,6 @@
 'use client';
 import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import {
   ArrowLeft,
   ArrowRight,
@@ -754,7 +753,6 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         actionsRef.current.showCabinet();
         scene.add(depot.group, cabinetRoom.group);
         curArtworks.pickables.push(...depot.studies, ...cabinetRoom.pictures);
-        curLighting.refreshGtaoCache();
         await Promise.all([curLighting.prepareModel(depot.group), curLighting.prepareModel(cabinetRoom.group), depot.ready, cabinetRoom.ready]);
       })();
       try {
@@ -960,7 +958,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
           renderer,
           mats,
           undefined,
-          () => { lighting?.refreshShadows(); lighting?.refreshGtaoCache(); arch?.forceReflectorsRefresh(); },
+          () => { lighting?.refreshShadows(); arch?.forceReflectorsRefresh(); },
         );
         if (disposed) { artworksSys.dispose(); return; }
         artworksSys.setSfxCallback((k) => audio.triggerEffect(k));
@@ -1006,7 +1004,6 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         const s0 = lighting.setMood('morning');
         currentSunDir.copy(s0.sunDir);
         currentSunCol.copy(s0.sunColor);
-        lighting.refreshGtaoCache();
         arch.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
         env.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
         artworksSys?.updateVisibility(camera.position.x, camera.position.z, camera.position.y);
@@ -1301,7 +1298,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
             renderFrame();
           },
           showAmbientOcclusion: (on) => {
-            if (lighting) lighting.gtaoPass.output = on ? GTAOPass.OUTPUT.Denoise : GTAOPass.OUTPUT.Default;
+            lighting?.showAmbientOcclusion(on);
           },
           setQuality: (q) => {
             applyQuality(q, true);
