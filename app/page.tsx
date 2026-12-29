@@ -2697,8 +2697,16 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
           )}
 
           <div className="kh-mobile-sticks">
-            <AnalogStick label="Gehen" onChange={(x, y) => (stateRef.current.stickMove = { x, y })} />
-            <AnalogStick label="Blick" onChange={(x, y) => (stateRef.current.stickLook = { x, y })} />
+            <AnalogStick label="Gehen" onChange={(x, y) => {
+              const stick = stateRef.current.stickMove;
+              stick.x = x;
+              stick.y = y;
+            }} />
+            <AnalogStick label="Blick" onChange={(x, y) => {
+              const stick = stateRef.current.stickLook;
+              stick.x = x;
+              stick.y = y;
+            }} />
           </div>
         </>
       )}

@@ -132,6 +132,40 @@ with sync_playwright() as p:
         if (start.yaw !== end.yaw || start.pos.join() !== end.pos.join()) throw Error('Stick drift');
     }""")
     print("PASS: interrupt tour, move, turn and stop on release")
+    # Keep real pointer capture but replay a fixed burst without CDP event coalescing.
+    stick = sticks.first
+    stick.evaluate("""el => {
+        const measure = el.getBoundingClientRect.bind(el);
+        el.reads = 0;
+        el.getBoundingClientRect = () => { el.reads++; return measure(); };
+        el.addEventListener('pointerdown', e => el.drag = e.pointerId, {once: true});
+    }""")
+    touch("touchStart", [(0, x, y)])
+    reads = stick.evaluate("""(el, [x,y]) => {
+        for (let i = 1; i <= 60; ++i) {
+            el.dispatchEvent(new PointerEvent('pointermove', {
+                pointerId: el.drag, pointerType: 'touch', bubbles: true, cancelable: true,
+                clientX: x + i/2, clientY: y
+            }));
+        }
+        return el.reads;
+    }""", [x, y])
+    print("Stick bounds reads for press and 60 moves:", reads, flush=True)
+    assert abs(pos(0)[0] - 30) < 0.1
+    assert reads == 1
+    # A layout change during the gesture must invalidate the cached centre.
+    stick.evaluate("""el => {
+        el.style.transform = 'translateX(12px)';
+        window.dispatchEvent(new Event('resize'));
+    }""")
+    touch("touchMove", [(0, x + 32, y)])
+    assert abs(pos(0)[0] - 20) < 0.1, pos(0)
+    touch("touchEnd", [])
+    stick.evaluate("""el => {
+        el.style.transform = '';
+        delete el.getBoundingClientRect;
+    }""")
+    assert pos(0) == [0, 0]
     results = []
     for i, b in enumerate(boxes):
         x = b["x"] + b["width"] / 2
