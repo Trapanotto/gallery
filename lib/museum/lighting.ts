@@ -4,7 +4,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import type { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { textures } from './texture-stream.ts';
@@ -47,6 +47,7 @@ export interface PhotoParams {
 export interface AAAPipelineStats {
   hdriReady: boolean;
   taaEnabled: boolean;
+  smaaEnabled: boolean;
   contactShadowStrength: number;
   atmosphericDepthEnabled: boolean;
   motionBlurStrength: number;
@@ -59,7 +60,6 @@ export interface LightingSystem {
   gtaoPass: GTAOPass;
   bokehPass: BokehPass;
   gradePass: ShaderPass;
-  smaaPass: SMAAPass;
   sunLight: THREE.DirectionalLight;
   setMood: (mood: LightingMood) => { sunDir: THREE.Vector3; sunColor: THREE.Color };
   setWeather: (mode: WeatherMode) => void;
@@ -603,12 +603,33 @@ export function createLightingSystem(
   gradePass.uniforms.uResolution.value.set(w, h);
   composer.addPass(gradePass);
 
-  const smaaPass = new SMAAPass();
-  smaaPass.setSize(w, h);
-  composer.addPass(smaaPass);
-
   const outputPass = new OutputPass();
   composer.addPass(outputPass);
+
+  // The mobile finish shader already smooths edges. Fetch the separate SMAA
+  // shaders and lookup images only if the user actually needs this pass.
+  let smaaPass: SMAAPass | undefined;
+  let smaaPending = false;
+  let smaaRequested = false;
+  const setSmaa = (enabled: boolean) => {
+    smaaRequested = enabled;
+    if (smaaPass) {
+      smaaPass.enabled = enabled;
+      return;
+    }
+    if (!enabled || smaaPending) return;
+    smaaPending = true;
+    void import('three/addons/postprocessing/SMAAPass.js').then(({ SMAAPass }) => {
+      if (disposed || !smaaRequested) return;
+      const pass = new SMAAPass();
+      composer.insertPass(pass, composer.passes.indexOf(outputPass));
+      // The render scale may have changed while the module was in flight.
+      pass.setSize(composer.renderTarget1.width, composer.renderTarget1.height);
+      smaaPass = pass;
+    }).catch((error) => {
+      console.warn('SMAA unavailable, continuing with the current scene', error);
+    }).finally(() => { smaaPending = false; });
+  };
 
   const finishPass = new ShaderPass(PhoneFinishShader);
   for (const k of ['uContrast', 'uSaturation', 'uVignette', 'uCA', 'uWarmTint', 'uCoolShadow', 'uResolution', 'uSharpness']) finishPass.uniforms[k] = gradePass.uniforms[k]; // one set of dials for both
@@ -746,7 +767,7 @@ export function createLightingSystem(
     bloom.enabled = profile.bloomEnabled;
     finishPass.enabled = preset === 'mobile';
     gradePass.enabled = outputPass.enabled = !finishPass.enabled;
-    smaaPass.enabled = profile.smaaEnabled && !finishPass.enabled;
+    setSmaa(profile.smaaEnabled && !finishPass.enabled);
     gradePass.uniforms.uSharpness.value = profile.casSharpness;
     gradePass.uniforms.uCA.value = preset === 'ultra' ? 0.00035 : 0.0;
 
@@ -1015,7 +1036,7 @@ export function createLightingSystem(
       profile.bloomEnabled ? Math.max(2, Math.floor(safeH * profile.bloomScale)) : 2,
     );
     bokehPass.setSize(bokehPass.enabled ? pixW : 2, bokehPass.enabled ? pixH : 2);
-    smaaPass.setSize(smaaPass.enabled ? pixW : 2, smaaPass.enabled ? pixH : 2);
+    smaaPass?.setSize(smaaPass.enabled ? pixW : 2, smaaPass.enabled ? pixH : 2);
     gradePass.uniforms.uResolution.value.set(pixW, pixH);
     syncBloomFusion();
   };
@@ -1031,7 +1052,6 @@ export function createLightingSystem(
     gtaoPass,
     bokehPass,
     gradePass,
-    smaaPass,
     sunLight,
     setMood,
     setWeather,
@@ -1045,6 +1065,7 @@ export function createLightingSystem(
     getAAAPipelineStats: () => ({
       hdriReady,
       taaEnabled: taaPass.enabled && taaPass.taaEnabled,
+      smaaEnabled: smaaPass?.enabled ?? false,
       contactShadowStrength: atmoPass.enabled ? Number(atmoPass.uniforms.uContactStrength.value) : 0,
       atmosphericDepthEnabled: atmoPass.enabled,
       motionBlurStrength: taaPass.enabled ? taaPass.motionBlurStrength : 0,
@@ -1130,6 +1151,7 @@ export function createLightingSystem(
       taaPass.dispose();
       gtaoPass.dispose();
       bokehPass.dispose();
+      smaaPass?.dispose();
       composer.dispose();
       bloom.dispose();
       sunLight.shadow.dispose();

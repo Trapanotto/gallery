@@ -82,6 +82,7 @@ def exhibition(page):
     # Switch via the toolbar and verify that subsequent frames still render.
     if stats(page)["quality"] != "standard":
         page.evaluate("window.__MUSEUM_DEBUG__.setQuality('standard')")
+    page.wait_for_function("window.__MUSEUM_DEBUG__.getAAAPipelineStats().smaaEnabled")
     quality = page.get_by_title(re.compile("Grafikqualität"))
     quality.click()
     expect(quality).to_have_text("Mobil")
@@ -89,7 +90,8 @@ def exhibition(page):
         const s = window.__MUSEUM_DEBUG__.getStats();
         return s.quality === 'mobile' && s.triangles > 0 && s.drawCalls > 0;
     }""")
-    print("PASS: entry and live quality switch")
+    assert not page.evaluate("window.__MUSEUM_DEBUG__.getAAAPipelineStats().smaaEnabled")
+    print("PASS: entry and live quality switch including desktop SMAA")
     if "/gallery/" in page.url:
         # The first model and the parser should be requested together after startup.
         page.wait_for_function("""() => performance.getEntriesByType('resource').some(

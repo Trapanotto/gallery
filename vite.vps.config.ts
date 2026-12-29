@@ -39,6 +39,8 @@ export default defineConfig({
           groups: [
             // Keep the parser and its decoder out of the eager Three.js bundle.
             { name: 'glb-parser', priority: 10, test: /[\\/](glb-parser\.ts|GLTFLoader\.js|meshopt_decoder\.module\.js)$/ },
+            // Mobile uses the fused finish shader instead of desktop SMAA.
+            { name: 'desktop-smaa', priority: 10, test: /[\\/]SMAA(Pass|Shader)\.js$/ },
             { name: 'three', test: /node_modules[\\/]three/ },
             { name: 'react', test: /node_modules/ },
           ],
