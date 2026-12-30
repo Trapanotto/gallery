@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { assetUrl } from '@/lib/assets';
 import { loadArtManifest, type ArtItem } from '@/lib/museum/art-manifest';
-import { CATEGORY_MAP } from '@/lib/museum/architecture-spec';
+import { CATEGORY_MAP } from '@/lib/museum/categories';
 import { workLink } from '@/lib/museum/collection';
 import { CollectionFilters, useCollection, WorkInfo } from './collection';
 import { MuseumDialog } from './museum-dialog';

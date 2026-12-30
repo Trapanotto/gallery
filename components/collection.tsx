@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { CATEGORIES } from '@/lib/museum/architecture-spec';
+import { CATEGORIES } from '@/lib/museum/categories';
 import type { ArtItem } from '@/lib/museum/art-manifest';
 import { defaultFilters, description, filterWorks, workLink, type Filters, type Language } from '@/lib/museum/collection';
 import { TRAILS } from '@/lib/museum/trails';

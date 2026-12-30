@@ -1,5 +1,5 @@
 import type { ArtItem } from './art-manifest.ts';
-import { CATEGORY_MAP } from './architecture-spec.ts';
+import { CATEGORY_MAP } from './categories.ts';
 import { TRAILS } from './trails.ts';
 
 export type Language = 'de' | 'en';
