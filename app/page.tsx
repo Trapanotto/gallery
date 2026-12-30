@@ -62,6 +62,7 @@ import { Stamp, TrailHud, TrailPanel } from '@/components/trail-card';
 import { clearTrail, readTrail, saveTrail, stamp, stampsOn, trailOf, type TrailState } from '@/lib/museum/trails';
 import { ISLAND, PAVILION_BENCHES } from '@/lib/museum/pavilion-spec';
 import { buildMuseumArchitecture } from '@/lib/museum/builder';
+import { collectPickables } from '@/lib/museum/art-picking';
 import { buildArtworksAndSculptures, loadArtManifest, type ArtItem } from '@/lib/museum/artworks';
 import { createLightingSystem, type PhotoParams, type AAAPipelineStats } from '@/lib/museum/lighting';
 import { createMuseumAudio } from '@/lib/museum/audio';
@@ -840,15 +841,6 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         }
       }
     };
-    const collectPickables = () => {
-      visiblePickables.length = 0;
-      if (!artworksSys) return;
-      for (let i = 0; i < artworksSys.pickables.length; i++) {
-        const p = artworksSys.pickables[i];
-        if (isVisibleInHierarchy(p)) visiblePickables.push(p);
-      }
-    };
-
     // Let the browser paint the bar between two heavy steps (rAF never fires in a hidden tab).
     const yieldUI = () => new Promise<void>((r) => {
       const t = setTimeout(r, 60);
@@ -1717,7 +1709,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
           return;
         }
         raycaster.setFromCamera(centerNDC, camera);
-        collectPickables();
+        collectPickables(artworksSys.pickables, raycaster, visiblePickables);
         const hit = raycaster.intersectObjects(visiblePickables, false)[0];
         if (hit && hit.distance <= 8.5 && hit.object.userData.art) {
           openArtwork(hit.object.userData.art as ArtItem);
@@ -1795,7 +1787,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
           }
         }
       }
-      collectPickables();
+      collectPickables(artworksSys.pickables, raycaster, visiblePickables);
       const hit = raycaster.intersectObjects(visiblePickables, false)[0];
       if (hit && hit.distance <= 8.5 && hit.object.userData.art) {
         openArtwork(hit.object.userData.art as ArtItem);
@@ -2188,7 +2180,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         }
 
         if (!foundPrompt) {
-          collectPickables();
+          collectPickables(artworksSys.pickables, raycaster, visiblePickables);
           const hit = raycaster.intersectObjects(visiblePickables, false)[0];
           if (hit && hit.distance <= 6.8 && hit.object.userData.art) {
             const art = hit.object.userData.art as ArtItem;
