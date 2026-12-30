@@ -10,6 +10,21 @@ export function description(art: ArtItem, lang: Language) {
   return (lang === 'de' ? art.descriptionDe : art.description) || art.description || art.title;
 }
 
+// Build the bilingual search text only for works reached by a non-empty query.
+const searchText = new WeakMap<ArtItem, {
+  title: string; room: string; description?: string; descriptionDe?: string; text: string;
+}>();
+
+function textFor(art: ArtItem, room: string): string {
+  const cached = searchText.get(art);
+  const { title, description, descriptionDe } = art;
+  if (cached && cached.title === title && cached.room === room &&
+      cached.description === description && cached.descriptionDe === descriptionDe) return cached.text;
+  const text = [title, room, description, descriptionDe].join(' ').toLowerCase();
+  searchText.set(art, { title, room, description, descriptionDe, text });
+  return text;
+}
+
 export function filterWorks(works: ArtItem[], filters: Filters, favorites: Set<string>) {
   const terms = filters.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const trail = TRAILS.find(t => t.id === filters.tour);
@@ -22,7 +37,7 @@ export function filterWorks(works: ArtItem[], filters: Filters, favorites: Set<s
       || (filters.saved && !favorites.has(art.id))
       || (order && !order.includes(art.id))) return false;
     if (!terms.length) return true;
-    const text = [art.title, room.name, art.description, art.descriptionDe].join(' ').toLowerCase();
+    const text = textFor(art, room.name);
     return terms.every(term => text.includes(term));
   });
   return order ? results.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)) : results;
