@@ -4,6 +4,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 /** Compressed models store small integers; a transform would overflow them, so spell them out as floats. */
 function plainAttribute(a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): THREE.BufferAttribute {
   const n = a.itemSize;
+  if (a instanceof THREE.BufferAttribute && a.array instanceof Float32Array) {
+    return new THREE.BufferAttribute(a.array.slice(), n);
+  }
   const out = new Float32Array(a.count * n);
   for (let i = 0; i < a.count; i++) for (let k = 0; k < n; k++) out[i * n + k] = a.getComponent(i, k);
   return new THREE.BufferAttribute(out, n);
@@ -37,19 +40,41 @@ export function mergeStatic(root: THREE.Object3D, { keep = [], ownsGeometry = tr
   const spent = new Set<THREE.BufferGeometry>();
   for (const set of sets.values()) {
     if (set.length < 2) continue;
+    // Write the final index once, without expanding each source into JS number arrays.
+    let vertices = 0, indexCount = 0;
+    for (const { geometry } of set) {
+      vertices += geometry.attributes.position.count;
+      indexCount += geometry.index?.count ?? geometry.attributes.position.count;
+    }
+    const indices = vertices > 65535 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
+    let offset = 0, cursor = 0;
     const parts = set.map((mesh) => {
       const from = mesh.geometry as THREE.BufferGeometry;
       const g = new THREE.BufferGeometry();
       for (const [name, a] of Object.entries(from.attributes)) g.setAttribute(name, plainAttribute(a));
-      const index = from.index ? Array.from(from.index.array) : Array.from({ length: from.attributes.position.count }, (_, i) => i);
       const m = new THREE.Matrix4().multiplyMatrices(toRoot, mesh.matrixWorld);
-      if (m.determinant() < 0) for (let i = 0; i < index.length; i += 3) [index[i], index[i + 2]] = [index[i + 2], index[i]];
-      g.setIndex(index);
+      const start = cursor;
+      const count = from.attributes.position.count;
+      if (from.index) {
+        const source = from.index.array;
+        for (let i = 0; i < source.length; i++) indices[cursor++] = offset + source[i];
+      } else {
+        for (let i = 0; i < count; i++) indices[cursor++] = offset + i;
+      }
+      offset += count;
+      if (m.determinant() < 0) {
+        for (let i = start; i + 2 < cursor; i += 3) {
+          const first = indices[i];
+          indices[i] = indices[i + 2];
+          indices[i + 2] = first;
+        }
+      }
       return g.applyMatrix4(m);
     });
     const merged = mergeGeometries(parts, false);
     parts.forEach((g) => g.dispose());
     if (!merged) continue;
+    merged.setIndex(new THREE.BufferAttribute(indices, 1));
     const [first] = set;
     const mesh = new THREE.Mesh(merged, first.material);
     mesh.name = first.name;
