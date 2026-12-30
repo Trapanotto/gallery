@@ -76,7 +76,7 @@ with sync_playwright() as p:
       const original = window.fetch;
       window.heightAttempts = 0;
       window.fetch = async function(input, ...options) {
-        if (String(input).endsWith('/landscape/height.webp') && ++window.heightAttempts === 1) {
+        if (String(input).endsWith('/landscape/height-delta.webp') && ++window.heightAttempts === 1) {
           await new Promise(resolve => setTimeout(resolve, 600));
           throw new TypeError('Failed to fetch');
         }

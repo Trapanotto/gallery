@@ -1,3 +1,4 @@
+import { decodeHeightRGBA } from './height-codec.ts';
 import * as THREE from 'three';
 import { raiseIsland, terrainGeometry } from './terrain-grid.ts';
 import { assetUrl } from '../assets.ts';
@@ -37,12 +38,11 @@ function readPixels(bitmap: ImageBitmap, size: number): Uint8ClampedArray {
 }
 
 let heights: Promise<HeightField> | null = null;
-/** 16-bit heights packed into the red and green channel of a lossless image. */
+/** 16-bit height differences packed into the red and green channel of a lossless image. */
 export function loadHeightField(): Promise<HeightField> {
-  return (heights ??= pixels('/landscape/height.webp', HEIGHT_PX).then((px) => {
+  return (heights ??= pixels('/landscape/height-delta.webp', HEIGHT_PX).then((px) => {
     const n = HEIGHT_PX;
-    const data = new Float32Array(n * n);
-    for (let i = 0; i < data.length; i++) data[i] = ((px[i * 4] * 256 + px[i * 4 + 1]) / 65535) * 480 - 20;
+    const data = decodeHeightRGBA(px, n);
     raiseIsland(data, n);
     const at = (x: number, z: number) => {
       const fx = Math.min(n - 1.001, Math.max(0, ((x - X0) / SIZE) * n - 0.5));

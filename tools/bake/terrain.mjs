@@ -2,6 +2,7 @@
 // Macro shape → two rounds of droplet erosion → height, normal, cover and
 // per-mood sun visibility maps in public/landscape. Needs ffmpeg on PATH.
 import { spawnSync } from 'node:child_process';
+import { encodeHeightRGB } from '../../lib/museum/height-codec.ts';
 import path from 'node:path';
 
 const SIZE = 1400;          // metres covered
@@ -171,10 +172,10 @@ console.timeEnd('light');
 
 const ff = (buf, w, fmt, args, out) => { const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', fmt, '-s', `${w}x${w}`, '-i', '-', ...args, out], { input: buf }); if (r.status) throw new Error(String(r.stderr)); };
 const webp = (q) => ['-c:v', 'libwebp', '-quality', String(q), '-compression_level', '6'];
-const S = resample(H, n, 512), packed = Buffer.alloc(512 * 512 * 3);
+const S = resample(H, n, 512);
 let min = 1e9, max = -1e9; for (const v of S) { min = Math.min(min, v); max = Math.max(max, v); }
-for (let i = 0; i < S.length; i++) { const v = Math.round((S[i] + 20) / 480 * 65535); packed[i * 3] = v >> 8; packed[i * 3 + 1] = v & 255; }
-ff(packed, 512, 'rgb24', ['-c:v', 'libwebp', '-lossless', '1', '-compression_level', '6', '-pix_fmt', 'bgra'], 'public/landscape/height.webp');
+const packed = encodeHeightRGB(Uint16Array.from(S, v => Math.round((v + 20) / 480 * 65535)), 512);
+ff(packed, 512, 'rgb24', ['-c:v', 'libwebp', '-lossless', '1', '-compression_level', '6', '-pix_fmt', 'bgra'], 'public/landscape/height-delta.webp');
 ff(normal, n, 'rgb24', webp(88), 'public/landscape/normal.webp');
 ff(cover, n, 'rgb24', webp(82), 'public/landscape/cover.webp');
 ff(light, n, 'rgb24', webp(82), 'public/landscape/light.webp');
