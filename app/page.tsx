@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useCallback, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import {
   ArrowLeft,
@@ -379,6 +379,11 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
   const [orderedArt, setOrderedArt] = useState<ArtItem[]>([]);
   const collection = useCollection(orderedArt);
   const { en, results, filters } = collection;
+  const searchGrid = useRef<HTMLDivElement>(null);
+  // Reset the scroll position without remounting the surviving thumbnails on every keystroke.
+  useLayoutEffect(() => {
+    if (searchGrid.current) searchGrid.current.scrollTop = 0;
+  }, [filters]);
   const [visited, setVisited] = useState<Set<string>>(new Set());
   const [minimapOpen, setMinimapOpen] = useState(false);
   const [minimapFloor, setMinimapFloor] = useState<-1 | 0 | 1>(0);
@@ -2930,7 +2935,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
             </div>
             <CollectionFilters model={collection} />
             <div className="kh-search-grid-wrap">
-              <div className="kh-search-grid" key={JSON.stringify(filters)}>
+              <div className="kh-search-grid" ref={searchGrid}>
                 {results.map((art) => {
                   const cat = CATEGORIES.find((c) => c.id === art.category);
                   const slot = PAINTING_SLOTS.find((s) => s.id === art.id);
