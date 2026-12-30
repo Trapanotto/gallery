@@ -865,7 +865,8 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
     const fontsReady = detectedQuality === 'mobile' ? Promise.resolve() : museumFonts();
     textures.reset();
     void loadArtManifest().catch(() => {}); // awaited again when building the exhibition
-    void loadHeightField().catch(() => {}); // awaited below
+    // Keep the first attempt so a late network failure gets the same single retry as an early one.
+    const initialHeight = loadHeightField().catch(() => null);
 
     const init = async () => {
       const tStart = performance.now();
@@ -885,7 +886,9 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         if (disposed) return;
         await fontsReady; // signs and labels are painted once
         const compact = detectedQuality === 'mobile' || detectedQuality === 'standard';
-        const heightField = await loadHeightField();
+        const preloaded = await initialHeight;
+        if (disposed) return;
+        const heightField = preloaded ?? await loadHeightField();
         if (disposed) return;
         setNavigationHeightField(heightField.at);
         env = createAlpineEnvironment(heightField, compact);

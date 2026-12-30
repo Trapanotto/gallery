@@ -71,11 +71,24 @@ with sync_playwright() as p:
     cdp = context.new_cdp_session(page)
     cdp.send("Network.enable")
     cdp.send("Network.setCacheDisabled", {"cacheDisabled": True})
+    # Interrupt the first terrain fetch after the scene has started waiting for it.
+    page.add_init_script("""{
+      const original = window.fetch;
+      window.heightAttempts = 0;
+      window.fetch = async function(input, ...options) {
+        if (String(input).endsWith('/landscape/height.webp') && ++window.heightAttempts === 1) {
+          await new Promise(resolve => setTimeout(resolve, 600));
+          throw new TypeError('Failed to fetch');
+        }
+        return original.call(this, input, ...options);
+      };
+    }""")
     page.get_by_role("button", name=re.compile("Erneut versuchen", re.IGNORECASE)).tap()
     entry = page.get_by_role(
         "button", name=re.compile("Kunsthalle betreten", re.IGNORECASE)
     )
     entry.wait_for(timeout=300000)
+    assert page.evaluate("window.heightAttempts") == 2
     check_entry_budget(page)
     assert page.evaluate("window.__MUSEUM_DEBUG__.getStats().quality") == "mobile"
     effects = page.evaluate("window.__MUSEUM_DEBUG__.getAAAPipelineStats()")
