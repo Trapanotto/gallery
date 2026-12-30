@@ -82,10 +82,13 @@ function drawPlacardCell(
 }
 
 function bakeGeo(base: THREE.BufferGeometry, matrix: THREE.Matrix4): THREE.BufferGeometry {
-  const g = base.index ? base.toNonIndexed() : base.clone();
-  g.applyMatrix4(matrix);
-  if (!g.attributes.normal) g.computeVertexNormals();
-  return g;
+  // Only positions and normals change under the transform. Share indices and UVs until merged.
+  const g = new THREE.BufferGeometry();
+  g.setIndex(base.index);
+  g.setAttribute('position', base.attributes.position.clone());
+  g.setAttribute('normal', base.attributes.normal.clone());
+  g.setAttribute('uv', base.attributes.uv);
+  return g.applyMatrix4(matrix);
 }
 
 /** Picture frame with mitred corners: a bevelled moulding swept round the opening, grain along each bar. */
@@ -356,11 +359,9 @@ export async function buildArtworksAndSculptures(
       // The spot in the ceiling lights the picture, some wall around it and the floor in front
       const free = /-p(south|north|outer)-/.test(slot.wallId), w = fw * slot.scale + (free ? 0.7 : 2.0), top = free ? partitionTop : 2.05, foot = -(fh / 2) * slot.scale - (free ? 0.6 : 0.85);
       const wash = new THREE.PlaneGeometry(w, top - foot).translate(0, (top + foot) / 2, -0.0385);
-      iesLightGeos.push(bakeGeo(wash, holderMat));
-      wash.dispose();
+      iesLightGeos.push(wash.applyMatrix4(holderMat));
       const pool = new THREE.PlaneGeometry(fw * slot.scale + 1.7, 2.3).rotateX(-Math.PI / 2).translate(0, (slot.position[1] > 5.6 ? 5.6 : 0) + 0.008 - slot.position[1], 1.35);
-      poolGeos.push(bakeGeo(pool, holderMat));
-      pool.dispose();
+      poolGeos.push(pool.applyMatrix4(holderMat));
     }
 
     // 4. Mitred frame
@@ -377,7 +378,9 @@ export async function buildArtworksAndSculptures(
     localMat.makeTranslation(0, (-fh / 2) * slot.scale - 0.25, -0.028);
     worldMat.multiplyMatrices(holderMat, localMat);
     const pGeo = bakeGeo(placardProtoGeo, worldMat);
-    const uvAttr = pGeo.attributes.uv as THREE.BufferAttribute;
+    // Atlas coordinates are unique per label.
+    const uvAttr = placardProtoGeo.attributes.uv.clone();
+    pGeo.setAttribute('uv', uvAttr);
     for (let vi = 0; vi < uvAttr.count; vi++) {
       uvAttr.setXY(
         vi,
@@ -385,7 +388,6 @@ export async function buildArtworksAndSculptures(
         uvAttr.getY(vi) > 0.5 ? uvs.v1 : uvs.v0,
       );
     }
-    uvAttr.needsUpdate = true;
     (isDark ? placardDarkGeos : placardLightGeos).push(pGeo);
 
     // 6. Individual raycastable canvas surface (12mm clear of backing!)
