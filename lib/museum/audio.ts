@@ -28,7 +28,8 @@ export function createMuseumAudio(): MuseumAudio {
   let generation = 0;
   let left = false;
   const buffers = new Map<Clip, Promise<AudioBuffer | undefined>>();
-  const loops = new Map<Atmosphere, GainNode>();
+  const loops = new Map<Atmosphere, { gain: AudioParam; target: number }>();
+  let lastX = NaN, lastY = NaN, lastZ = NaN;
   const active = new Set<AudioBufferSourceNode>();
   const downloads = new AbortController();
 
@@ -54,7 +55,8 @@ export function createMuseumAudio(): MuseumAudio {
     const gain = context.createGain();
     gain.gain.value = 0;
     gain.connect(master!);
-    loops.set(name, gain);
+    loops.set(name, { gain: gain.gain, target: NaN });
+    lastX = NaN; // A retried loop needs its initial level even at the same position.
     void load(name).then(buffer => {
       if (disposed) return;
       if (!buffer) {
@@ -98,8 +100,20 @@ export function createMuseumAudio(): MuseumAudio {
     for (const source of active) source.stop(ctx.currentTime + 0.05);
   }
 
+  // Web Audio continues the exponential ramp until another target is scheduled.
+  function setLevel(name: Atmosphere, target: number, now: number, fade: number) {
+    const loop = loops.get(name);
+    if (!loop || loop.target === target) return;
+    loop.gain.setTargetAtTime(target, now, fade);
+    loop.target = target;
+  }
+
   function update(x: number, y: number, z: number) {
     if (!enabled || !ctx) return;
+    if (x === lastX && y === lastY && z === lastZ) return;
+    lastX = x;
+    lastY = y;
+    lastZ = z;
     const below = isBelow(y);
     const [lx, lz] = toLocal(x, z);
     const sheltered = Math.abs(lx) < 2.9 && lz > -3.9 && lz < 3.5;
@@ -110,9 +124,9 @@ export function createMuseumAudio(): MuseumAudio {
     const hall = below ? (inCabinet(x, z) ? 0.09 : 0.16)
       : sheltered ? 0.15 : z > 25 ? 0.06 : (1 - lake) * (Math.abs(x) > 17 ? 0.20 : 0.27);
     const now = ctx.currentTime;
-    loops.get('hall')?.gain.setTargetAtTime(hall, now, 0.4);
-    loops.get('pool')?.gain.setTargetAtTime(below ? 0 : pool * pool * 0.29, now, 0.25);
-    loops.get('lake')?.gain.setTargetAtTime(below ? 0 : lake * (sheltered ? 0.10 : 0.33), now, 0.4);
+    setLevel('hall', hall, now, 0.4);
+    setLevel('pool', below ? 0 : pool * pool * 0.29, now, 0.25);
+    setLevel('lake', below ? 0 : lake * (sheltered ? 0.10 : 0.33), now, 0.4);
   }
 
   async function play(name: Clip, volume: number, rate = 1, maxDelay = 1200) {
