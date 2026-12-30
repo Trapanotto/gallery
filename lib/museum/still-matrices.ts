@@ -31,6 +31,7 @@ export function installSceneWatch(): void {
 }
 
 let list: THREE.Object3D[] = [];
+let lamps: THREE.Light[] = [];
 let seen = new Float64Array(0);
 let follow = new Uint8Array(0);
 let moving: number[] = [];
@@ -40,6 +41,7 @@ let turn = 0;
 export function releaseSceneMatrices(scene: THREE.Scene): void {
   if (list[0] !== scene) return;
   list = [];
+  lamps = [];
   seen = new Float64Array(0);
   follow = new Uint8Array(0);
   moving = [];
@@ -61,17 +63,22 @@ function remember(i: number): void {
 }
 
 /** `everything`: something may have jumped (new mood, new shadow map), so skip nothing. */
-export function updateSceneMatrices(scene: THREE.Scene, everything = false): void {
+export function updateSceneMatrices(scene: THREE.Scene, everything = false): readonly THREE.Light[] {
   if (changed || list[0] !== scene) {
     changed = false;
     list = [];
-    scene.traverse((o) => { list.push(o); });
+    // Light order follows the same traversal. Cache hidden lamps too so toggles need no rebuild.
+    lamps = [];
+    scene.traverse((o) => {
+      list.push(o);
+      if ((o as THREE.Light).isLight) lamps.push(o as THREE.Light);
+    });
     seen = new Float64Array(list.length * STRIDE);
     follow = new Uint8Array(list.length);
     for (let i = 0; i < list.length; i++) remember(i);
     moving = [];
     scene.updateMatrixWorld();
-    return;
+    return lamps;
   }
   // A parent comes before its children, and updating it takes the children along
   const kept: number[] = [];
@@ -89,4 +96,5 @@ export function updateSceneMatrices(scene: THREE.Scene, everything = false): voi
   }
   moving.sort((a, b) => a - b);
   turn = (turn + 1) % TURNS;
+  return lamps;
 }

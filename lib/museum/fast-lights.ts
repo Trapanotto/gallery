@@ -176,8 +176,6 @@ export function installFastLights(): void {
 const rotation = new THREE.Matrix4();
 const axis = new THREE.Vector3();
 const aim = new THREE.Vector3();
-let lamps: THREE.Light[] = [];
-let age = 0;
 let buffer: WebGLBuffer | null = null;
 let sent: Float32Array | null = null;
 const lit = (o: THREE.Object3D | null): boolean => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
@@ -196,11 +194,7 @@ export function freeLamps(scene: THREE.Scene): number {
 }
 
 /** Call once per frame, after the world matrices are up to date. */
-export function syncFastLights(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
-  if (age++ % 60 === 0) {
-    lamps = [];
-    scene.traverse((o) => { if ((o as THREE.Light).isLight) lamps.push(o as THREE.Light); });
-  }
+export function syncFastLights(renderer: THREE.WebGLRenderer, lamps: readonly THREE.Light[]): void {
   let p = 0, s = 0, a = 0;
   const put = (at: number, x: number, y: number, z: number, w: number) => { block[at] = x; block[at + 1] = y; block[at + 2] = z; block[at + 3] = w; };
   for (const l of lamps) {
@@ -251,6 +245,4 @@ export function syncFastLights(renderer: THREE.WebGLRenderer, scene: THREE.Scene
 export function releaseFastLights(renderer: THREE.WebGLRenderer): void {
   if (buffer) (renderer.getContext() as WebGL2RenderingContext).deleteBuffer(buffer);
   buffer = sent = null;
-  lamps = [];
-  age = 0;
 }

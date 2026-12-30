@@ -998,9 +998,9 @@ export function createLightingSystem(
       adaptEye();
       // Mirrors draw the scene several times a frame; the matrices only change once.
       scene.matrixWorldAutoUpdate = false;
-      updateSceneMatrices(scene, renderer.shadowMap.needsUpdate);
+      const lamps = updateSceneMatrices(scene, renderer.shadowMap.needsUpdate);
       camera.updateMatrixWorld();
-      syncFastLights(renderer, scene);
+      syncFastLights(renderer, lamps);
       // The shadow map is drawn once and kept, so it needs every object
       trimSmallThings(camera.position, renderer.shadowMap.needsUpdate ? 0 : TIER_PROFILES[currentPreset].smallestDetail);
       const now = performance.now();
