@@ -1323,13 +1323,20 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   // Soft splash-mist particles concentrated strictly at upper bowl & lower basin impact rings (ZERO dotted bead chains!)
   const fDropCount = 140;
   const fDropPos = new Float32Array(fDropCount * 3);
-  const fDropSeeds = new Float32Array(fDropCount * 2);
+  // XZ stores the radial direction, Y the starting height of each impact ring.
+  const fDropSeeds = new Float32Array(fDropCount);
   for (let i = 0; i < fDropCount; i++) {
-    fDropSeeds[i * 2] = (i % 10) * (Math.PI * 2 / 10) + (hash2D(i, 1, 9.7) - 0.5) * 0.34;
-    fDropSeeds[i * 2 + 1] = hash2D(i, 2, 33.1);
+    const angle = (i % 10) * (Math.PI * 2 / 10) + (hash2D(i, 1, 9.7) - 0.5) * 0.34;
+    fDropPos[i * 3] = Math.cos(angle);
+    fDropPos[i * 3 + 1] = i < fDropCount / 2 ? 0.53 : -0.28;
+    fDropPos[i * 3 + 2] = Math.sin(angle);
+    fDropSeeds[i] = hash2D(i, 2, 33.1);
   }
   const fDropGeo = new THREE.BufferGeometry();
   fDropGeo.setAttribute('position', new THREE.BufferAttribute(fDropPos, 3));
+  fDropGeo.setAttribute('dropSeed', new THREE.BufferAttribute(fDropSeeds, 1));
+  // Include the full outward motion of the lower ring (maximum radius 1.58 m).
+  fDropGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.7);
   const fDropCan = document.createElement('canvas');
   fDropCan.width = fDropCan.height = 32;
   const fCtx = fDropCan.getContext('2d')!;
@@ -1341,7 +1348,22 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   fCtx.fillRect(0, 0, 32, 32);
   const fDropTex = new THREE.CanvasTexture(fDropCan);
   const fDropMat = new THREE.PointsMaterial({ color: '#eef7fc', map: fDropTex, size: 0.095, transparent: true, opacity: 0.24, depthWrite: false });
+  const dropPhase = { value: 0 };
+  fDropMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uDropPhase = dropPhase;
+    shader.vertexShader = `attribute float dropSeed;
+      uniform float uDropPhase;
+      ${shader.vertexShader}`.replace('#include <begin_vertex>', `
+        float phase = fract(dropSeed + uDropPhase);
+        bool upper = position.y > 0.0;
+        float radius = upper ? 0.66 + phase * 0.28 : 1.24 + phase * 0.34;
+        vec3 transformed = position;
+        transformed.xz *= radius;
+        transformed.y += sin(phase * PI) * (upper ? 0.22 : 0.24);
+      `);
+  };
   const fDrops = new THREE.Points(fDropGeo, fDropMat);
+  fDrops.position.z = 38.5;
   fDrops.userData.skipGTAO = true;
   const fSpray = new THREE.Mesh(
     new THREE.TorusGeometry(0.38, 0.05, 8, 28),
@@ -2328,28 +2350,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
         if (count < weatherCount) weatherPosition.addUpdateRange(0, count * 3);
         weatherPosition.needsUpdate = true;
       }
-      const fAttr = fDropGeo.attributes.position as THREE.BufferAttribute;
-      const fArr = fAttr.array as Float32Array;
-      for (let i = 0; i < fDropCount; i++) {
-        const ang = fDropSeeds[i * 2];
-        const phase = (fDropSeeds[i * 2 + 1] + time * 1.1) % 1.0;
-        if (i < 70) {
-          // Upper bowl splash mist puff hovering softly around jet impact ring
-          const rad = 0.66 + phase * 0.28;
-          const yMist = 0.53 + Math.sin(phase * Math.PI) * 0.22;
-          fArr[i * 3] = Math.cos(ang) * rad;
-          fArr[i * 3 + 1] = yMist;
-          fArr[i * 3 + 2] = 38.5 + Math.sin(ang) * rad;
-        } else {
-          // Lower basin aerated splash ring mist
-          const rad = 1.24 + phase * 0.34;
-          const yMist = -0.28 + Math.sin(phase * Math.PI) * 0.24;
-          fArr[i * 3] = Math.cos(ang) * rad;
-          fArr[i * 3 + 1] = yMist;
-          fArr[i * 3 + 2] = 38.5 + Math.sin(ang) * rad;
-        }
-      }
-      fAttr.needsUpdate = true;
+      dropPhase.value = (time * 1.1) % 1;
       fRipple.scale.setScalar(0.94 + Math.sin(time * 2.2) * 0.08);
       fRippleOuter.scale.setScalar(0.96 + Math.cos(time * 1.7) * 0.07);
     },
