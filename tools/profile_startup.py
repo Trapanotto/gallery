@@ -1,4 +1,7 @@
-"""Cold mobile startup with gzip, 4 Mbit/s download and 100 ms latency."""
+"""Cold startup with gzip, 4 Mbit/s download and 100 ms latency.
+
+Defaults to Pixel 7. GALLERY_DEVICE=laptop reports four logical cores at 1280x720.
+This simulates device selection, not CPU or GPU speed."""
 import gzip
 import json
 import os
@@ -35,18 +38,31 @@ assert (root / "index.html").is_file()
 with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=str(root))) as server, sync_playwright() as p:
     Thread(target=server.serve_forever, daemon=True).start()
     browser = p.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"), args=["--enable-unsafe-swiftshader"])
-    page = browser.new_page(**p.devices["Pixel 7"])
+    laptop = os.getenv("GALLERY_DEVICE") == "laptop"
+    page = browser.new_page(viewport={"width": 1280, "height": 720}) if laptop else browser.new_page(**p.devices["Pixel 7"])
     session = page.context.new_cdp_session(page)
+    if laptop:
+        session.send("Emulation.setHardwareConcurrencyOverride", {"hardwareConcurrency": 4})
     session.send("Network.enable")
     session.send("Network.emulateNetworkConditions", {
         "offline": False, "latency": 100, "downloadThroughput": 500000, "uploadThroughput": 125000,
     })
     page.add_init_script("""{
         performance.setResourceTimingBufferSize(2000);
+        const gl = WebGL2RenderingContext.prototype;
+        const counts = {linkProgram: 0, getProgramParameter: 0};
+        for (const name of Object.keys(counts)) {
+            const original = gl[name];
+            gl[name] = function(...args) {
+                counts[name]++;
+                return original.apply(this, args);
+            };
+        }
         const observer = new MutationObserver(() => {
             if (!document.querySelector('#root:not([inert]) .kh-welcome .kh-enter-btn')) return;
             observer.disconnect();
             window.ready3D = performance.now();
+            window.startupGL = {...counts};
         });
         observer.observe(document, {childList:true, subtree:true, attributeFilter:['inert']});
     }""")
@@ -60,7 +76,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=str(root))
         const preview = performance.getEntriesByName('gallery:preview')[0]?.startTime;
         return {previewMs: Math.round(preview) || null, previewBytes: preview ? bytes(preview) : null,
             ready3Dms: Math.round(ready3D), ready3DBytes: bytes(ready3D),
-            requests: resources.length, startup: performance.getEntriesByType('measure').map(m=>[m.name,Math.round(m.duration)])};
+            webgl: window.startupGL, requests: resources.length, startup: performance.getEntriesByType('measure').map(m=>[m.name,Math.round(m.duration)])};
     }""")
     print(json.dumps(result), flush=True)
     browser.close()

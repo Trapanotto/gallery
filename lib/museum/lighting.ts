@@ -16,6 +16,7 @@ import { toLocal } from './pavilion-spec.ts';
 import { artWhite } from './artworks.ts';
 import { refreshRoomPictures, renderRoomPictures, setFurnitureLive, setRoomPictureCompact } from './room-picture.ts';
 import { releaseSceneMatrices, updateSceneMatrices } from './still-matrices.ts';
+import { ShaderBatch, entranceShaders } from './shader-batches.ts';
 import { tidyMaterials } from './tidy-materials.ts';
 import { trimSmallThings } from './small-things.ts';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
@@ -74,7 +75,8 @@ export interface LightingSystem {
   /** Lowers the internal resolution (0.7–1) when a device cannot keep up. */
   setResolutionScale: (scale: number) => void;
   render: () => void;
-  /** Builds every scene shader off the main thread; resolves once all are linked. */
+  warmHiddenShaders: () => void;
+  /** Link the programs needed for the first view before opening the gallery. */
   precompile: (onProgress?: (fraction: number) => void) => Promise<void>;
   /** Draws the surroundings of a place once, very small: graphics drivers finish shaders and uploads only at the first draw. */
   warm: (from: THREE.Vector3, views?: number) => void;
@@ -590,25 +592,30 @@ export function createLightingSystem(
 
   const showFillLights = (on: boolean) => { for (const l of secondaryFillLights) l.visible = on; };
 
-  /** Starts every scene program for the lights now visible and waits, off the main thread, until all are linked. */
-  const compileScene = async (onProgress?: (fraction: number) => void, afterStart?: () => void) => {
-    // Programs are keyed by output target (tone mapping, colour space), so
-    // compile against the HDR target the scene is actually drawn into.
+  let hidden: THREE.Object3D[] = [];
+  const batch = new ShaderBatch();
+  const startPrograms = (root: THREE.Object3D) => {
     const previousTarget = renderer.getRenderTarget();
-    renderer.setRenderTarget(scenePass.sceneRT);
-    renderer.compile(scene, camera);
-    renderer.setRenderTarget(previousTarget);
-    afterStart?.();
-    const programs = (renderer.info.programs ?? []) as unknown as Array<{ isReady?: () => boolean }>;
-    const pending = new Set(programs.filter((p) => p.isReady));
-    const total = Math.max(1, pending.size);
-    const deadline = performance.now() + 45000;
-    while (pending.size > 0 && performance.now() < deadline) {
-      for (const p of pending) if (p.isReady!()) pending.delete(p);
-      onProgress?.(1 - pending.size / total);
-      if (pending.size > 0) await new Promise((r) => setTimeout(r, 16));
+    try {
+      renderer.setRenderTarget(scenePass.sceneRT);
+      renderer.compile(root, camera, scene);
+    } finally {
+      renderer.setRenderTarget(previousTarget);
     }
-    return pending.size === 0;
+  };
+  const compileScene = async (onProgress?: (fraction: number) => void, afterStart?: () => void, root: THREE.Object3D = scene) => {
+    try { startPrograms(root); } finally { afterStart?.(); }
+    const programs = (renderer.info.programs ?? []) as unknown as Array<{ isReady?: () => boolean }>;
+    const pending = programs.filter((p) => p.isReady);
+    const deadline = performance.now() + 45000;
+    let ready = 0;
+    while (!disposed && ready < pending.length && performance.now() < deadline) {
+      // Stop at the first unfinished program instead of polling the entire GPU queue.
+      while (ready < pending.length && pending[ready].isReady!()) ready++;
+      onProgress?.(ready / pending.length);
+      if (ready < pending.length) await new Promise((r) => setTimeout(r, 16));
+    }
+    return ready === pending.length;
   };
 
   // The number of lights is part of every program. Flipping it on the spot would rebuild
@@ -1043,18 +1050,28 @@ export function createLightingSystem(
       renderer.setRenderTarget(before);
       renderer.shadowMap.needsUpdate = shadows;
     },
+    warmHiddenShaders: () => {
+      if (disposed || !hidden.length) return;
+      batch.objects.push(...hidden.splice(-32));
+      try { startPrograms(batch); } finally { batch.objects.length = 0; }
+    },
     precompile: async (onProgress) => {
       // The procedural environment and the HDR use identical shader variants.
-      if (currentPreset !== 'mobile') await environmentReady;
+      const compact = currentPreset === 'mobile' || currentPreset === 'standard';
+      if (!compact) await environmentReady;
       if (disposed) return;
       const lit = secondaryFillLights[0].visible;
-      await compileScene(onProgress);
+      const plan = compact ? entranceShaders(scene) : null;
+      hidden = plan?.later ?? [];
+      await compileScene(onProgress, undefined, plan?.entrance);
+      if (currentPreset === 'standard') await environmentReady;
       compiledFor.add(lit);
       sceneCompiled = true;
       onProgress?.(1);
     },
     dispose: () => {
       disposed = true;
+      hidden.length = 0;
       registerPHMaterialUpgrader(null);
       releaseSceneMatrices(scene);
       releaseFastLights(renderer);

@@ -2155,6 +2155,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
       }
       artworksSys?.updateAnimations(st.simTime);
       const visiting = st.entered || st.manualCam;
+      if (shadersReady && !visiting && now - entranceReadyAt > 100) lighting?.warmHiddenShaders();
       if (shadersReady && lighting && !isBelow(camera.position.y) && (visiting || now - entranceReadyAt > 500)) {
         updateModels(camera, lighting.prepareModel);
       }
