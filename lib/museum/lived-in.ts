@@ -1,3 +1,4 @@
+import type { DetailWork } from './detail-work.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sortedBySize } from './small-things.ts';
@@ -259,39 +260,48 @@ function printTexture() {
 }
 
 /** A copy in progress: charcoal outlines on a toned ground, colour as far as the painter came. */
-function paintCopy(ctx: CanvasRenderingContext2D, img: CanvasImageSource, x0: number, size: number, stage: number) {
+async function paintCopy(img: CanvasImageSource, size: number, stage: number, work: DetailWork) {
+  if (!await work.next()) return;
+  // Paint each copy on its own canvas. A yield must not leak clipping or brush
+  // state into another easel, or upload a partly painted atlas.
   const small = document.createElement('canvas'); small.width = small.height = size;
-  const s = small.getContext('2d', { willReadFrequently: true })!;
-  s.drawImage(img, 0, 0, size, size);
-  const src = s.getImageData(0, 0, size, size).data, out = ctx.createImageData(size, size), o = out.data;
+  const ctx = small.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(img, 0, 0, size, size);
+  const src = ctx.getImageData(0, 0, size, size).data, out = ctx.createImageData(size, size), o = out.data;
   const rand = seeded(91 + stage * 7), light = new Float32Array(size * size);
-  for (let i = 0; i < size * size; i++) light[i] = (src[i * 4] * 0.3 + src[i * 4 + 1] * 0.59 + src[i * 4 + 2] * 0.11) / 255;
+  if (!await work.chunks(light.length, 4096, (start, end) => {
+    for (let i = start; i < end; i++) light[i] = (src[i * 4] * 0.3 + src[i * 4 + 1] * 0.59 + src[i * 4 + 2] * 0.11) / 255;
+  })) return;
   const ground = [[214, 196, 164], [201, 178, 143], [222, 211, 190]][stage % 3];
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const i = y * size + x, l = Math.max(x - 2, 0), r = Math.min(x + 2, size - 1), u = Math.max(y - 2, 0), d = Math.min(y + 2, size - 1);
-    const edge = Math.hypot(light[y * size + r] - light[y * size + l], light[d * size + x] - light[u * size + x]);
-    const grain = 0.82 + rand() * 0.36, line = Math.min(0.78, Math.max(0, edge - 0.09) * 2.6) * grain, tone = (1 - light[i]) * 0.2 * grain;
-    for (let c = 0; c < 3; c++) o[i * 4 + c] = ground[c] * (1 - line) * (1 - tone) + 30 * line;
-    o[i * 4 + 3] = 255;
-  }
-  ctx.putImageData(out, x0, 0);
+  if (!await work.chunks(size, 4, (start, end) => {
+    for (let y = start; y < end; y++) for (let x = 0; x < size; x++) {
+      const i = y * size + x, l = Math.max(x - 2, 0), r = Math.min(x + 2, size - 1), u = Math.max(y - 2, 0), d = Math.min(y + 2, size - 1);
+      const edge = Math.hypot(light[y * size + r] - light[y * size + l], light[d * size + x] - light[u * size + x]);
+      const grain = 0.82 + rand() * 0.36, line = Math.min(0.78, Math.max(0, edge - 0.09) * 2.6) * grain, tone = (1 - light[i]) * 0.2 * grain;
+      for (let c = 0; c < 3; c++) o[i * 4 + c] = ground[c] * (1 - line) * (1 - tone) + 30 * line;
+      o[i * 4 + 3] = 255;
+    }
+  })) return;
+  ctx.putImageData(out, 0, 0);
   // Colour goes on in strokes: large ones everywhere it has been, small ones where it is finished
   const front = (u: number, v: number) => (stage === 0 ? 0.62 - v : stage === 1 ? 0.95 - v * 0.6 - u * 0.62 : 0.3 - Math.hypot(u - 0.52, v - 0.44)) + 0.05 * Math.sin(u * 13 + v * 7) + 0.03 * Math.sin(u * 31 - v * 19);
-  ctx.save(); ctx.beginPath(); ctx.rect(x0, 0, size, size); ctx.clip(); ctx.lineCap = 'round';
+  ctx.lineCap = 'round';
   for (const [n, w, need, alpha] of [[2600, 0.032, -0.02, 0.6], [5200, 0.014, 0.05, 0.8], [15000, 0.0065, 0.12, 0.9]]) {
-    for (let k = 0; k < n; k++) {
-      const u = rand(), v = rand();
-      if (front(u, v) < need + rand() * 0.07) continue;
-      const px = Math.min(size - 3, Math.floor(u * size)) + 1, py = Math.min(size - 3, Math.floor(v * size)) + 1, i = py * size + px;
-      const gx = light[i + 1] - light[i - 1], gy = light[Math.min(i + size, size * size - 1)] - light[Math.max(i - size, 0)];
-      const a = Math.hypot(gx, gy) > 0.02 ? Math.atan2(gx, -gy) : 0.5 + Math.sin(u * 5 + v * 3) * 0.6, len = w * size * (0.9 + rand());
-      const j = 0.93 + rand() * 0.14;
-      ctx.strokeStyle = `rgba(${src[i * 4] * j | 0},${src[i * 4 + 1] * j | 0},${src[i * 4 + 2] * j | 0},${alpha})`;
-      ctx.lineWidth = w * size * (0.6 + rand() * 0.5);
-      ctx.beginPath(); ctx.moveTo(x0 + px - Math.cos(a) * len / 2, py - Math.sin(a) * len / 2); ctx.lineTo(x0 + px + Math.cos(a) * len / 2, py + Math.sin(a) * len / 2); ctx.stroke();
-    }
+    if (!await work.chunks(n, 128, (start, end) => {
+      for (let k = start; k < end; k++) {
+        const u = rand(), v = rand();
+        if (front(u, v) < need + rand() * 0.07) continue;
+        const px = Math.min(size - 3, Math.floor(u * size)) + 1, py = Math.min(size - 3, Math.floor(v * size)) + 1, i = py * size + px;
+        const gx = light[i + 1] - light[i - 1], gy = light[Math.min(i + size, size * size - 1)] - light[Math.max(i - size, 0)];
+        const a = Math.hypot(gx, gy) > 0.02 ? Math.atan2(gx, -gy) : 0.5 + Math.sin(u * 5 + v * 3) * 0.6, len = w * size * (0.9 + rand());
+        const j = 0.93 + rand() * 0.14;
+        ctx.strokeStyle = `rgba(${src[i * 4] * j | 0},${src[i * 4 + 1] * j | 0},${src[i * 4 + 2] * j | 0},${alpha})`;
+        ctx.lineWidth = w * size * (0.6 + rand() * 0.5);
+        ctx.beginPath(); ctx.moveTo(px - Math.cos(a) * len / 2, py - Math.sin(a) * len / 2); ctx.lineTo(px + Math.cos(a) * len / 2, py + Math.sin(a) * len / 2); ctx.stroke();
+      }
+    })) return;
   }
-  ctx.restore();
+  return small;
 }
 
 /** The plan of the house by the entrance: both floors, the names of the rooms, where one stands. */
@@ -364,7 +374,7 @@ export interface LivedIn {
   outdoor: THREE.Group;
   sanctuary: THREE.Group;
   /** Gives the easels the paintings they look at; the copies are as far as their painters got. */
-  paintCopies: (hung: Array<{ position: readonly number[]; normal?: readonly number[]; src: string }>) => void;
+  paintCopies: (hung: Array<{ position: readonly number[]; normal?: readonly number[]; src: string }>, work: DetailWork) => void;
   dispose: () => void;
 }
 
@@ -1459,7 +1469,7 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
     groups[wing].add(mesh);
   }
   let gone = false;
-  const paintCopies: LivedIn['paintCopies'] = (hung) => {
+  const paintCopies: LivedIn['paintCopies'] = (hung, work) => {
     const taken = new Set<string>(), eye = new THREE.Vector3(), out = new THREE.Vector3();
     copies.forEach((m, i) => {
       eye.setFromMatrixPosition(m); out.set(0, 0, -1).transformDirection(m);
@@ -1474,10 +1484,13 @@ export function createLivedIn(mats: MaterialLibrary): LivedIn {
       if (!best) return;
       taken.add(best);
       const img = new Image();
-      img.onload = () => {
+      img.onload = async () => {
         if (gone) return;
-        paintCopy((copyTex.image as HTMLCanvasElement).getContext('2d')!, img, i * cell, cell, i);
+        const copy = await paintCopy(img, cell, i, work);
+        if (!copy || gone || !await work.next()) return;
+        (copyTex.image as HTMLCanvasElement).getContext('2d')!.drawImage(copy, i * cell, 0);
         copyTex.needsUpdate = true;
+        performance.mark('gallery:easel-ready');
       };
       img.src = assetUrl(best);
     });

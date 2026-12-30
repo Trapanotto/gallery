@@ -21,7 +21,7 @@ import { createMuseumFurnishings } from './furnishings.ts';
 import { mergeStatic } from './merge-static.ts';
 import { createSanctuaryAndVault, type SanctuarySystem, type InteractiveTarget } from './sanctuary.ts';
 import { loadPHModel } from './ph-models.ts';
-import { createLivedIn } from './lived-in.ts';
+import { createLivedIn, type LivedIn } from './lived-in.ts';
 import type { SoundEffectKind } from './audio.ts';
 import { isOutsideBuilding } from './navigation.ts';
 
@@ -39,7 +39,7 @@ export interface BuiltArchitecture {
   /** Stands on the terrace; the environment takes it over, weather and all. */
   outdoorFurniture: THREE.Group;
   /** Shows on the easels upstairs what their painters were copying. */
-  paintCopies: (hung: Array<{ position: readonly number[]; normal?: readonly number[]; src: string }>) => void;
+  paintCopies: LivedIn['paintCopies'];
   sanctuary: SanctuarySystem;
   interactables: InteractiveTarget[];
   setCallbacks: (cbs: { onSfx?: (k: SoundEffectKind) => void; onToggleLights?: (zone: 'rotunda' | 'helvetia' | 'oneiric') => boolean; onOpenCatalog?: (id: string) => void }) => void;
@@ -2901,6 +2901,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
 
   // Courtyard botanical Olive & Silver Birch trees + mossy boulders + ferns + stepping stones
   const foliage = createCourtyardFoliage(mats.barkOlive, mats.barkBirch, mats.boulderStone);
+  foliage.group.userData.afterEntrance = true;
   foliage.group.traverse((o) => {
     if (o !== foliage.group) o.userData.skipLakeReflector = true;
   });

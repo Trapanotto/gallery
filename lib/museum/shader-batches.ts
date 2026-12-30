@@ -18,16 +18,25 @@ export function entranceShaders(scene: THREE.Scene, camera?: THREE.Camera) {
   );
   const entrance = new ShaderBatch();
   const later: THREE.Object3D[] = [];
-  function collect(object: THREE.Object3D, visible: boolean) {
+  const upcoming: THREE.Object3D[] = [];
+  const represented = new Set<THREE.Material | THREE.Material[]>();
+  function collect(object: THREE.Object3D, visible: boolean, soon = false) {
+    soon ||= object.userData.afterEntrance === true;
     visible = visible && object.visible;
     if (object instanceof THREE.Mesh || object instanceof THREE.Points ||
         object instanceof THREE.Line || object instanceof THREE.Sprite) {
       const needed = visible && (!view || !object.frustumCulled ||
         (object instanceof THREE.Sprite ? view.intersectsSprite(object) : view.intersectsObject(object)));
-      (needed ? entrance.objects : later).push(object);
+      if (needed) entrance.objects.push(object);
+      else if (soon && !represented.has(object.material)) {
+        represented.add(object.material);
+        upcoming.push(object);
+      } else later.push(object);
     }
-    for (const child of object.children) collect(child, visible);
+    for (const child of object.children) collect(child, visible, soon);
   }
   collect(scene, true);
+  // The renderer takes small batches from the end of this list.
+  later.push(...upcoming);
   return { entrance, later };
 }

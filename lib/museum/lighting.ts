@@ -355,7 +355,6 @@ export function createLightingSystem(
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   let envRT = buildMoodPMREM(pmrem, 'morning');
-  let hdriRT: THREE.WebGLRenderTarget | null = null;
   let hdriReady = false;
   scene.environment = envRT.texture;
   scene.environmentIntensity = 0.58;
@@ -381,10 +380,18 @@ export function createLightingSystem(
       try {
         if (work && !await work.next()) return;
         if (disposed) return;
-        hdriRT = pmrem.fromEquirectangular(hdrTex);
+        // Both maps have 256px faces. Reuse the live target so material
+        // bindings stay valid and we never keep a second full PMREM around.
+        if (hdrTex.image.width === 1024) {
+          pmrem.fromEquirectangular(hdrTex, envRT);
+        } else {
+          const previous = envRT;
+          envRT = pmrem.fromEquirectangular(hdrTex);
+          scene.environment = envRT.texture;
+          previous.dispose();
+        }
         hdriReady = true;
         performance.mark('gallery:reflections-ready');
-        scene.environment = hdriRT.texture;
         arch.forceReflectorsRefresh?.();
         refreshRoomPictures();
       } finally {
@@ -783,7 +790,7 @@ export function createLightingSystem(
       oldRT.dispose();
     }
     // Use real CC0 2K Alpine HDRI across ALL 3 moods once loaded, rotated & attenuated per mood!
-    scene.environment = (hdriReady && hdriRT) ? hdriRT.texture : envRT.texture;
+    scene.environment = envRT.texture;
 
     (atmoPass.uniforms.uSunDirWorld.value as THREE.Vector3).copy(envColors.sunDir).normalize();
 
@@ -1091,7 +1098,6 @@ export function createLightingSystem(
       releaseFastLights(renderer);
       warmRT?.dispose();
       envRT.dispose();
-      hdriRT?.dispose();
       pmrem.dispose();
       microMaps.dispose();
       scenePass.dispose();

@@ -410,6 +410,9 @@ export async function buildArtworksAndSculptures(
     localMat.makeTranslation(0, 0, 0.012);
     worldMat.multiplyMatrices(sizedMat, localMat);
     canvasMesh.applyMatrix4(worldMat);
+    // All canvases use the same program. Warm one before crossing the
+    // entrance threshold, without drawing either wing behind the walls.
+    if (!paintings.length) canvasMesh.userData.afterEntrance = true;
     canvasMesh.userData.art = art;
     canvasMesh.userData.slot = slot;
     if (!isDark) canvasMesh.userData.skipReflector = true;
@@ -439,6 +442,7 @@ export async function buildArtworksAndSculptures(
       mesh.userData.skipGTAO = true;
       mesh.userData.skipReflector = true;
     }
+    mesh.userData.afterEntrance = true;
     targetParent.add(mesh);
   };
 

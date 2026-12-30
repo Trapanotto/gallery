@@ -150,6 +150,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
   group.add(lake.mesh);
   const pavilion = createPavilion(landscape.uniforms, compact);
   pavilion.setMood('morning');
+  pavilion.group.userData.afterEntrance = true;
   group.add(pavilion.group);
 
   // Near exterior stone terrace extending smoothly beyond the Belvedere panoramic window (1024x1024 limestone pavers + normal map!)

@@ -971,7 +971,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         env.pavilion.setCollection(artworksSys.paintings.map((p) => p.art));
         // Nobody sees the easels upstairs in the first seconds; the entrance comes first
         copiesTimer = window.setTimeout(() => {
-          if (!disposed) arch?.paintCopies(artworksSys!.paintings.map((p) => ({ position: p.slot.position, normal: p.slot.normal, src: p.art.thumb ?? p.art.src })));
+          if (!disposed) arch?.paintCopies(artworksSys!.paintings.map((p) => ({ position: p.slot.position, normal: p.slot.normal, src: p.art.thumb ?? p.art.src })), details);
         }, 9000);
         artworksSys.pickables.push(env.pavilion.picture);
         const liftHit = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.5, 2.1), new THREE.MeshBasicMaterial({ visible: false }));
