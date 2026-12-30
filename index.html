@@ -19,16 +19,18 @@
           document.head.append(link);
         };
         if (params.get('mode') === '2d') return preload('art/manifest.json', 'fetch', 'high');
-        if (!matchMedia('(pointer: coarse)').matches) return;
+        const touch = matchMedia('(pointer: coarse)').matches;
         let started = false;
         function preloadScene() {
           if (started) return;
           started = true;
-          preload('art/manifest.json', 'fetch', 'auto');
-          preload('landscape/height.webp', 'fetch', 'auto');
+          const priority = touch ? 'auto' : 'low';
+          preload('art/manifest.json', 'fetch', priority);
+          preload('landscape/height.webp', 'fetch', priority);
           preload('art/swatches.webp', 'image', 'low');
         }
-        if (params.has('work')) return preloadScene();
+        // Laptops can start the terrain download immediately. On touch, the preview goes first.
+        if (!touch || params.has('work')) return preloadScene();
         const image = new Image();
         image.fetchPriority = 'high';
         image.addEventListener('load', preloadScene, { once: true });
