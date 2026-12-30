@@ -81,12 +81,14 @@ export function updateSceneMatrices(scene: THREE.Scene, everything = false): rea
     return lamps;
   }
   // A parent comes before its children, and updating it takes the children along
-  const kept: number[] = [];
-  for (const i of moving) {
+  // Compact in place. Removing settled objects preserves traversal order.
+  let kept = 0;
+  for (let j = 0; j < moving.length; j++) {
+    const i = moving[j];
     if (differs(i)) { follow[i] = FOLLOW; list[i].updateMatrixWorld(); }
-    if (--follow[i] > 0) kept.push(i);
+    if (--follow[i] > 0) moving[kept++] = i;
   }
-  moving = kept;
+  moving.length = kept;
   const step = everything ? 1 : TURNS;
   for (let i = everything ? 0 : turn; i < list.length; i += step) {
     if (follow[i] || !differs(i)) continue;
@@ -94,7 +96,7 @@ export function updateSceneMatrices(scene: THREE.Scene, everything = false): rea
     moving.push(i);
     list[i].updateMatrixWorld();
   }
-  moving.sort((a, b) => a - b);
+  if (kept && moving.length > kept) moving.sort((a, b) => a - b);
   turn = (turn + 1) % TURNS;
   return lamps;
 }
