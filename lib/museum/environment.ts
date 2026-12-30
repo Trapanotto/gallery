@@ -1879,7 +1879,8 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     wSeed[i] = (i * 0.618) % 1;
   }
   const weatherGeo = new THREE.BufferGeometry();
-  weatherGeo.setAttribute('position', new THREE.BufferAttribute(wPos, 3));
+  const weatherPosition = new THREE.BufferAttribute(wPos, 3).setUsage(THREE.DynamicDrawUsage);
+  weatherGeo.setAttribute('position', weatherPosition);
   const wDotCan = document.createElement('canvas');
   wDotCan.width = wDotCan.height = 32;
   const wctx = wDotCan.getContext('2d')!;
@@ -2301,10 +2302,11 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
         }
       }
       if (weatherPoints.visible) {
-        const attr = weatherGeo.attributes.position as THREE.BufferAttribute;
-        const arr = attr.array as Float32Array;
+        // Each tier draws a prefix of the same interleaved courtyard, plaza and lake particles.
+        const count = Math.min(weatherCount, weatherGeo.drawRange.count);
+        const arr = wPos;
         const night = currentMoodKey === 'evening';
-        for (let i = 0; i < weatherCount; i++) {
+        for (let i = 0; i < count; i++) {
           const s = wSeed[i];
           if (night) {
             arr[i * 3] += Math.sin(time * 0.9 + s * 20) * 0.008;
@@ -2321,7 +2323,10 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
             }
           }
         }
-        attr.needsUpdate = true;
+        // A culled frame may still have a pending range. The current prefix supersedes it.
+        weatherPosition.clearUpdateRanges();
+        if (count < weatherCount) weatherPosition.addUpdateRange(0, count * 3);
+        weatherPosition.needsUpdate = true;
       }
       const fAttr = fDropGeo.attributes.position as THREE.BufferAttribute;
       const fArr = fAttr.array as Float32Array;
