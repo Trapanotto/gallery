@@ -160,7 +160,14 @@ export async function buildArtworksAndSculptures(
       Object.assign(shader.uniforms, { tPrev: state.tPrev, uPrevArea: state.uPrevArea, uFade: state.uFade, uArtWhite: artWhite });
       // Colour and glow share one texel, so the second picture costs no extra texture unit
       shader.fragmentShader = `uniform sampler2D tPrev; uniform vec4 uPrevArea; uniform float uFade; uniform vec3 uArtWhite;\n${shader.fragmentShader}`
-        .replace('#include <map_fragment>', 'vec4 picture = mix( texture2D( tPrev, vMapUv * uPrevArea.zw + uPrevArea.xy ), texture2D( map, vMapUv ), uFade );\n diffuseColor *= picture;')
+        // The fade is uniform across the draw. Only sample the previous map during a transition.
+        .replace('#include <map_fragment>', `
+          vec4 picture = texture2D( map, vMapUv );
+          if ( uFade < 1.0 ) {
+            vec2 previousUv = vMapUv * uPrevArea.zw + uPrevArea.xy;
+            picture = mix( texture2D( tPrev, previousUv ), picture, uFade );
+          }
+          diffuseColor *= picture;`)
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= picture.rgb;')
         // The spotlights on the pictures are neutral, however warm the room around them is
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
