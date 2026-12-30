@@ -1,4 +1,8 @@
-@import 'tailwindcss';
+/* Scan only the gallery entry points and views. components/ui is an unused library. */
+@import 'tailwindcss' source(none);
+@source "./*.tsx";
+@source "../components/*.tsx";
+@source "../vps-main.tsx";
 
 :root {
   --kh-ink: #1e211f;
