@@ -9,7 +9,6 @@
       // Start the first artwork before the module graph and the 3D assets.
       (() => {
         const params = new URLSearchParams(location.search);
-        if (params.get('mode') === '2d' || !matchMedia('(pointer: coarse)').matches) return;
         const preload = (path, as, priority) => {
           const link = document.createElement('link');
           link.rel = 'preload';
@@ -19,6 +18,8 @@
           link.crossOrigin = 'anonymous';
           document.head.append(link);
         };
+        if (params.get('mode') === '2d') return preload('art/manifest.json', 'fetch', 'high');
+        if (!matchMedia('(pointer: coarse)').matches) return;
         let started = false;
         function preloadScene() {
           if (started) return;

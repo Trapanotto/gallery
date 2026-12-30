@@ -17,12 +17,16 @@ function CollectionView({ works, model }: { works: ArtItem[]; model: ReturnType<
   const { results, language, en } = model;
   const [id, setId] = useState(() => new URLSearchParams(location.search).get('work'));
   const selected = works.find(a => a.id === id);
+  // Deep links open above the collection. Delay its 200 cards until dismissal,
+  // but keep an already visible grid mounted to preserve scroll and focus.
+  const [gridReady, setGridReady] = useState(!selected);
   const index = results.findIndex(a => a.id === id);
   function select(next: string | null) {
     const url = new URL(location.href);
     if (next) url.searchParams.set('work', next);
     else url.searchParams.delete('work');
     history.replaceState(history.state, '', url);
+    if (next === null) setGridReady(true);
     setId(next);
   }
   function step(delta: number) {
@@ -33,7 +37,7 @@ function CollectionView({ works, model }: { works: ArtItem[]; model: ReturnType<
     <CollectionFilters model={model} />
     {id && !selected && <p role="alert">{en ? 'Work not found.' : 'Werk nicht gefunden.'}</p>}
     <div className="kh-collection">
-      {results.map(work => <article key={work.id}>
+      {gridReady && results.map(work => <article key={work.id}>
         <button onClick={() => select(work.id)}>
           <img src={assetUrl(work.thumb ?? work.src)} loading="lazy" alt="" />
           <strong>{model.favorites.has(work.id) ? '♥ ' : ''}{work.title}</strong>
@@ -52,7 +56,7 @@ function CollectionView({ works, model }: { works: ArtItem[]; model: ReturnType<
         <button className="kh-lb-nav next" aria-label={en ? 'Next work' : 'Nächstes Werk'} onClick={() => step(1)}>→</button>
       </>}
       <a className="kh-lb-stage" href={assetUrl(selected.src)} target="_blank" rel="noopener noreferrer">
-        <img src={assetUrl(selected.src)} alt={selected.title} />
+        <img src={assetUrl(selected.src)} alt={selected.title} fetchPriority="high" />
       </a>
       <div className="kh-lb-caption" aria-live="polite">
         <span className="kh-lb-meta">{CATEGORY_MAP.get(selected.category)?.name}{index >= 0 && ` · ${index + 1} / ${results.length}`}</span>

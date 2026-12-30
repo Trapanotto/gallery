@@ -26,11 +26,23 @@ with sync_playwright() as p:
         preview.wait_for_function("document.querySelector('#boot figure img')?.naturalWidth > 0")
         assert "mode=2d" in preview.locator("#boot small a").get_attribute("href")
         preview.unroute("**/assets/*.js")
+        thumb_requests = []
+        preview.on("request", lambda req: thumb_requests.append(req.url) if "-thumb." in req.url else None)
         preview.locator("#boot figure a").tap()
         preview.wait_for_function("document.querySelector('.kh-lb-stage img')?.naturalWidth > 0")
         assert preview.locator(".kh-lb-caption h2").inner_text() == "The Last Dip"
         assert not preview.locator("canvas").count()
-        print("PASS: mobile artwork before JS bundles, direct link opens 2D detail")
+        preview.locator(".kh-lb-nav.next").tap()
+        preview.wait_for_function("""() => {
+            const image = document.querySelector('.kh-lb-stage img');
+            return image?.naturalWidth > 0 && image.src.endsWith('/art/5-9.webp');
+        }""")
+        assert not thumb_requests, thumb_requests
+        preview.locator(".kh-lb-close").tap()
+        preview.wait_for_function("document.querySelector('.kh-collection img')?.naturalWidth > 0")
+        assert preview.locator(".kh-collection article").count() == 200
+        assert thumb_requests
+        print("PASS: mobile deep link and next work defer gallery thumbnails until close")
     # Block only the first load, so retry must recover into the real 3D scene.
     page.add_init_script("""{
       if (!sessionStorage.getItem('webgl-test')) {
