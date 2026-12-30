@@ -336,6 +336,7 @@ export class TextureStream {
           src.dataReady = false;
         }
         next.resolve(next.tex);
+        if (this.entered && this.compact) return;
       } else if (this.uploads.length > 0) {
         this.uploadNext();
         // A driver may defer the expensive part of mip generation past initTexture.

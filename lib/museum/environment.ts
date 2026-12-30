@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { DetailWork } from './detail-work.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createAlpineLakeSurface, type AnimatedWaterSurface } from './water.ts';
 import { createFountainWater } from './fountain-water.ts';
@@ -50,7 +51,7 @@ export interface EnvironmentSystem {
   updateVisibility: (camX: number, camZ: number, camY?: number) => void;
   /** Fires once the forest stands, so shadows can be redrawn. */
   onPlanted: (cb: () => void) => void;
-  refineTerrain: () => Promise<void>;
+  refineTerrain: (work: DetailWork) => Promise<void>;
   forceLakeReflectorRefresh: () => void;
   update: (time: number) => void;
   dispose: () => void;

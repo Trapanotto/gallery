@@ -1,5 +1,6 @@
-import { decodeHeightRGBA, ENTRY_SIZE, expandEntryHeights } from './height-codec.ts';
+import { heightDecoder, ENTRY_SIZE, expandEntryHeights } from './height-codec.ts';
 import * as THREE from 'three';
+import type { DetailWork } from './detail-work.ts';
 import { raiseIsland, fillTerrainPositions, terrainGeometry } from './terrain-grid.ts';
 import { assetUrl } from '../assets.ts';
 import type { LightingMood, QualityPreset, WeatherMode } from './architecture-spec.ts';
@@ -38,12 +39,15 @@ function readPixels(bitmap: ImageBitmap, size: number): Uint8ClampedArray {
 }
 
 /** 16-bit height differences packed into the red and green channel of a lossless image. */
-export function loadHeightField(full = false): Promise<HeightField> {
-  const size = full ? HEIGHT_PX : ENTRY_SIZE;
-  return pixels(full ? '/landscape/height-delta.webp' : '/landscape/height-entry.webp', size).then((px) => {
+export function loadHeightField(work?: DetailWork): Promise<HeightField> {
+  const size = work ? HEIGHT_PX : ENTRY_SIZE;
+  return pixels(work ? '/landscape/height-delta.webp' : '/landscape/height-entry.webp', size).then(async (px) => {
     const n = HEIGHT_PX;
-    const decoded = decodeHeightRGBA(px, size);
-    const data = full ? decoded : expandEntryHeights(decoded);
+    const decoder = heightDecoder(px, size);
+    if (work) {
+      if (!await work.chunks(size, 8, decoder.rows)) throw new Error('Scene disposed');
+    } else decoder.rows(0, size);
+    const data = work ? decoder.data : expandEntryHeights(decoder.data);
     raiseIsland(data, n);
     const at = (x: number, z: number) => {
       const fx = Math.min(n - 1.001, Math.max(0, ((x - X0) / SIZE) * n - 0.5));
@@ -434,7 +438,7 @@ export interface Landscape {
   update: (time: number) => void;
   /** Called once the forest has been planted, so shadows can be redrawn. */
   onPlanted: (cb: () => void) => void;
-  refineTerrain: () => Promise<void>;
+  refineTerrain: (work: DetailWork) => Promise<void>;
   /** World-space positions of far-shore hamlet buildings (chalets, chapel, boathouse, barns). */
   sites: Array<[number, number, number]>;
   dispose: () => void;
@@ -861,10 +865,10 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
     patches.forEach((p) => { p.geo.instanceCount = Math.floor(p.total * density.grass); });
     grassMat.uniforms.uReach.value = density.reach;
   };
-  const plantForest = async () => {
+  const plantForest = async (work: DetailWork) => {
     const n = 512;
     const cover = await textures.ready('/landscape/cover.webp', false);
-    if (disposed) return;
+    if (disposed || !await work.next()) return;
     const mask = readPixels(cover, n);
     interface Tree { x: number; y: number; z: number; s: number; kind: number; rot: number; shade: number; warm: number; d: number }
     const r = seeded(4021);
@@ -881,6 +885,7 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
     for (const t of ISLAND_TREES) add(...toWorld(t.x, t.z), t.kind, t.s, ISLAND.floorY + islandHeight(t.x, t.z) - 0.1, 0);
     const step = compact ? 6.6 : 5.0;
     for (let gz = Z0 + 20; gz < Z0 + SIZE - 20; gz += step) {
+      if (work.exhausted && !await work.next()) return;
       for (let gx = X0 + 20; gx < X0 + SIZE - 20; gx += step) {
         const x = gx + (r() - 0.5) * step * 1.3;
         const z = gz + (r() - 0.5) * step * 1.3;
@@ -910,7 +915,8 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
     const taken = new Set<Tree>();
     const feet: Array<[number, number, number]> = spots.map((m) => [m.elements[12], m.elements[14], Math.hypot(m.elements[0], m.elements[2]) * 1.35]);
     const color = new THREE.Color();
-    TREE_KINDS.forEach((_, kind) => {
+    for (let kind = 0; kind < TREE_KINDS.length; kind++) {
+      if (work.exhausted && !await work.next()) return;
       const all = list.filter((t) => t.kind === kind && t.d < (compact ? 24 : 40)).sort((a, b) => a.d - b.d).slice(0, nearCap);
       for (const side of sides) {
         const pick = all.filter((t) => (t.z < 0 ? 0 : 3) + (t.x < -20 ? 0 : t.x > 20 ? 2 : 1) === side);
@@ -932,38 +938,55 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
           m.frustumCulled = pick.length > 0;
         }
       }
-    });
+    }
+    if (!await work.next()) return;
     layFeet(feet);
     const rest = list.filter((t) => !taken.has(t));
     for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
     const iPos = new Float32Array(rest.length * 4);
     const iVar = new Float32Array(rest.length * 4);
-    rest.forEach((t, i) => { iPos.set([t.x, t.y, t.z, t.s], i * 4); iVar.set([t.kind, t.rot, t.shade, t.warm], i * 4); });
+    if (!await work.chunks(rest.length, 512, (start, end) => {
+      for (let i = start; i < end; i++) {
+        const t = rest[i], k = i * 4;
+        iPos[k] = t.x; iPos[k+1] = t.y; iPos[k+2] = t.z; iPos[k+3] = t.s;
+        iVar[k] = t.kind; iVar[k+1] = t.rot; iVar[k+2] = t.shade; iVar[k+3] = t.warm;
+      }
+    })) return;
     quad.setAttribute('iPos', new THREE.InstancedBufferAttribute(iPos, 4));
     quad.setAttribute('iVar', new THREE.InstancedBufferAttribute(iVar, 4));
     (quad as THREE.InstancedBufferGeometry & { _maxInstanceCount?: number })._maxInstanceCount = undefined;
     farTotal = rest.length;
     planted = true;
+    performance.mark('gallery:forest-ready');
     applyDensity();
     listeners.forEach((cb) => cb());
   };
   // Upgrade the actual terrain in place. The navigation closure, lake texture
   // and ground mesh keep their identities, including during an active walk.
-  const refineTerrain = async () => {
-    const full = await loadHeightField(true).catch(() => null);
+  const refineTerrain = async (work: DetailWork) => {
+    const full = await loadHeightField(work).catch(() => null);
     if (disposed) return;
     if (full) {
-      field.data.set(full.data);
       const position = ground.geometry.getAttribute('position') as THREE.BufferAttribute;
-      fillTerrainPositions(field, compact ? 200 : 340, position.array as Float32Array);
+      const n = compact ? 200 : 340;
+      const positions = new Float32Array(position.array.length);
+      const depth = new Uint16Array(half.length);
+      if (!await work.chunks(n + 1, 8, (a, b) => fillTerrainPositions(full, n, positions, a, b))) return;
+      if (!await work.chunks(depth.length, 4096, (a, b) => {
+        for (let i = a; i < b; i++) depth[i] = THREE.DataUtils.toHalfFloat(full.data[i]);
+      })) return;
+      // Commit all three buffers together, never walk on a half-updated grid.
+      if (!await work.next()) return;
+      field.data.set(full.data);
+      position.array.set(positions);
+      half.set(depth);
       position.needsUpdate = true;
       ground.geometry.boundingSphere = null;
-      for (let i = 0; i < half.length; i++) half[i] = THREE.DataUtils.toHalfFloat(field.data[i]);
       heightTexture.needsUpdate = true;
       performance.mark('gallery:terrain-refined');
     }
     // A missing mountain tile must never block the tour or the trees.
-    plantForest().catch((e) => console.warn('forest unavailable', e));
+    plantForest(work).catch((e) => console.warn('forest unavailable', e));
   };
 
   return {

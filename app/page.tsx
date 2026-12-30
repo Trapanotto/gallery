@@ -48,6 +48,7 @@ import {
 } from '@/lib/museum/architecture-spec';
 import { SWIM_FLOOR_Y, getCurrentZone, getFloorHeight, getSurfaceType, getTerrainHeight, inOpenLake, isSwimming, resolveMovement, setNavigationHeightField, settleJumpLanding, type ZoneInfo } from '@/lib/museum/navigation';
 import { createMaterialLibrary } from '@/lib/museum/materials';
+import { DetailWork } from '@/lib/museum/detail-work';
 import { createAlpineEnvironment } from '@/lib/museum/environment';
 import { loadHeightField } from '@/lib/museum/landscape';
 import { GuestBook } from '@/components/guest-book';
@@ -714,6 +715,8 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
     let shadersReady = false;
     let entranceReadyAt = Infinity;
     let exteriorPending = true;
+    const details = new DetailWork();
+    let nextShaderBatch = 0;
     let depot: Depot | null = null;
     let cabinetRoom: Cabinet | null = null;
     let liftBusy = false;
@@ -2158,14 +2161,13 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
       const visiting = st.entered || st.manualCam;
       if (exteriorPending && env && now - entranceReadyAt > 150) {
         exteriorPending = false;
-        void lighting?.loadReflections();
-        void env.refineTerrain().then(() => {
+        void lighting?.loadReflections(details);
+        void env.refineTerrain(details).then(() => {
           if (disposed) return;
           env?.forceLakeReflectorRefresh();
           lighting?.resetTemporalHistory();
         });
       }
-      if (shadersReady && !visiting && now - entranceReadyAt > 100) lighting?.warmHiddenShaders();
       if (shadersReady && lighting && !isBelow(camera.position.y) && (visiting || now - entranceReadyAt > 500)) {
         updateModels(camera, lighting.prepareModel);
       }
@@ -2275,6 +2277,15 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
       if (shadersReady && lighting) {
         lighting.render();
         sceneFrames++;
+        // Reserve input and rendering first. Even at low fps let one small
+        // block advance, otherwise the scene might never finish streaming.
+        const constrained = st.quality === 'mobile' || st.quality === 'standard';
+        const busy = rawDt > 0.025 || performance.now() - now > 12;
+        const slice = visiting && busy ? 0.5 : constrained ? 1.5 : 3;
+        if (!details.pump(slice) && now >= nextShaderBatch && now - entranceReadyAt > 100) {
+          lighting.warmHiddenShaders(visiting ? (busy ? 4 : 8) : 32);
+          nextShaderBatch = now + (visiting ? 100 : 40);
+        }
       }
     };
 
@@ -2282,6 +2293,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
 
     return () => {
       disposed = true;
+      details.dispose();
       window.clearTimeout(recoveryTimer);
       window.clearTimeout(copiesTimer);
       cancelAnimationFrame(rafId);

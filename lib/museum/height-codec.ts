@@ -15,19 +15,28 @@ export function encodeHeightRGB(samples: Uint16Array, width: number) {
   return rgb;
 }
 
-export function decodeHeightRGBA(px: Uint8ClampedArray, width: number) {
+export function heightDecoder(px: Uint8ClampedArray, width: number) {
   const data = new Float32Array(px.length / 4);
   const slope = new Uint16Array(width);
-  let height = 0;
-  for (let i = 0; i < data.length; i++) {
-    const x = i % width;
-    if (x === 0) height = 0;
-    const code = (px[i * 4] << 8) | px[i * 4 + 1];
-    slope[x] += (code >>> 1) ^ -(code & 1);
-    height = (height + slope[x]) & 65535;
-    data[i] = (height / 65535) * 480 - 20;
+  // The vertical predictor survives across sequential row batches.
+  function rows(start: number, end: number) {
+    for (let y = start; y < end; y++) {
+      let height = 0;
+      for (let x = 0, i = y * width; x < width; x++, i++) {
+        const code = (px[i * 4] << 8) | px[i * 4 + 1];
+        slope[x] += (code >>> 1) ^ -(code & 1);
+        height = (height + slope[x]) & 65535;
+        data[i] = (height / 65535) * 480 - 20;
+      }
+    }
   }
-  return data;
+  return { data, rows };
+}
+
+export function decodeHeightRGBA(px: Uint8ClampedArray, width: number) {
+  const decoder = heightDecoder(px, width);
+  decoder.rows(0, decoder.data.length / width);
+  return decoder.data;
 }
 
 // The museum, paths, lakeshore and hamlet need exact heights immediately.

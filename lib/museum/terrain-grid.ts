@@ -27,7 +27,7 @@ export function raiseIsland(data: Float32Array, n: number) {
 }
 
 /** Grid that is about 2 m wide at the museum and coarser towards the border. */
-export function fillTerrainPositions(field: { at: (x: number, z: number) => number }, n: number, pos: Float32Array) {
+export function fillTerrainPositions(field: { at: (x: number, z: number) => number }, n: number, pos: Float32Array, start = 0, end = n + 1) {
   const cx = 0;
   const cz = -60;
   const warp = (t: number, center: number, lo: number, hi: number) => {
@@ -39,7 +39,7 @@ export function fillTerrainPositions(field: { at: (x: number, z: number) => numb
   // Retain double precision until height sampling, as in the navigation grid.
   const columns = new Float64Array(n + 1);
   for (let i = 0; i <= n; i++) columns[i] = warp(i / n, cx, X0, X0 + SIZE);
-  for (let j = 0, k = 0; j <= n; j++) {
+  for (let j = start, k = start * (n + 1) * 3; j < end; j++) {
     const z = warp(j / n, cz, Z0, Z0 + SIZE);
     for (let i = 0; i <= n; i++, k += 3) {
       const x = columns[i];

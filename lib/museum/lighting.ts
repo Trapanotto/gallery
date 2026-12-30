@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { DetailWork } from './detail-work.ts';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import type { createDesktopEffects } from './desktop-effects.ts';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -75,8 +76,8 @@ export interface LightingSystem {
   /** Lowers the internal resolution (0.7–1) when a device cannot keep up. */
   setResolutionScale: (scale: number) => void;
   render: () => void;
-  warmHiddenShaders: () => void;
-  loadReflections: () => Promise<void>;
+  warmHiddenShaders: (limit: number) => void;
+  loadReflections: (work?: DetailWork) => Promise<void>;
   /** Link the programs needed for the first view before opening the gallery. */
   precompile: (onProgress?: (fraction: number) => void) => Promise<void>;
   /** Draws the surroundings of a place once, very small: graphics drivers finish shaders and uploads only at the first draw. */
@@ -373,14 +374,16 @@ export function createLightingSystem(
   // the photographic reflection map after the first interactive frame.
   let disposed = false;
   let reflections: Promise<void> | undefined;
-  const loadReflections = () => {
+  const loadReflections = (work?: DetailWork) => {
     if (reflections) return reflections;
     pmrem.compileEquirectangularShader();
-    reflections = loadCompactHDR(assetUrl('/tex/alps.webp')).then((hdrTex) => {
+    reflections = loadCompactHDR(assetUrl('/tex/alps.webp'), work).then(async (hdrTex) => {
       try {
+        if (work && !await work.next()) return;
         if (disposed) return;
         hdriRT = pmrem.fromEquirectangular(hdrTex);
         hdriReady = true;
+        performance.mark('gallery:reflections-ready');
         scene.environment = hdriRT.texture;
         arch.forceReflectorsRefresh?.();
         refreshRoomPictures();
@@ -1058,9 +1061,9 @@ export function createLightingSystem(
       renderer.shadowMap.needsUpdate = shadows;
     },
     loadReflections,
-    warmHiddenShaders: () => {
+    warmHiddenShaders: (limit) => {
       if (disposed || !hidden.length) return;
-      batch.objects.push(...hidden.splice(-32));
+      batch.objects.push(...hidden.splice(-limit));
       try { startPrograms(batch); } finally { batch.objects.length = 0; }
     },
     precompile: async (onProgress) => {

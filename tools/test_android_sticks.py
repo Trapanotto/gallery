@@ -160,9 +160,15 @@ with sync_playwright() as p:
         return s.pos[2] < 20.98 && Math.abs(s.yaw) > 0.01;
     }""")
     touch("touchEnd", [])
+    before = page.evaluate("window.__MUSEUM_DEBUG__.getStats()")
     page.evaluate("window.releaseMountains()")
     page.wait_for_function("performance.getEntriesByName('gallery:terrain-refined').length === 1")
-    print("PASS: real 3D entry precedes distant terrain, which updates in place")
+    page.wait_for_function("""() => performance.getEntriesByName('gallery:forest-ready').length &&
+        window.__MUSEUM_DEBUG__.getAAAPipelineStats().hdriReady""")
+    after = page.evaluate("window.__MUSEUM_DEBUG__.getStats()")
+    assert after["entered"] and after["pos"] == before["pos"]
+    assert after["sceneFrames"] > before["sceneFrames"] + 3
+    print("PASS: terrain, reflections and forest stream across frames without moving the visitor")
     page.evaluate("window.requestAnimationFrame=()=>0")
     page.evaluate("""() => {
         const d = window.__MUSEUM_DEBUG__, start = d.getStats();
