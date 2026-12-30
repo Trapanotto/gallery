@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   DIMENSIONS,
+  ROTUNDA_COLUMNS,
   PARTITION_WALLS,
   BENCHES,
   FURNITURE,
@@ -644,18 +645,8 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   const colRingGeo = trackGeo(new THREE.TorusGeometry(0.48, 0.042, 10, 36));
   colRingGeo.rotateX(Math.PI / 2);
 
-  const colPositions: Array<{ x: number; z: number; angle: number }> = [];
-  for (let i = 0; i < 16; i++) {
-    const angle = (i / 16) * Math.PI * 2 + Math.PI / 16;
-    const cx = Math.cos(angle) * DIMENSIONS.ROTUNDA_COLUMN_R;
-    const cz = Math.sin(angle) * DIMENSIONS.ROTUNDA_COLUMN_R;
-    if (cz > 11.5 && Math.abs(cx) < 5.0) continue;
-    if (Math.abs(cz) < 4.6 && Math.abs(cx) > 10.5) continue;
-    if (cz < -9.2 && Math.abs(cx) < 13.8) continue;
-    colPositions.push({ x: cx, z: cz, angle });
-    addContactShadow(cx, 0, cz, 2.35, 2.35);
-  }
-  const makeColInst = (geo: THREE.BufferGeometry, mat: THREE.Material, y: number, cast = false, receive = false, at = colPositions) => {
+  for (const { x, z } of ROTUNDA_COLUMNS) addContactShadow(x, 0, z, 2.35, 2.35);
+  const makeColInst = (geo: THREE.BufferGeometry, mat: THREE.Material, y: number, cast = false, receive = false, at = ROTUNDA_COLUMNS) => {
     const inst = new THREE.InstancedMesh(geo, mat, at.length);
     inst.castShadow = cast;
     inst.receiveShadow = receive;
@@ -683,7 +674,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
   makeColInst(colCapGeo, mats.travertineDark, DIMENSIONS.ROTUNDA_SPRING_Y - 0.22, true, false);
 
   // Collars where the shafts pass through the balcony
-  const throughBalcony = colPositions.filter((p) => p.z > DIMENSIONS.ROTUNDA_MEZZ_Z_CUT);
+  const throughBalcony = ROTUNDA_COLUMNS.filter((p) => p.z > DIMENSIONS.ROTUNDA_MEZZ_Z_CUT);
   const collarGeo = trackGeo(new THREE.CylinderGeometry(0.66, 0.54, 0.16, 36));
   const collarRingGeo = trackGeo(new THREE.TorusGeometry(0.535, 0.03, 8, 36).rotateX(Math.PI / 2));
   makeColInst(collarGeo, columnStone, DIMENSIONS.MEZZ_Y - 0.54 - 0.08, false, true, throughBalcony);

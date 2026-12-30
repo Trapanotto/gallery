@@ -116,6 +116,14 @@ export const DIMENSIONS = {
   PARTITION_H: 4.35,
 } as const;
 
+// The portals and north apse interrupt the colonnade. Render and collide with the same shafts.
+export const ROTUNDA_COLUMNS = Array.from({ length: 16 }, (_, i) => {
+  const angle = (i / 16) * Math.PI * 2 + Math.PI / 16;
+  return { angle, x: Math.cos(angle) * DIMENSIONS.ROTUNDA_COLUMN_R, z: Math.sin(angle) * DIMENSIONS.ROTUNDA_COLUMN_R };
+}).filter(({ x, z }) => !(z > 11.5 && Math.abs(x) < 5)
+  && !(Math.abs(z) < 4.6 && Math.abs(x) > 10.5)
+  && !(z < -9.2 && Math.abs(x) < 13.8));
+
 export { CATEGORIES, CATEGORY_MAP, type CategoryMeta } from './categories.ts';
 
 export interface PartitionWall {

@@ -1,6 +1,7 @@
 import { FIR, firSeason } from './fir-spec.ts';
 import {
   DIMENSIONS,
+  ROTUNDA_COLUMNS,
   PARTITION_WALLS,
   SCULPTURES,
   BENCHES,
@@ -120,6 +121,12 @@ function getStairHeight(x: number, z: number, pad = 0): number | null {
   return clamped * DIMENSIONS.MEZZ_Y;
 }
 
+// Furniture does not rotate during a visit. Cache the inverse rotation for collision checks.
+const solidFurniture = FURNITURE.filter(f => !f.open).map(f => ({
+  x: f.x, y: f.y, z: f.z, halfW: f.w / 2, halfD: f.d / 2,
+  cos: Math.cos(f.rot), sin: Math.sin(f.rot),
+}));
+
 function blockedByObstacles(x: number, z: number, floorY: number, radius: number): boolean {
   const r = Math.max(0, radius);
 
@@ -160,11 +167,12 @@ function blockedByObstacles(x: number, z: number, floorY: number, radius: number
   }
 
   // Furniture, turned as it stands
-  for (const f of FURNITURE) {
-    if (f.open || Math.abs(floorY - f.y) > 1.2) continue;
+  const margin = r * 0.6;
+  for (const f of solidFurniture) {
+    if (Math.abs(floorY - f.y) > 1.2) continue;
     const dx = x - f.x, dz = z - f.z;
-    const c = Math.cos(f.rot), s = Math.sin(f.rot);
-    if (Math.abs(dx * c - dz * s) < f.w / 2 + r * 0.6 && Math.abs(dx * s + dz * c) < f.d / 2 + r * 0.6) return true;
+    if (Math.abs(dx * f.cos - dz * f.sin) < f.halfW + margin &&
+        Math.abs(dx * f.sin + dz * f.cos) < f.halfD + margin) return true;
   }
 
   // Display vitrines
@@ -188,18 +196,11 @@ function blockedByObstacles(x: number, z: number, floorY: number, radius: number
     }
   }
 
-  // Rotunda peristyle columns (16 fluted travertine columns at r = 12.8)
+  // Rotunda peristyle columns
   if (floorY < 11.2) {
     const dist = Math.hypot(x, z);
     if (dist > DIMENSIONS.ROTUNDA_COLUMN_R - 1.1 && dist < DIMENSIONS.ROTUNDA_COLUMN_R + 1.1) {
-      for (let i = 0; i < 16; i++) {
-        const angle = (i / 16) * Math.PI * 2 + Math.PI / 16;
-        const cx = Math.cos(angle) * DIMENSIONS.ROTUNDA_COLUMN_R;
-        const cz = Math.sin(angle) * DIMENSIONS.ROTUNDA_COLUMN_R;
-        // Skip columns that would sit inside South Entry, West/East Portals, or North Apse
-        if (cz > 11.5 && Math.abs(cx) < 5.0) continue;
-        if (Math.abs(cz) < 4.6 && Math.abs(cx) > 10.5) continue;
-        if (cz < -9.2 && Math.abs(cx) < 13.8) continue;
+      for (const { x: cx, z: cz } of ROTUNDA_COLUMNS) {
         if (Math.hypot(x - cx, z - cz) < 0.56 + r) return true;
       }
     }
