@@ -11,11 +11,23 @@ const FOLLOW = 90; // frames without movement until an object goes back to takin
 const STRIDE = 10;
 
 let changed = true;
+// Streaming may build entire hierarchies off scene. Only invalidate the flat list
+// when the parent receiving or losing children belongs to the tracked scene.
+function invalidate(parent: THREE.Object3D): void {
+  if (changed) return;
+  for (let node: THREE.Object3D | null = parent; node; node = node.parent) {
+    if (node === list[0]) {
+      changed = true;
+      return;
+    }
+  }
+}
+
 export function installSceneWatch(): void {
   const proto = THREE.Object3D.prototype;
   const { add, remove } = proto;
-  proto.add = function (...o) { changed = true; return add.apply(this, o); };
-  proto.remove = function (...o) { changed = true; return remove.apply(this, o); };
+  proto.add = function (...o) { invalidate(this); return add.apply(this, o); };
+  proto.remove = function (...o) { invalidate(this); return remove.apply(this, o); };
 }
 
 let list: THREE.Object3D[] = [];
@@ -23,6 +35,16 @@ let seen = new Float64Array(0);
 let follow = new Uint8Array(0);
 let moving: number[] = [];
 let turn = 0;
+
+/** Drop references to the disposed scene even if no replacement ever renders. */
+export function releaseSceneMatrices(scene: THREE.Scene): void {
+  if (list[0] !== scene) return;
+  list = [];
+  seen = new Float64Array(0);
+  follow = new Uint8Array(0);
+  moving = [];
+  changed = true;
+}
 
 function differs(i: number): boolean {
   const o = list[i], k = i * STRIDE, p = o.position, q = o.quaternion, s = o.scale;
@@ -40,7 +62,7 @@ function remember(i: number): void {
 
 /** `everything`: something may have jumped (new mood, new shadow map), so skip nothing. */
 export function updateSceneMatrices(scene: THREE.Scene, everything = false): void {
-  if (changed) {
+  if (changed || list[0] !== scene) {
     changed = false;
     list = [];
     scene.traverse((o) => { list.push(o); });

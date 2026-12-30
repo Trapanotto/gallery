@@ -15,7 +15,7 @@ import { isOutsideBuilding } from './navigation.ts';
 import { toLocal } from './pavilion-spec.ts';
 import { artWhite } from './artworks.ts';
 import { refreshRoomPictures, renderRoomPictures, setFurnitureLive, setRoomPictureCompact } from './room-picture.ts';
-import { updateSceneMatrices } from './still-matrices.ts';
+import { releaseSceneMatrices, updateSceneMatrices } from './still-matrices.ts';
 import { tidyMaterials } from './tidy-materials.ts';
 import { trimSmallThings } from './small-things.ts';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
@@ -1056,6 +1056,7 @@ export function createLightingSystem(
     dispose: () => {
       disposed = true;
       registerPHMaterialUpgrader(null);
+      releaseSceneMatrices(scene);
       releaseFastLights(renderer);
       warmRT?.dispose();
       envRT.dispose();
