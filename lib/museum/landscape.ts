@@ -74,7 +74,7 @@ function terrainMaterial(outdoor: OutdoorUniforms): THREE.ShaderMaterial {
   const clamp = { flipY: false, wrap: false, anisotropy: 4, priority: 1 } as const;
   return outdoorMaterial(outdoor, {
     tNormal: { value: textures.get('/landscape/normal.webp', { ...clamp, fill: [128, 128, 250] }) },
-    tCover: { value: textures.get('/landscape/cover.webp', { ...clamp, fill: [0, 120, 220] }) },
+    tCover: { value: textures.get('/landscape/cover.webp', { ...clamp, priority: 0.5, fill: [0, 120, 220] }) },
     tRock: { value: textures.get('/landscape/rock.webp', { ...flat, fill: [128, 128, 128] }) },
     tGrass: { value: textures.get('leaf_grass_albedo', { srgb: true, fill: [84, 104, 48] }) },
     tGrassData: { value: textures.get('leaf_grass_data', { fill: [128, 128, 255] }) },

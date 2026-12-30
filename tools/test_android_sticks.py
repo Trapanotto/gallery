@@ -165,6 +165,7 @@ with sync_playwright() as p:
     page.wait_for_function("performance.getEntriesByName('gallery:terrain-refined').length === 1")
     page.wait_for_function("""() => performance.getEntriesByName('gallery:forest-ready').length &&
         window.__MUSEUM_DEBUG__.getAAAPipelineStats().hdriReady""")
+    page.wait_for_function("n => window.__MUSEUM_DEBUG__.getStats().sceneFrames > n + 3", arg=before["sceneFrames"])
     after = page.evaluate("window.__MUSEUM_DEBUG__.getStats()")
     assert after["entered"] and after["pos"] == before["pos"]
     assert after["sceneFrames"] > before["sceneFrames"] + 3

@@ -106,6 +106,7 @@ export class TextureStream {
   private maxPriority = 1;
   private mobile = false;
   private uploadMs = 0;
+  private consecutivePaintings = 0;
 
   get uploadTime(): number { return this.uploadMs; }
 
@@ -113,6 +114,12 @@ export class TextureStream {
   ready(path: string, flipY: boolean): Promise<ImageBitmap> {
     const entry = this.entries.get(`${path}|${flipY}`);
     if (!entry) return Promise.reject(new Error(`Unknown texture: ${path}`));
+    // The CPU needs the cover mask before it can place any trees. Move it
+    // ahead of optional surface downloads, even on the slowest GPU tier.
+    if (entry.state === 'queued' || entry.state === 'decoded' || entry.state === 'loading') {
+      entry.priority = -1;
+      this.schedule();
+    }
     return new Promise((resolve, reject) => {
       const finish = () => entry.state === 'done' ? resolve(entry.source.image as ImageBitmap) : reject(new Error(path));
       if (entry.state === 'done' || entry.state === 'failed') finish();
@@ -307,7 +314,14 @@ export class TextureStream {
 
   private pumpUntil(end: number): void {
     do {
+      // A continuous stream of paintings must not starve scene surfaces.
+      if (this.uploads.length && (this.consecutivePaintings >= 3 || this.uploads.some(e => e.priority < 0))) {
+        this.uploadNext();
+        if (this.entered) return;
+        continue;
+      }
       const painting = this.paintings.shift();
+      if (painting) this.consecutivePaintings++;
       const next = painting ?? (this.uploads.length === 0 ? this.single.shift() : undefined);
       if (next) {
         this.renderer?.initTexture(next.tex);
@@ -346,6 +360,7 @@ export class TextureStream {
   }
 
   private uploadNext(): void {
+    this.consecutivePaintings = 0;
     {
       this.uploads.sort((a, b) => a.priority - b.priority);
       const entry = this.uploads.shift()!;
@@ -402,6 +417,7 @@ export class TextureStream {
       pending.reject(previous.signal.reason);
     }
     this.uploadMs = 0;
+    this.consecutivePaintings = 0;
     this.entered = false;
     this.maxPriority = 1;
     this.entries.clear();
