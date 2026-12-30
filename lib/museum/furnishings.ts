@@ -164,17 +164,14 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
     plCtx.fillRect(fx, fy, 1.5 + pRand() * 3.5, 1 + pRand() * 2);
   }
   const plImg = plCtx.getImageData(0, 0, 512, 512).data;
-  const plNCan = document.createElement('canvas');
-  plNCan.width = plNCan.height = 512;
-  const plNCtx = plNCan.getContext('2d')!;
-  const plNImg = plNCtx.createImageData(512, 512);
+  const plNImg = plCtx.createImageData(512, 512);
   const plND = plNImg.data;
   const sPl = (x: number, y: number) => plImg[((y & 511) * 512 + (x & 511)) * 4] / 255;
   for (let y = 0; y < 512; y++) {
     for (let x = 0; x < 512; x++) {
       const gx = (sPl(x + 1, y) - sPl(x - 1, y)) * 2.8;
       const gy = (sPl(x, y + 1) - sPl(x, y - 1)) * 2.8;
-      const inv = 1 / Math.hypot(gx, gy, 1);
+      const inv = 1 / Math.sqrt(gx * gx + gy * gy + 1);
       const idx = (y * 512 + x) * 4;
       plND[idx] = Math.round((-gx * inv * 0.5 + 0.5) * 255);
       plND[idx + 1] = Math.round((-gy * inv * 0.5 + 0.5) * 255);
@@ -182,12 +179,13 @@ export function createMuseumFurnishings(mats: MaterialLibrary): FurnishingsSyste
       plND[idx + 3] = 255;
     }
   }
-  plNCtx.putImageData(plNImg, 0, 0);
   const plinthTex = track(new THREE.CanvasTexture(plCan));
   plinthTex.colorSpace = THREE.SRGBColorSpace;
   plinthTex.wrapS = plinthTex.wrapT = THREE.RepeatWrapping;
   plinthTex.anisotropy = 4;
-  const plinthNorm = track(new THREE.CanvasTexture(plNCan));
+  // ImageData can be uploaded directly with the same orientation as the colour canvas.
+  const plinthNorm = track(new THREE.Texture(plNImg));
+  plinthNorm.needsUpdate = true;
   plinthNorm.wrapS = plinthNorm.wrapT = THREE.RepeatWrapping;
   plinthNorm.anisotropy = 4;
   const darkPlinthMat = track(new THREE.MeshStandardMaterial({
