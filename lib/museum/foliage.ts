@@ -135,14 +135,13 @@ export function createBotanicalSprigTexture(species: 'olive' | 'birch'): THREE.C
  * Generates a tapered organic curved branch tube BufferGeometry between control points.
  */
 function buildTaperedTube(
-  points: THREE.Vector3[],
+  curve: THREE.CatmullRomCurve3,
   rStart: number,
   rEnd: number,
   tubularSegs: number,
   radialSegs: number,
   uvRepeatY = 1,
 ): THREE.BufferGeometry {
-  const curve = new THREE.CatmullRomCurve3(points);
   const frames = curve.computeFrenetFrames(tubularSegs, false);
   const positions: number[] = [];
   const normals: number[] = [];
@@ -224,7 +223,7 @@ export function buildSculpturalTree(opts: TreeOptions) {
     new THREE.Vector3((rand() - 0.5) * 0.32, forkY * 0.72, (rand() - 0.5) * 0.32),
     new THREE.Vector3((rand() - 0.5) * 0.2, forkY, (rand() - 0.5) * 0.2),
   ];
-  woodParts.push(buildTaperedTube(trunkPts, trunkR, trunkR * 0.62, 12, 12, 2.5));
+  woodParts.push(buildTaperedTube(new THREE.CatmullRomCurve3(trunkPts), trunkR, trunkR * 0.62, 12, 12, 2.5));
 
   // Exposed organic root flares seated softly in soil (never shark fins overlapping pond curb!)
   const rootCount = species === 'olive' ? 4 : 3;
@@ -233,11 +232,11 @@ export function buildSculpturalTree(opts: TreeOptions) {
     const len = trunkR * (1.7 + rand() * 0.7);
     woodParts.push(
       buildTaperedTube(
-        [
+        new THREE.CatmullRomCurve3([
           new THREE.Vector3(Math.cos(a) * trunkR * 0.25, 0.28, Math.sin(a) * trunkR * 0.25),
           new THREE.Vector3(Math.cos(a) * len * 0.52, 0.08, Math.sin(a) * len * 0.52),
           new THREE.Vector3(Math.cos(a) * len, -0.06, Math.sin(a) * len),
-        ],
+        ]),
         trunkR * 0.42,
         trunkR * 0.14,
         7,
@@ -266,30 +265,33 @@ export function buildSculpturalTree(opts: TreeOptions) {
       .add(new THREE.Vector3((rand() - 0.5) * 0.5, 0.25 + rand() * 0.25, (rand() - 0.5) * 0.5));
 
     const pRadius = trunkR * (0.44 + rand() * 0.12);
-    woodParts.push(buildTaperedTube([forkOrigin.clone(), pMid, pEnd], pRadius, pRadius * 0.12, 12, 9, 2.0));
+    // Reuse the tube's cached arc lengths when placing each child branch.
+    const bough = new THREE.CatmullRomCurve3([forkOrigin, pMid, pEnd]);
+    woodParts.push(buildTaperedTube(bough, pRadius, pRadius * 0.12, 12, 9, 2.0));
 
     // Secondary limbs radiating from mid & end of each primary bough
-    const secCount = species === 'olive' ? 4 : 4;
+    const secCount = 4;
     for (let j = 0; j < secCount; j++) {
       const startT = 0.4 + (j / secCount) * 0.58;
-      const secOrigin = new THREE.CatmullRomCurve3([forkOrigin, pMid, pEnd]).getPointAt(Math.min(0.99, startT));
+      const secOrigin = bough.getPointAt(Math.min(0.99, startT));
       const yaw = baseAngle + (j % 2 === 0 ? 1 : -1) * (0.45 + rand() * 0.65);
       const elev = 0.25 + rand() * 0.68;
       const sDir = new THREE.Vector3(Math.cos(yaw) * Math.cos(elev), Math.sin(elev), Math.sin(yaw) * Math.cos(elev)).normalize();
       const sLen = len * (0.42 + rand() * 0.24);
       const sMid = secOrigin.clone().addScaledVector(sDir, sLen * 0.5).add(new THREE.Vector3(0, 0.18, 0));
       const sEnd = secOrigin.clone().addScaledVector(sDir, sLen).add(new THREE.Vector3((rand() - 0.5) * 0.25, 0.1, (rand() - 0.5) * 0.25));
-      woodParts.push(buildTaperedTube([secOrigin, sMid, sEnd], pRadius * 0.4, 0.007, 7, 6, 1.2));
+      const limb = new THREE.CatmullRomCurve3([secOrigin, sMid, sEnd]);
+      woodParts.push(buildTaperedTube(limb, pRadius * 0.4, 0.007, 7, 6, 1.2));
 
       // Tertiary twigs bearing dense airy leaf sprigs
       for (let k = 0; k < 3; k++) {
-        const twOrigin = new THREE.CatmullRomCurve3([secOrigin, sMid, sEnd]).getPointAt(0.45 + k * 0.27);
+        const twOrigin = limb.getPointAt(0.45 + k * 0.27);
         const tYaw = yaw + (rand() - 0.5) * 1.4;
         const tElev = 0.05 + rand() * 0.72;
         const tDir = new THREE.Vector3(Math.cos(tYaw) * Math.cos(tElev), Math.sin(tElev), Math.sin(tYaw) * Math.cos(tElev)).normalize();
         const tLen = 0.55 + rand() * 0.42;
         const tEnd = twOrigin.clone().addScaledVector(tDir, tLen);
-        woodParts.push(buildTaperedTube([twOrigin, tEnd], pRadius * 0.16, 0.009, 3, 4, 0.8));
+        woodParts.push(buildTaperedTube(new THREE.CatmullRomCurve3([twOrigin, tEnd]), pRadius * 0.16, 0.009, 3, 4, 0.8));
         canopyTips.push({ pos: tEnd, dir: tDir, radius: species === 'olive' ? 0.85 : 0.72 });
       }
       // Extra mid-limb foliage cluster for Silver Birch so upper white forks feel naturally lush
