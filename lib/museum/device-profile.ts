@@ -228,8 +228,11 @@ export function detectDevicePreset(hints: DeviceHints): QualityPreset {
   // Small integrated GPUs and CPU renderers cannot sustain the depth/temporal pipeline.
   const lowMemory = (hints.deviceMemory ?? Infinity) <= 4;
   const fewCores = (hints.hardwareConcurrency ?? Infinity) <= 4;
-  if ((lowMemory && fewCores) || /SwiftShader|llvmpipe|Intel.*(?:UHD|HD) Graphics|Microsoft Basic Render/i.test(gpu)
+  if ((lowMemory && fewCores) || /SwiftShader|llvmpipe|Intel.*(?:(?:UHD|HD) Graphics|RPL-[UP]|Raptor Lake-[UP])|Microsoft Basic Render/i.test(gpu)
     || (MID_RANGE_GPU_RE.test(gpu) && (lowMemory || fewCores))) return 'mobile';
+
+  // A Linux browser may withhold the renderer name despite reporting all eight threads.
+  if (/Linux/i.test(ua) && (!gpu || /^(WebKit WebGL|Mozilla)$/i.test(gpu)) && (hints.hardwareConcurrency ?? Infinity) <= 8) return 'standard';
 
   if (HIGH_END_GPU_RE.test(gpu)) {
     return 'high';

@@ -76,6 +76,7 @@ export interface LightingSystem {
   setResolutionScale: (scale: number) => void;
   render: () => void;
   warmHiddenShaders: () => void;
+  loadReflections: () => Promise<void>;
   /** Link the programs needed for the first view before opening the gallery. */
   precompile: (onProgress?: (fraction: number) => void) => Promise<void>;
   /** Draws the surroundings of a place once, very small: graphics drivers finish shaders and uploads only at the first draw. */
@@ -352,7 +353,6 @@ export function createLightingSystem(
   renderer.shadowMap.needsUpdate = true;
 
   const pmrem = new THREE.PMREMGenerator(renderer);
-  pmrem.compileEquirectangularShader();
   let envRT = buildMoodPMREM(pmrem, 'morning');
   let hdriRT: THREE.WebGLRenderTarget | null = null;
   let hdriReady = false;
@@ -369,20 +369,27 @@ export function createLightingSystem(
     if (upgradeMaterialToAAA(m, microMaps)) upgradedMaterials++;
   });
 
-  // Stream REAL CC0 2K Alpine HDRI for physically accurate reflections across ALL moods (morning, golden & evening!)
+  // The procedural sky already lights the entrance. Compact devices can fetch
+  // the photographic reflection map after the first interactive frame.
   let disposed = false;
-  const environmentReady = loadCompactHDR(assetUrl('/tex/alps.webp')).then(
-    (hdrTex) => {
-      if (disposed) return hdrTex.dispose();
-      hdriRT = pmrem.fromEquirectangular(hdrTex);
-      hdrTex.dispose();
-      hdriReady = true;
-      scene.environment = hdriRT.texture;
-      arch.forceReflectorsRefresh?.();
-    refreshRoomPictures();
-    },
-    () => {}, // keep the procedural mood environment
-  );
+  let reflections: Promise<void> | undefined;
+  const loadReflections = () => {
+    if (reflections) return reflections;
+    pmrem.compileEquirectangularShader();
+    reflections = loadCompactHDR(assetUrl('/tex/alps.webp')).then((hdrTex) => {
+      try {
+        if (disposed) return;
+        hdriRT = pmrem.fromEquirectangular(hdrTex);
+        hdriReady = true;
+        scene.environment = hdriRT.texture;
+        arch.forceReflectorsRefresh?.();
+        refreshRoomPictures();
+      } finally {
+        hdrTex.dispose();
+      }
+    }).catch(() => { /* Keep the procedural sky. */ });
+    return reflections;
+  };
 
   const hemi = new THREE.HemisphereLight('#c8dcef', '#5e4f3c', 0.34);
   scene.add(hemi);
@@ -1050,6 +1057,7 @@ export function createLightingSystem(
       renderer.setRenderTarget(before);
       renderer.shadowMap.needsUpdate = shadows;
     },
+    loadReflections,
     warmHiddenShaders: () => {
       if (disposed || !hidden.length) return;
       batch.objects.push(...hidden.splice(-32));
@@ -1058,13 +1066,16 @@ export function createLightingSystem(
     precompile: async (onProgress) => {
       // The procedural environment and the HDR use identical shader variants.
       const compact = currentPreset === 'mobile' || currentPreset === 'standard';
-      if (!compact) await environmentReady;
+      if (!compact) await loadReflections();
       if (disposed) return;
       const lit = secondaryFillLights[0].visible;
-      const plan = compact ? entranceShaders(scene) : null;
+      if (compact) {
+        updateSceneMatrices(scene, true);
+        camera.updateMatrixWorld();
+      }
+      const plan = compact ? entranceShaders(scene, camera) : null;
       hidden = plan?.later ?? [];
       await compileScene(onProgress, undefined, plan?.entrance);
-      if (currentPreset === 'standard') await environmentReady;
       compiledFor.add(lit);
       sceneCompiled = true;
       onProgress?.(1);

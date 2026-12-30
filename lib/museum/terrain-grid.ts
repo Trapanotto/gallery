@@ -27,7 +27,7 @@ export function raiseIsland(data: Float32Array, n: number) {
 }
 
 /** Grid that is about 2 m wide at the museum and coarser towards the border. */
-export function terrainGeometry(field: { at: (x: number, z: number) => number }, n: number): THREE.BufferGeometry {
+export function fillTerrainPositions(field: { at: (x: number, z: number) => number }, n: number, pos: Float32Array) {
   const cx = 0;
   const cz = -60;
   const warp = (t: number, center: number, lo: number, hi: number) => {
@@ -39,7 +39,6 @@ export function terrainGeometry(field: { at: (x: number, z: number) => number },
   // Retain double precision until height sampling, as in the navigation grid.
   const columns = new Float64Array(n + 1);
   for (let i = 0; i <= n; i++) columns[i] = warp(i / n, cx, X0, X0 + SIZE);
-  const pos = new Float32Array((n + 1) * (n + 1) * 3);
   for (let j = 0, k = 0; j <= n; j++) {
     const z = warp(j / n, cz, Z0, Z0 + SIZE);
     for (let i = 0; i <= n; i++, k += 3) {
@@ -49,6 +48,11 @@ export function terrainGeometry(field: { at: (x: number, z: number) => number },
       pos[k + 2] = z;
     }
   }
+}
+
+export function terrainGeometry(field: { at: (x: number, z: number) => number }, n: number): THREE.BufferGeometry {
+  const pos = new Float32Array((n + 1) * (n + 1) * 3);
+  fillTerrainPositions(field, n, pos);
   // Reserve 0xffff for primitive restart in WebGL 2.
   const Index = (n + 1) ** 2 <= 65535 ? Uint16Array : Uint32Array;
   const idx = new Index(n * n * 6);

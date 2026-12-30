@@ -11,14 +11,20 @@ export class ShaderBatch extends THREE.Group {
   }
 }
 
-export function entranceShaders(scene: THREE.Scene) {
+export function entranceShaders(scene: THREE.Scene, camera?: THREE.Camera) {
+  // The first camera faces the hall. Leave the geometry behind it for later.
+  const view = camera && new THREE.Frustum().setFromProjectionMatrix(
+    new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+  );
   const entrance = new ShaderBatch();
   const later: THREE.Object3D[] = [];
   function collect(object: THREE.Object3D, visible: boolean) {
     visible = visible && object.visible;
     if (object instanceof THREE.Mesh || object instanceof THREE.Points ||
         object instanceof THREE.Line || object instanceof THREE.Sprite) {
-      (visible ? entrance.objects : later).push(object);
+      const needed = visible && (!view || !object.frustumCulled ||
+        (object instanceof THREE.Sprite ? view.intersectsSprite(object) : view.intersectsObject(object)));
+      (needed ? entrance.objects : later).push(object);
     }
     for (const child of object.children) collect(child, visible);
   }

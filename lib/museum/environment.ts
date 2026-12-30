@@ -50,6 +50,7 @@ export interface EnvironmentSystem {
   updateVisibility: (camX: number, camZ: number, camY?: number) => void;
   /** Fires once the forest stands, so shadows can be redrawn. */
   onPlanted: (cb: () => void) => void;
+  refineTerrain: () => Promise<void>;
   forceLakeReflectorRefresh: () => void;
   update: (time: number) => void;
   dispose: () => void;
@@ -2021,6 +2022,7 @@ export function createAlpineEnvironment(field: HeightField, compact: boolean): E
     group,
     lake,
     onPlanted: landscape.onPlanted,
+    refineTerrain: landscape.refineTerrain,
     interactables,
     setCallbacks: (cbs) => {
       if (cbs.onSfx) onEnvSfx = cbs.onSfx;

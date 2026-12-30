@@ -75,10 +75,16 @@ with sync_playwright() as p:
     page.add_init_script("""{
       const original = window.fetch;
       window.heightAttempts = 0;
+      const hold = new Promise(resolve => { window.releaseMountains = resolve; });
       window.fetch = async function(input, ...options) {
-        if (String(input).endsWith('/landscape/height-delta.webp') && ++window.heightAttempts === 1) {
+        if (String(input).endsWith('/landscape/height-entry.webp') && ++window.heightAttempts === 1) {
           await new Promise(resolve => setTimeout(resolve, 600));
           throw new TypeError('Failed to fetch');
+        }
+        if (String(input).endsWith('/tex/alps.webp')) window.requestedReflections = performance.now();
+        if (String(input).endsWith('/landscape/height-delta.webp')) {
+          window.requestedMountains = performance.now();
+          await hold;
         }
         return original.call(this, input, ...options);
       };
@@ -97,6 +103,10 @@ with sync_playwright() as p:
         r => r.name.includes('/assets/desktop-effects-'))""")
     entry.tap(timeout=300000)
     page.locator(".analog-stick").nth(1).wait_for()
+    page.wait_for_function("window.requestedMountains > 0")
+    assert page.evaluate("""Math.min(window.requestedMountains, window.requestedReflections) > performance.getEntriesByName('gallery:startup')[0].startTime +
+        performance.getEntriesByName('gallery:startup')[0].duration""")
+    assert page.evaluate("window.__MUSEUM_DEBUG__.getStats().entered")
     print("PASS: WebGL fallback, 200 works, full image, retry and entry", flush=True)
     assert page.evaluate("document.pointerLockElement === null")
 
@@ -150,6 +160,9 @@ with sync_playwright() as p:
         return s.pos[2] < 20.98 && Math.abs(s.yaw) > 0.01;
     }""")
     touch("touchEnd", [])
+    page.evaluate("window.releaseMountains()")
+    page.wait_for_function("performance.getEntriesByName('gallery:terrain-refined').length === 1")
+    print("PASS: real 3D entry precedes distant terrain, which updates in place")
     page.evaluate("window.requestAnimationFrame=()=>0")
     page.evaluate("""() => {
         const d = window.__MUSEUM_DEBUG__, start = d.getStats();

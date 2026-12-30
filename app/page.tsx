@@ -713,6 +713,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
     let lighting: ReturnType<typeof createLightingSystem> | null = null;
     let shadersReady = false;
     let entranceReadyAt = Infinity;
+    let exteriorPending = true;
     let depot: Depot | null = null;
     let cabinetRoom: Cabinet | null = null;
     let liftBusy = false;
@@ -862,7 +863,8 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
       }
     };
     // Mobile signs can use fallback fonts even if a remote font server stalls.
-    const fontsReady = detectedQuality === 'mobile' ? Promise.resolve() : museumFonts();
+    const compact = detectedQuality === 'mobile' || detectedQuality === 'standard';
+    const fontsReady = compact ? Promise.resolve() : museumFonts();
     textures.reset();
     void loadArtManifest().catch(() => {}); // awaited again when building the exhibition
     // Keep the first attempt so a late network failure gets the same single retry as an early one.
@@ -885,7 +887,6 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
         await yieldUI();
         if (disposed) return;
         await fontsReady; // signs and labels are painted once
-        const compact = detectedQuality === 'mobile' || detectedQuality === 'standard';
         const preloaded = await initialHeight;
         if (disposed) return;
         const heightField = preloaded ?? await loadHeightField();
@@ -1016,7 +1017,7 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
           performance.measure('gallery:shader-precompile', { start: compileStart });
         });
         const textureDeadline = performance.now() + 12000;
-        while (!mobile && !disposed && textures.progress() < 1 && performance.now() < textureDeadline) {
+        while (!compact && !disposed && textures.progress() < 1 && performance.now() < textureDeadline) {
           showShare();
           await new Promise((r) => setTimeout(r, 30));
         }
@@ -2155,6 +2156,15 @@ function MuseumScene({ setError }: { setError: (message: string) => void }) {
       }
       artworksSys?.updateAnimations(st.simTime);
       const visiting = st.entered || st.manualCam;
+      if (exteriorPending && env && now - entranceReadyAt > 150) {
+        exteriorPending = false;
+        void lighting?.loadReflections();
+        void env.refineTerrain().then(() => {
+          if (disposed) return;
+          env?.forceLakeReflectorRefresh();
+          lighting?.resetTemporalHistory();
+        });
+      }
       if (shadersReady && !visiting && now - entranceReadyAt > 100) lighting?.warmHiddenShaders();
       if (shadersReady && lighting && !isBelow(camera.position.y) && (visiting || now - entranceReadyAt > 500)) {
         updateModels(camera, lighting.prepareModel);

@@ -1,6 +1,6 @@
-import { decodeHeightRGBA } from './height-codec.ts';
+import { decodeHeightRGBA, ENTRY_SIZE, expandEntryHeights } from './height-codec.ts';
 import * as THREE from 'three';
-import { raiseIsland, terrainGeometry } from './terrain-grid.ts';
+import { raiseIsland, fillTerrainPositions, terrainGeometry } from './terrain-grid.ts';
 import { assetUrl } from '../assets.ts';
 import type { LightingMood, QualityPreset, WeatherMode } from './architecture-spec.ts';
 import {
@@ -37,12 +37,13 @@ function readPixels(bitmap: ImageBitmap, size: number): Uint8ClampedArray {
   return ctx.getImageData(0, 0, size, size).data;
 }
 
-let heights: Promise<HeightField> | null = null;
 /** 16-bit height differences packed into the red and green channel of a lossless image. */
-export function loadHeightField(): Promise<HeightField> {
-  return (heights ??= pixels('/landscape/height-delta.webp', HEIGHT_PX).then((px) => {
+export function loadHeightField(full = false): Promise<HeightField> {
+  const size = full ? HEIGHT_PX : ENTRY_SIZE;
+  return pixels(full ? '/landscape/height-delta.webp' : '/landscape/height-entry.webp', size).then((px) => {
     const n = HEIGHT_PX;
-    const data = decodeHeightRGBA(px, n);
+    const decoded = decodeHeightRGBA(px, size);
+    const data = full ? decoded : expandEntryHeights(decoded);
     raiseIsland(data, n);
     const at = (x: number, z: number) => {
       const fx = Math.min(n - 1.001, Math.max(0, ((x - X0) / SIZE) * n - 0.5));
@@ -53,7 +54,7 @@ export function loadHeightField(): Promise<HeightField> {
       return (data[i] * (1 - u) + data[i + 1] * u) * (1 - v) + (data[i + n] * (1 - u) + data[i + n + 1] * u) * v;
     };
     return { data, at };
-  }).catch((e) => { heights = null; throw e; }));
+  });
 }
 
 /** Meadow colour is shared by the ground and the blades standing on it. */
@@ -433,6 +434,7 @@ export interface Landscape {
   update: (time: number) => void;
   /** Called once the forest has been planted, so shadows can be redrawn. */
   onPlanted: (cb: () => void) => void;
+  refineTerrain: () => Promise<void>;
   /** World-space positions of far-shore hamlet buildings (chalets, chapel, boathouse, barns). */
   sites: Array<[number, number, number]>;
   dispose: () => void;
@@ -945,7 +947,24 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
     applyDensity();
     listeners.forEach((cb) => cb());
   };
-  plantForest().catch((e) => console.warn('forest unavailable', e));
+  // Upgrade the actual terrain in place. The navigation closure, lake texture
+  // and ground mesh keep their identities, including during an active walk.
+  const refineTerrain = async () => {
+    const full = await loadHeightField(true).catch(() => null);
+    if (disposed) return;
+    if (full) {
+      field.data.set(full.data);
+      const position = ground.geometry.getAttribute('position') as THREE.BufferAttribute;
+      fillTerrainPositions(field, compact ? 200 : 340, position.array as Float32Array);
+      position.needsUpdate = true;
+      ground.geometry.boundingSphere = null;
+      for (let i = 0; i < half.length; i++) half[i] = THREE.DataUtils.toHalfFloat(field.data[i]);
+      heightTexture.needsUpdate = true;
+      performance.mark('gallery:terrain-refined');
+    }
+    // A missing mountain tile must never block the tour or the trees.
+    plantForest().catch((e) => console.warn('forest unavailable', e));
+  };
 
   return {
     group,
@@ -964,6 +983,7 @@ export function createLandscape({ field, compact, potted }: LandscapeOptions): L
     },
     setQualityTier: (preset) => { density = DENSITY[preset]; applyDensity(); },
     update: (time) => { outdoor.uTime.value = time; },
+    refineTerrain,
     onPlanted: (cb) => { if (planted) cb(); else listeners.push(cb); },
     sites: hamlet.sites,
     dispose: () => {

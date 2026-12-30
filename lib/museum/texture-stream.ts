@@ -145,7 +145,7 @@ export class TextureStream {
     this.quality = quality;
     this.mobile = quality === 'mobile';
     // The entrance uses swatches until its surfaces arrive. Terrain can follow the first frame.
-    this.maxPriority = this.mobile ? 0 : 1;
+    this.maxPriority = this.mobile || quality === 'standard' ? 0 : 1;
     this.renderer = renderer;
     this.compact = this.mobile || quality === 'standard';
     this.maxAnisotropy = Math.min(maxAnisotropy, renderer.capabilities.getMaxAnisotropy());
