@@ -11,6 +11,7 @@ import type { InteractiveTarget } from './sanctuary.ts';
 import type { SoundEffectKind } from './audio.ts';
 import { textures } from './texture-stream.ts';
 import { loadGLB, prepareModel, queueModel } from './ph-models.ts';
+import { createPaintingPriority } from './painting-priority.ts';
 import { mergeStatic } from './merge-static.ts';
 import { isOutsideBuilding } from './navigation.ts';
 
@@ -687,8 +688,7 @@ export async function buildArtworksAndSculptures(
   let artDirty = true;
   const lastStreamPos = new THREE.Vector3(1e5, 0, 0);
   let lastStreamYaw = 0;
-  const candidates = paintings.map((mp) => ({ mp, dist: 0, rank: 0, facing: 0, visible: false }));
-  const loadedFull: Array<{ mp: MountedPainting; dist: number }> = [];
+  const priority = createPaintingPriority(paintings);
 
   const loadTextureForPainting = (mp: MountedPainting, target: 'thumb' | 'full') => {
     const key = `${mp.art.id}:${target}`;
@@ -740,14 +740,8 @@ export async function buildArtworksAndSculptures(
   let lastUpdateMs = 0;
   const evictFarthestFull = () => {
     if (fullCount < maxFullCached) return;
-    loadedFull.length = 0;
-    for (let i = 0; i < candidates.length; i++) {
-      const c = candidates[i];
-      if (c.mp.loadedLevel === 'full') loadedFull.push({ mp: c.mp, dist: c.dist });
-    }
-    loadedFull.sort((a, b) => b.dist - a.dist);
     // A full budget must not keep the paintings in front of the visitor soft
-    for (const { mp, dist } of loadedFull) {
+    for (const { mp, dist } of priority.farthestFull()) {
       if (fullCount < maxFullCached || dist < fullResDist) break;
       mp.loadedLevel = 'none';
       fullCount = Math.max(0, fullCount - 1);
@@ -769,43 +763,25 @@ export async function buildArtworksAndSculptures(
     lastStreamPos.copy(playerPos);
     lastStreamYaw = yaw;
     artDirty = false;
-    // Sort paintings by distance to visitor; prioritize full-res nearby, thumbs everywhere else
-    const sinY = -Math.sin(yaw);
-    const cosY = -Math.cos(yaw);
-    for (let i = 0; i < candidates.length; i++) {
-      const c = candidates[i];
-      const pos = c.mp.slot.position;
-      const dx = pos[0] - playerPos.x;
-      const dy = pos[1] - playerPos.y;
-      const dz = pos[2] - playerPos.z;
-      const dist = Math.hypot(dx, dy * 1.8, dz);
-      // What the visitor is looking at comes first
-      const facing = (sinY * dx + cosY * dz) / Math.max(0.5, Math.hypot(dx, dz));
-      // Match portal and wing culling. Keep the nearest images warm around corners.
-      c.visible = !!c.mp.mesh.parent?.visible && (c.mp.mesh.visible || dist < 14);
-      c.dist = dist;
-      c.facing = facing;
-      c.rank = c.visible ? dist * (facing > 0.55 ? 1 : facing > 0 ? 1.7 : 3) : Infinity;
-    }
-    candidates.sort((a, b) => a.rank - b.rank);
+    priority.update(playerPos, yaw, thumbDist);
+    const candidates = priority.nearby;
 
     // Reserve a slot for close-up detail before fetching the rest of a large room.
-    for (const { mp, dist, visible, facing } of candidates) {
-      if (!visible || inFlight >= maxConcurrent) break;
+    for (const { mp, dist, facing } of candidates) {
+      if (inFlight >= maxConcurrent) break;
       if (dist < fullResDist && facing > 0.25 && mp.loadedLevel === 'thumb') {
         loadTextureForPainting(mp, 'full');
         break;
       }
     }
     // Every picture of the room gets its small file before distant rooms.
-    for (const { mp, dist, visible } of candidates) {
-      if (!visible || inFlight >= maxConcurrent) break;
+    for (const { mp, dist } of candidates) {
+      if (inFlight >= maxConcurrent) break;
       if (dist < Math.min(34, thumbDist) && mp.loadedLevel === 'none') loadTextureForPainting(mp, 'thumb');
     }
     for (let idx = 0; idx < candidates.length; idx++) {
       const { mp, dist, facing } = candidates[idx];
-      if (!candidates[idx].visible || inFlight >= maxConcurrent) break;
-      if (dist > thumbDist) continue;
+      if (inFlight >= maxConcurrent) break;
       if (mp.loadedLevel === 'none') {
         // The small file first, always: near paintings must not wait as smears for the large one
         loadTextureForPainting(mp, 'thumb');
@@ -818,7 +794,7 @@ export async function buildArtworksAndSculptures(
     }
     evictFarthestFull();
     // Give back the memory of rooms left behind
-    for (const { mp, dist } of candidates) {
+    for (const { mp, dist } of priority.loaded) {
       if (dist < thumbDist * 1.2 || mp.loadedLevel === 'none') continue;
       if (mp.loadedLevel === 'full') fullCount--;
       else thumbsCount--;
