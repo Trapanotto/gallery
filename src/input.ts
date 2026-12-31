@@ -13,7 +13,8 @@ export class Input {
     el.addEventListener('wheel', e => { e.preventDefault(); h.zoom(Math.exp(e.deltaY * (e.deltaMode ? 0.03 : 0.0012))); }, { passive: false });
     for (const n of ['gesturestart', 'contextmenu']) el.addEventListener(n, e => e.preventDefault());
     addEventListener('keydown', e => {
-      if (e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof HTMLElement && e.target.closest('input,dialog,#panel,button'))) { if (e.key === 'Escape') h.key('Escape'); return; }
+      const at = e.target instanceof HTMLElement ? e.target : null, press = e.key === 'Enter' || e.key === ' ';
+      if (e.ctrlKey || e.metaKey || e.altKey || at?.closest('input,dialog,#panel') || (press && at?.closest('button'))) { if (e.key === 'Escape') h.key('Escape'); return; }
       if (h.key(e.key)) { e.preventDefault(); return; }
       const k = map(e.code); if (k) { this.keys.add(k); h.start(); e.preventDefault(); }
       this.run = e.shiftKey;
