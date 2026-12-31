@@ -207,7 +207,7 @@ export interface DeviceHints {
 }
 
 const MOBILE_UA_RE = /Android|iPhone|iPad|iPod|Mobile/i;
-const MOBILE_GPU_RE = /Apple GPU|Adreno|Mali|PowerVR|Immortalis|Xclipse/i;
+const MOBILE_GPU_RE = /Adreno|Mali|PowerVR|Immortalis|Xclipse/i;
 const HIGH_END_GPU_RE = /RTX|RX [6789]|RX 5[67]|GTX 16|GTX 20|Radeon Pro|Apple M[2-9] (Pro|Max|Ultra)|Arc A7/i;
 const MID_RANGE_GPU_RE = /Intel|UHD|Iris|Vega|MX[0-9]|SwiftShader/i;
 
@@ -220,6 +220,7 @@ export function detectDevicePreset(hints: DeviceHints): QualityPreset {
     MOBILE_UA_RE.test(ua) ||
     (Boolean(hints.isCoarsePointer) && minDim <= 900) ||
     (Boolean(hints.isCoarsePointer) && /Macintosh/i.test(ua) && (hints.maxTouchPoints ?? 0) > 1) ||
+    (/Apple GPU/i.test(gpu) && (hints.maxTouchPoints ?? 1) > 0) ||
     MOBILE_GPU_RE.test(gpu)
   ) {
     return 'mobile';
@@ -234,7 +235,7 @@ export function detectDevicePreset(hints: DeviceHints): QualityPreset {
   // A Linux browser may withhold the renderer name despite reporting all eight threads.
   if (/Linux/i.test(ua) && (!gpu || /^(WebKit WebGL|Mozilla)$/i.test(gpu)) && (hints.hardwareConcurrency ?? Infinity) <= 8) return 'standard';
 
-  if (HIGH_END_GPU_RE.test(gpu)) {
+  if (HIGH_END_GPU_RE.test(gpu) && !lowMemory && !fewCores) {
     return 'high';
   }
 

@@ -130,6 +130,7 @@ export async function buildArtworksAndSculptures(
   mats: MaterialLibrary,
   onProgress?: (pct: number) => void,
   onGlbLoaded?: () => void,
+  tier: QualityPreset = 'high',
 ): Promise<ArtworksSystem> {
   const group = new THREE.Group();
   const helvetiaGroup = new THREE.Group();
@@ -149,7 +150,7 @@ export async function buildArtworksAndSculptures(
   const disposables: Array<{ dispose: () => void }> = [];
   const hitSphereMat = new THREE.MeshBasicMaterial({ visible: false });
   disposables.push(hitSphereMat);
-  const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const aniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
 
   const manifest = await loadArtManifest();
   /** Dissolves from the picture shown so far into the one that has just arrived. */
@@ -280,16 +281,17 @@ export async function buildArtworksAndSculptures(
     revealMat, darkRevealMat, shadowLightMat, shadowDarkMat, iesDarkMat,
   );
 
-  // Two sharp 2048×2048 placard texture atlases (100 placards each)
-  const atlasLightCan = document.createElement('canvas');
-  atlasLightCan.width = atlasLightCan.height = 2048;
-  const atlasLightCtx = atlasLightCan.getContext('2d')!;
-  atlasLightCtx.clearRect(0, 0, 2048, 2048);
-
-  const atlasDarkCan = document.createElement('canvas');
-  atlasDarkCan.width = atlasDarkCan.height = 2048;
-  const atlasDarkCtx = atlasDarkCan.getContext('2d')!;
-  atlasDarkCtx.clearRect(0, 0, 2048, 2048);
+  // Preserve cell UVs, but use a quarter of the backing pixels on mobile.
+  const atlasSize = tier === 'mobile' ? 1024 : 2048;
+  function labelSheet() {
+    const sheet = document.createElement('canvas');
+    sheet.width = sheet.height = atlasSize;
+    const ctx = sheet.getContext('2d')!;
+    ctx.scale(atlasSize / 2048, atlasSize / 2048);
+    return ctx;
+  }
+  const atlasLightCtx = labelSheet();
+  const atlasDarkCtx = labelSheet();
 
   let lightPlacardIdx = 0;
   let darkPlacardIdx = 0;
@@ -446,13 +448,13 @@ export async function buildArtworksAndSculptures(
     targetParent.add(mesh);
   };
 
-  const atlasLightTex = new THREE.CanvasTexture(atlasLightCan);
+  const atlasLightTex = new THREE.CanvasTexture(atlasLightCtx.canvas);
   atlasLightTex.colorSpace = THREE.SRGBColorSpace;
-  atlasLightTex.anisotropy = 8;
+  atlasLightTex.anisotropy = Math.min(aniso, TIER_PROFILES[tier].maxAnisotropy);
   atlasLightTex.needsUpdate = true;
-  const atlasDarkTex = new THREE.CanvasTexture(atlasDarkCan);
+  const atlasDarkTex = new THREE.CanvasTexture(atlasDarkCtx.canvas);
   atlasDarkTex.colorSpace = THREE.SRGBColorSpace;
-  atlasDarkTex.anisotropy = 8;
+  atlasDarkTex.anisotropy = Math.min(aniso, TIER_PROFILES[tier].maxAnisotropy);
   atlasDarkTex.needsUpdate = true;
   const placardLightMat = new THREE.MeshBasicMaterial({
     map: atlasLightTex, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,

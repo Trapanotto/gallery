@@ -33,7 +33,12 @@ pnpm build:pages
 
 ## Quellcode und Assets
 
-- `app/page.tsx`: Szene, Bewegung, Gemälde und Vorladen nach Sichtbarkeit und Entfernung.
+- `index.html` und `app/entrance.ts` zeigen das erste Werk und die 2D-Navigation. Der Browser behält diese Ansicht, bis der Besucher eintritt.
+- `vps-main.tsx` startet die parallelen Importe für Oberfläche und optionalen 3D-Rundgang. `app/mount.tsx` bindet React ein. Die direkte 2D-Ansicht lädt weder Three.js noch die 3D-Module.
+- `app/page.tsx` zeichnet die Oberfläche. `app/use-museum.ts` hält deren Zustand und die stabilen Verbindungen zur 3D-Szene.
+- `app/runtime.ts` verwaltet die Lebensdauer von WebGL, Eingaben, Szene und Streaming. `lib/museum/visitor.ts` und `movement.ts` enthalten den Simulationszustand und die Bewegung.
+- `lib/museum/frame-clock.ts`, `frame-budget.ts` und `device-profile.ts` steuern Pausen, adaptive Auflösung und Grafikstufen.
+- `vite.vps.config.ts` packt die beiden 64 × 64 grossen Tabellen für Flächenleuchten aus Three.js als 16-Bit-Gleitkommazahlen. `lib/museum/area-tables.ts` übergibt sie direkt an WebGL.
 - `lib/`: Architektur, Reflexionen, WC-Interaktionen und räumliches Geometrie-Batching.
 - `lib/museum/landscape.ts`, `water.ts`, `outdoor-shading.ts`: Gelände, Wald, Wiese, See und Himmel mit gemeinsamem Licht.
 - `lib/museum/texture-stream.ts`: wählt je nach Startprofil und Oberfläche 512-, 1K- oder 2K-Texturen und verteilt die Uploads über mehrere Frames.
@@ -105,7 +110,9 @@ Die Browsertests prüfen vor dem Eintritt weniger als 10 MB, maximal einen Abruf
 
 ### Mobilen Kaltstart prüfen
 
-Auf Touchgeräten mit grobem primärem Zeiger erscheint beim normalen Einstieg zuerst das verlinkte Vorschaubild von „The Last Dip“. Das Bild und der Link zur 2D-Sammlung funktionieren schon vor dem Start der Anwendung. Die 3D-Szene lädt automatisch weiter. Direkte Werklinks und der 2D-Modus überspringen diese Vorschau. In der mobilen Grafikstufe lassen sich die Räume betreten, sobald das erste 3D-Bild gerendert ist. Oberflächen, Landschaft und Umgebungslicht können danach noch sichtbar nachladen. Bei langsamen Schriftservern verwenden die 3D-Schilder Ersatzschriften.
+Beim normalen Einstieg erscheint auf allen Geräten zuerst „The Last Dip“. Werklink, Sprachwechsel und 2D-Zugang funktionieren schon vor dem Laden der Anwendungssoftware. Direkte Werklinks und der 2D-Modus überspringen das Titelbild. Die Seite verwendet lokale Systemschriften.
+
+Alle Grafikstufen bereiten zuerst die Shader im Blickfeld der Eingangskamera vor. Der Eintritt wird nach dem ersten gerenderten 3D-Bild freigegeben. Oberflächen, die detaillierte Landschaft, Reflexionen und Modelle können danach noch sichtbar nachladen. Während der Startseite ruht die Simulation. Bei aktivem Datensparmodus (`navigator.connection.saveData`) warten die zusätzlichen Landschafts- und Modellabrufe bis zum Eintritt.
 
 ```sh
 pnpm build:vps
@@ -114,7 +121,34 @@ pnpm build:vps
 
 Das Skript öffnet einen frischen Pixel-7-Kontext in Chromium mit 4 Mbit/s Download, 100 ms Latenz und gzip für Textdateien. `GALLERY_BUILD` und `BROWSER_CHANNEL` funktionieren wie bei der Streckenmessung. `previewMs` misst bis zum ersten Animationsframe nach dem Dekodieren der anklickbaren Vorschau. `ready3Dms` misst bis zum verfügbaren 3D-Eintrittsknopf. Die Bytewerte summieren HTML und abgeschlossene Abrufe vom selben Server. Laufende Downloads und externe Schriften sind ausgenommen. Die Messwerte beschreiben verschiedene Zeitpunkte und sind getrennt zu vergleichen.
 
-### Grafikbudget für kleine Geräte
+### Kaltstart im Vergleich zu `c081ade`
+
+Lokaler VPS-Build, Edge mit emuliertem Pixel 7 und den Netzbedingungen aus `tools/profile_startup.py`. Drei Kaltstarts je Version, abwechselnd auf demselben Rechner. Die Zeiten sind Mediane. Die Rechnerlast schwankte während der Messung.
+
+| Messpunkt | Vorher | Nach dem Umbau |
+|---|---:|---:|
+| Anklickbare Vorschau | 410 ms | 337 ms |
+| 3D-Eintritt | 6 088 ms | 4 368 ms |
+| Spannweite des 3D-Eintritts | 3 985–6 751 ms | 3 917–7 262 ms |
+| Bytes bis zum 3D-Eintritt | 797 671 | 754 638 |
+| Abgeschlossene Ressourcen ohne HTML | 21 | 24 |
+
+Die kleineren, parallel geladenen Module führen zu drei zusätzlichen Anfragen. Der Download bis zum Eintritt sank in diesen Läufen um 5,4 %. Die Messung umfasst das erste gezeichnete 3D-Bild. Das spätere Nachladen während des Besuchs und die Bildrate auf echten Mobilgeräten müssen separat beurteilt werden.
+
+### Rundgang nach dem Umbau
+
+Je ein Durchlauf von `tools/profile_gallery.py` pro Version in Edge. Die Werte zeigen die mittleren FPS je Abschnitt vor und nach dem Umbau. Der Server liefert die Dateien hier ohne Komprimierung und ohne künstliche Netzwerkdrosselung aus. Alle vier Profile liefen auf derselben Hardware mit wechselnder Auslastung.
+
+| Profil | Eingang | Lichthof | Terrasse | Vorplatz |
+|---|---:|---:|---:|---:|
+| Pixel 7 | 47,9 → 59,9 | 48,3 → 47,9 | 60,6 → 60,1 | 10,8 → 60,4 |
+| iPhone 13 | 54,8 → 39,7 | 50,5 → 49,1 | 60,1 → 60,0 | 60,0 → 59,9 |
+| Laptop | 47,2 → 38,7 | 38,6 → 25,5 | 58,1 → 57,9 | 49,9 → 59,3 |
+| Desktop | 24,4 → 25,3 | 21,5 → 21,8 | 41,9 → 37,3 | 29,6 → 35,9 |
+
+Die Einzelmessungen belegen keinen durchgängigen Gewinn bei der Bildrate. Am meisten Arbeit bleibt im Lichthof. Dort sank die interne Auflösung beim Laptop im letzten Lauf von 920 320 auf 763 075 Pixel. Der Desktop blieb während der Messung auf High-End. Alle vier Profile luden die erwarteten Modelle für Lichthof und Vorplatz.
+
+### Automatische Grafikqualität
 
 Die Automatik wählt „Mobil“ auch für Intel HD/UHD, Software-Rendering und Geräte mit höchstens vier gemeldeten logischen Kernen und höchstens 4 GB gemeldetem Speicher. Die Bildschirmauflösung für Bedienelemente und die Werkansicht bleibt erhalten. Die 3D-Szene verwendet folgende Obergrenzen.
 
@@ -122,14 +156,26 @@ Die Automatik wählt „Mobil“ auch für Intel HD/UHD, Software-Rendering und 
 |---|---:|---:|---:|
 | Mobil | 921 600 | 3 | 8 |
 | Mittel | 1 500 000 | 5 | 28 |
+| High-End | 8 294 400 | 8 | 120 |
+| Ultra | 9 437 184 | 14 | 200 |
 
-Beim Start begrenzt die Galerie die laufende Darstellung hinter dem Willkommensfenster auf zehn Bilder pro Sekunde. Während der Suche, im Grundriss, im Katalog und in der Werkansicht pausiert die 3D-Szene. Angefangene Textur-Uploads können abschliessen. Bei dauerhaft niedriger Bildrate senkt die Automatik zuerst die Auflösung. Eine manuell gewählte Stufe bleibt bestehen.
+Bei der Suche, im Grundriss, im Katalog und in der Werkansicht pausiert die Szene. Laufende Textur-Uploads können abschliessen. Beim Wechsel des Tabs verwirft die Automatik die unterbrochene Messung.
+
+- **Mobil** hält bei 30 FPS die Auflösung. Unter Last sinkt die interne Auflösung schrittweise bis auf 58 % je Achse. Unter 80 % entfallen die acht Zeichenaufrufe für Bloom. Die Schilder beider Flügel verwenden je 1024 × 1024 Pixel. Der Schieberegler in der Touch-Leiste öffnet die Qualitätsauswahl einschliesslich „Auto“.
+- **Mittel und High-End** reduzieren bei anhaltend niedriger Bildrate zuerst die Auflösung. Reicht das nicht aus, kann die Automatik eine Stufe zurückschalten. Die Auflösung steigt nach zwei stabilen Messfenstern wieder an.
+- **Ultra** wird auf Geräten mit High-End-Startprofil nach vier stabilen Messfenstern von je 2,5 Sekunden bei voller Auflösung aktiv. Jedes Fenster braucht mindestens 56 FPS und höchstens 4 % der Frames über 25 ms. Im Datensparmodus ist der automatische Aufstieg zu Ultra gesperrt. Ultra erhöht auf gewöhnlichen 1×-Displays die Abtastung auf 1,25× pro Achse und verwendet feinere Raumreflexionen, mehr Umgebungsverdeckung und höher aufgelöste Oberflächen. Bei zwei Fenstern unter 48 FPS kehrt die Automatik zu High-End zurück und wartet mindestens eine Minute mit dem nächsten Versuch.
+
+Die manuelle Stufenwahl setzt die Automatik aus. Auf dem Desktop wechselt die Schaltfläche durch die vier Stufen. Auf Touch-Geräten schaltet „Auto“ die Automatik wieder ein. Ein Neuladen startet auf allen Geräten mit Automatik.
+
+Für 3D-Modelle sind im Mobilprofil zwei gleichzeitige Ladevorgänge erlaubt, sonst drei. Sobald ein Platz frei wird, prüft die Warteschlange Position und Blickrichtung erneut. So kann sie auch zwischen zwei Bildern das nächste Modell anfordern und nach einem Ortswechsel die neue Umgebung bevorzugen.
 
 ### Mobile Dateien erneuern
 
-`node tools/build_mobile.mjs` erzeugt aus den Originalen die in `lib/museum/mobile-assets.json` festgelegten Modell- und Texturvarianten. Das Werkzeug ruft die im Skript versionierten Programme über `pnpm dlx` ab. Die abgeleiteten Dateien sind eingecheckt und werden beim Website-Build direkt übernommen. Die Auswahl der Dateien gilt für das beim Start erkannte Geräteprofil. Manuelle Grafikwechsel passen die Darstellung an, bereits geladene Modelle und Oberflächen bleiben erhalten.
+`node tools/build_mobile.mjs` erzeugt aus den Originalen die in `lib/museum/mobile-assets.json` festgelegten Modell- und Texturvarianten. Das Werkzeug ruft die im Skript versionierten Programme über `pnpm dlx` ab. Die abgeleiteten Dateien sind eingecheckt und werden beim Website-Build direkt übernommen. Das Startprofil bestimmt die Modellvarianten. Beim Hochstufen lädt der Texturstream höher aufgelöste Oberflächen nach und tauscht sie nach dem Dekodieren aus. Beim Herunterstufen bleiben bereits geladene Karten erhalten. Neue Abrufe berücksichtigen die reduzierte Stufe.
 
 Für die sechs Normalmaps beansprucht WebP bei 512 Pixeln Breite insgesamt 364 kB. Ein lokaler Vergleich mit Basis Universal 1.16.4 und den Optionen `-ktx2 -mipmap -linear -uastc` ergab 1,74 MB zuzüglich der Decoderdateien. WebP bleibt für diese Karten die kleinere Downloadvariante. Ein möglicher Vorteil komprimierter GPU-Texturen beim Grafikspeicher wurde nicht gemessen.
+
+## Frühere Messungen vor dem Umbau
 
 ### Lokaler Vergleich mit dem Stand nach Phase 2
 

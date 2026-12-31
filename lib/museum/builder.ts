@@ -2989,7 +2989,7 @@ export function buildMuseumArchitecture(mats: MaterialLibrary): BuiltArchitectur
     },
     setQualityTier: (preset: QualityPreset) => {
       const profile = TIER_PROFILES[preset];
-      const floorFace = preset === 'mobile' ? 128 : 256;
+      const floorFace = preset === 'mobile' ? 128 : preset === 'ultra' ? 384 : 256;
       floorReflEnabled = true;
       for (const fr of floorReflectors) {
         fr.mesh.visible = true;

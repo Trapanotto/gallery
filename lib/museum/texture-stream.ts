@@ -24,13 +24,15 @@ interface Entry {
   flipY: boolean;
   priority: number;
   bitmap?: ImageBitmap;
+  resolution?: number;
+  requested?: number;
   state: 'queued' | 'loading' | 'decoded' | 'done' | 'failed';
   onReady: Array<() => void>;
 }
 
 const NORMAL_FILL: [number, number, number] = [128, 128, 255];
 const MANIFEST = manifest as unknown as Record<string, { fill: [number, number, number]; large: boolean }>;
-// Surfaces around the entrance block the loading bar; everything else follows.
+// Surfaces around the entrance load first; everything else follows.
 const PRIORITY: Array<[RegExp, number]> = [
   [/^(travertine|valser_slab|micro|brushed)_/, 0],
   [/^(plaster_albedo|parquet_albedo|basalt_tile_|basalt_wall_|valser_mono_)/, 1],
@@ -149,15 +151,34 @@ export class TextureStream {
   }
 
   configure(renderer: THREE.WebGLRenderer, quality: QualityPreset, maxAnisotropy: number): void {
+    this.renderer = renderer;
+    this.maxPriority = 0;
+    this.started = false;
+    this.setQuality(quality, maxAnisotropy);
+  }
+
+  setQuality(quality: QualityPreset, maxAnisotropy: number): void {
     this.quality = quality;
     this.mobile = quality === 'mobile';
-    // The entrance uses swatches until its surfaces arrive. Terrain can follow the first frame.
-    this.maxPriority = this.mobile || quality === 'standard' ? 0 : 1;
-    this.renderer = renderer;
     this.compact = this.mobile || quality === 'standard';
-    this.maxAnisotropy = Math.min(maxAnisotropy, renderer.capabilities.getMaxAnisotropy());
-    this.concurrency = this.compact ? 4 : 8;
-    this.started = false;
+    this.maxAnisotropy = Math.min(maxAnisotropy, this.renderer?.capabilities.getMaxAnisotropy() ?? 1);
+    this.concurrency = this.entered ? (this.mobile ? 2 : 4) : (this.compact ? 4 : 6);
+    if (!this.started) return;
+    // Keep usable maps bound until the replacement has decoded. Never
+    // re-download smaller variants when the frame controller steps down.
+    for (const entry of this.entries.values()) this.queueUpgrade(entry);
+    this.schedule();
+  }
+
+  private resolution({ path, priority }: Entry): number {
+    if (path.startsWith('/')) return 0;
+    if ((this.compact && path.endsWith('_arm')) || (this.mobile && mobileAssets.textures.includes(path))) return 512;
+    const detailed = this.quality === 'ultra' || (this.quality === 'high' && (priority === 0 || path.endsWith('_albedo')));
+    return detailed && MANIFEST[path]?.large ? 2048 : 1024;
+  }
+
+  private queueUpgrade(entry: Entry) {
+    if (entry.state === 'done' && this.resolution(entry) > (entry.resolution ?? 0)) entry.state = 'queued';
   }
 
   /** `path` is relative to /tex/<size>/ and has no extension, or starts with "/" for a plain asset. */
@@ -206,8 +227,12 @@ export class TextureStream {
     while (this.loading < this.concurrency && this.uploads.length < this.concurrency) {
       let next: Entry | null = null;
       for (const e of this.entries.values()) {
-        if (e.priority > this.maxPriority) continue;
-        if (e.state === 'queued' && (!next || e.priority < next.priority)) next = e;
+        if (e.priority > this.maxPriority || e.state !== 'queued') continue;
+        if (e.resolution && this.resolution(e) <= e.resolution) {
+          this.finish(e, 'done');
+          continue;
+        }
+        if (!next || e.priority < next.priority) next = e;
       }
       if (!next) return;
       void this.fetchEntry(next);
@@ -219,10 +244,8 @@ export class TextureStream {
     const { signal } = this.controller;
     this.loading++;
     try {
-      const small = (this.compact && entry.path.endsWith('_arm')) || (this.mobile && mobileAssets.textures.includes(entry.path));
-      // Reserve 2K for close-up colour and entrance surfaces. Full art is unaffected.
-      const detail = this.quality === 'ultra' || (this.quality === 'high' && (entry.priority === 0 || entry.path.endsWith('_albedo')));
-      const size = small ? '512' : detail && MANIFEST[entry.path]?.large ? '2k' : '1k';
+      entry.requested = this.resolution(entry);
+      const size = entry.requested === 512 ? '512' : entry.requested === 2048 ? '2k' : '1k';
       const url = entry.path.startsWith('/') ? entry.path : `/tex/${size}/${entry.path}.webp`;
       const bitmap = await decode(url, entry.flipY, signal);
       if (signal.aborted) return bitmap.close();
@@ -232,7 +255,7 @@ export class TextureStream {
     } catch (error) {
       if (signal.aborted) return;
       console.warn(`texture ${entry.path} failed`, error);
-      this.finish(entry, 'failed');
+      this.finish(entry, entry.resolution ? 'done' : 'failed');
     } finally {
       if (!signal.aborted) {
         this.loading--;
@@ -251,7 +274,8 @@ export class TextureStream {
   async load(url: string, options: { srgb?: boolean; anisotropy?: number } = {}): Promise<THREE.Texture> {
     // Phones upload a plain <img>: ImageBitmaps that are closed right after the upload are not safe on every mobile GPU driver
     const { signal } = this.controller;
-    const job = this.compact ? decodeImage(url, signal) : decode(url, true, signal);
+    const compact = this.compact;
+    const job = compact ? decodeImage(url, signal) : decode(url, true, signal);
     const image = await within<HTMLImageElement | ImageBitmap>(30000, job, url).catch((error) => {
       void job.then((late) => { if ('close' in late) late.close(); }, () => {});
       throw error;
@@ -261,7 +285,7 @@ export class TextureStream {
       throw signal.reason;
     }
     const tex = new THREE.Texture(image as HTMLImageElement);
-    tex.flipY = this.compact;
+    tex.flipY = compact;
     tex.colorSpace = options.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     tex.anisotropy = Math.min(options.anisotropy ?? this.maxAnisotropy, this.maxAnisotropy);
     tex.needsUpdate = true;
@@ -335,7 +359,7 @@ export class TextureStream {
           const src = next.tex.source as { data: unknown; dataReady?: boolean };
           src.data = { width, height };
           src.dataReady = false;
-        } else if (painting && this.compact) {
+        } else if (painting) {
           // Out of memory leaves an unusable black texture; keep the placeholder instead. Asking makes the
           // page wait for the graphics process, so only the few large pictures are asked about
           const gl = (next.tex.image as HTMLImageElement).width > 800 ? this.renderer?.getContext() : undefined;
@@ -369,6 +393,8 @@ export class TextureStream {
       entry.users.forEach((t) => t.dispose());
       this.releasing = false;
       const source = entry.source.source;
+      if (entry.resolution) (source.data as ImageBitmap).close();
+      entry.resolution = entry.requested;
       source.data = entry.bitmap;
       source.needsUpdate = true;
       const uploaded = new Set<string>();
@@ -380,6 +406,7 @@ export class TextureStream {
       }
       entry.bitmap = undefined;
       this.finish(entry, 'done');
+      this.queueUpgrade(entry);
       this.schedule();
     }
   }
@@ -406,7 +433,7 @@ export class TextureStream {
     this.loading = 0;
     for (const entry of this.entries.values()) {
       entry.bitmap?.close();
-      if (entry.state === 'done') (entry.source.image as ImageBitmap).close();
+      if (entry.resolution !== undefined) (entry.source.image as ImageBitmap).close();
       for (const user of [...entry.users]) user.dispose();
       this.finish(entry, 'failed');
     }

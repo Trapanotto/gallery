@@ -25,8 +25,12 @@ export class ModelStream {
   private active = 0;
 
   private readonly limit: number;
+  private readonly onAvailable?: () => void;
 
-  constructor(limit: number) { this.limit = limit; }
+  constructor(limit: number, onAvailable?: () => void) {
+    this.limit = limit;
+    this.onAvailable = onAvailable;
+  }
 
   queue<T>(task: () => Promise<T>, areas: Interest[] = []): Promise<T> {
     return new Promise((resolve, reject) => {
@@ -36,7 +40,7 @@ export class ModelStream {
     });
   }
 
-  // Re-evaluate on the next frame instead of starting obsolete requests after a teleport.
+  // Always evaluate against the current camera, including when a slot opens between frames.
   update(x: number, z: number, yaw: number): void {
     if (!this.waiting.length || this.active >= this.limit) return;
     const forwardX = -Math.sin(yaw), forwardZ = -Math.cos(yaw);
@@ -57,7 +61,10 @@ export class ModelStream {
       if (index < 0) break;
       const [job] = this.waiting.splice(index, 1);
       this.active++;
-      void job.run().finally(() => { this.active--; });
+      void job.run().finally(() => {
+        this.active--;
+        if (this.waiting.length) this.onAvailable?.();
+      });
     }
   }
 }

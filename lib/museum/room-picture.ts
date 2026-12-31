@@ -71,13 +71,26 @@ export function setFurnitureLive(on: boolean): void {
 const FURNISHED = (o: THREE.Object3D) => Boolean(o.userData.inFloorMirror);
 const MOVING = (o: THREE.Object3D) => Boolean(o.userData.mirrorMover);
 
+const cameraFrustum = new THREE.Frustum();
+const projectionView = new THREE.Matrix4();
+
+// A reflector's local visibility may still be true inside a hidden wing.
+// Stay conservative for shared pictures on transparent architectural groups.
+function inView(mesh: THREE.Object3D) {
+  for (let node: THREE.Object3D | null = mesh; node; node = node.parent) {
+    if (!node.visible) return false;
+  }
+  return !mesh.frustumCulled || !(mesh instanceof THREE.Mesh) || cameraFrustum.intersectsObject(mesh);
+}
+
 /** Draws at most one face of one room per frame, prioritizing the active room. */
 export function renderRoomPictures(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, dt: number): void {
   if (renderer.shadowMap.needsUpdate) return;
+  cameraFrustum.setFromProjectionMatrix(projectionView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
   let best: Entry | null = null;
   let bestPrio = -1;
   for (const p of pictures) {
-    if (!p.wanted || !p.mesh?.visible) continue;
+    if (!p.wanted || !p.mesh || !inView(p.mesh)) continue;
     p.clock += dt;
     if (p.face > 0) {
       if (bestPrio < 3) { best = p; bestPrio = 3; }

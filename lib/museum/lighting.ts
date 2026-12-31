@@ -20,7 +20,7 @@ import { releaseSceneMatrices, updateSceneMatrices } from './still-matrices.ts';
 import { ShaderBatch, entranceShaders } from './shader-batches.ts';
 import { tidyMaterials } from './tidy-materials.ts';
 import { trimSmallThings } from './small-things.ts';
-import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import { installAreaTables } from './area-tables.ts';
 import { assetUrl } from '../assets.ts';
 import type { LightingMood, QualityPreset, WeatherMode } from './architecture-spec.ts';
 import { renderRatio } from './frame-budget.ts';
@@ -80,9 +80,7 @@ export interface LightingSystem {
   loadReflections: (work?: DetailWork) => Promise<void>;
   /** Link the programs needed for the first view before opening the gallery. */
   precompile: (onProgress?: (fraction: number) => void) => Promise<void>;
-  /** Draws the surroundings of a place once, very small: graphics drivers finish shaders and uploads only at the first draw. */
-  warm: (from: THREE.Vector3, views?: number) => void;
-  /** Same for a late model, plus its texture uploads, before it is added to the scene. */
+  /** Prepare shaders and textures before adding a streamed model to the scene. */
   prepareModel: (root: THREE.Object3D) => Promise<void>;
   dispose: () => void;
 }
@@ -344,7 +342,7 @@ export function createLightingSystem(
   arch: BuiltArchitecture,
   env: EnvironmentSystem,
 ): LightingSystem {
-  RectAreaLightUniformsLib.init();
+  installAreaTables();
   freeLamps(scene);
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = 0.96;
@@ -369,7 +367,7 @@ export function createLightingSystem(
     if (upgradeMaterialToAAA(m, microMaps)) upgradedMaterials++;
   });
 
-  // The procedural sky already lights the entrance. Compact devices can fetch
+  // The procedural sky already lights the entrance. All devices fetch
   // the photographic reflection map after the first interactive frame.
   let disposed = false;
   let reflections: Promise<void> | undefined;
@@ -970,8 +968,8 @@ export function createLightingSystem(
     taaPass.setSize(taaPass.enabled ? pixW : 2, taaPass.enabled ? pixH : 2);
     desktop?.resize(pixW, pixH, profile.gtaoScale);
     bloom.setSize(
-      profile.bloomEnabled ? Math.max(2, Math.floor(safeW * profile.bloomScale)) : 2,
-      profile.bloomEnabled ? Math.max(2, Math.floor(safeH * profile.bloomScale)) : 2,
+      profile.bloomEnabled ? Math.max(2, Math.floor(Math.min(safeW, pixW) * profile.bloomScale)) : 2,
+      profile.bloomEnabled ? Math.max(2, Math.floor(Math.min(safeH, pixH) * profile.bloomScale)) : 2,
     );
     bokehPass.setSize(bokehPass.enabled ? pixW : 2, bokehPass.enabled ? pixH : 2);
     gradePass.uniforms.uResolution.value.set(pixW, pixH);
@@ -980,9 +978,6 @@ export function createLightingSystem(
 
   void currentMood;
   let lastRender = 0;
-  let warmRT: THREE.WebGLRenderTarget | null = null;
-  let warmEye: THREE.PerspectiveCamera | null = null;
-
   return {
     composer,
     bloom,
@@ -1014,6 +1009,9 @@ export function createLightingSystem(
     resize,
     setResolutionScale: (scale: number) => {
       resolutionScale = scale;
+      // Under sustained pressure skip the mobile bloom chain (eight draws)
+      // and spend the remaining work on the scene and antialiasing.
+      if (currentPreset === 'mobile') bloom.enabled = scale >= 0.8;
       const sz = renderer.getSize(new THREE.Vector2());
       resize(sz.x, sz.y);
       env.forceLakeReflectorRefresh?.();
@@ -1048,25 +1046,6 @@ export function createLightingSystem(
       renderer.setRenderTarget(previousTarget);
       await Promise.all([compiled, textures.uploadAll([...maps])]);
     },
-    warm: (from, views = 4) => {
-      warmRT ??= new THREE.WebGLRenderTarget(48, 48, { type: THREE.HalfFloatType });
-      warmEye ??= new THREE.PerspectiveCamera(100, 1, camera.near, camera.far);
-      warmEye.near = camera.near;
-      warmEye.far = camera.far;
-      warmEye.updateProjectionMatrix();
-      const count = Math.max(1, Math.round(views));
-      const before = renderer.getRenderTarget(), shadows = renderer.shadowMap.needsUpdate;
-      renderer.shadowMap.needsUpdate = false;
-      warmEye.position.copy(from);
-      renderer.setRenderTarget(warmRT);
-      for (let i = 0; i < count; i++) {
-        warmEye.rotation.y = (i * Math.PI * 2) / count;
-        warmEye.updateMatrixWorld();
-        renderer.render(scene, warmEye);
-      }
-      renderer.setRenderTarget(before);
-      renderer.shadowMap.needsUpdate = shadows;
-    },
     loadReflections,
     warmHiddenShaders: (limit) => {
       if (disposed || !hidden.length) return;
@@ -1074,18 +1053,14 @@ export function createLightingSystem(
       try { startPrograms(batch); } finally { batch.objects.length = 0; }
     },
     precompile: async (onProgress) => {
-      // The procedural environment and the HDR use identical shader variants.
-      const compact = currentPreset === 'mobile' || currentPreset === 'standard';
-      if (!compact) await loadReflections();
-      if (disposed) return;
+      // Compile only what the entrance camera sees, on every GPU. Other rooms,
+      // environment detail and the HDR map can all arrive after first paint.
       const lit = secondaryFillLights[0].visible;
-      if (compact) {
-        updateSceneMatrices(scene, true);
-        camera.updateMatrixWorld();
-      }
-      const plan = compact ? entranceShaders(scene, camera) : null;
-      hidden = plan?.later ?? [];
-      await compileScene(onProgress, undefined, plan?.entrance);
+      updateSceneMatrices(scene, true);
+      camera.updateMatrixWorld();
+      const plan = entranceShaders(scene, camera);
+      hidden = plan.later;
+      await compileScene(onProgress, undefined, plan.entrance);
       compiledFor.add(lit);
       sceneCompiled = true;
       onProgress?.(1);
@@ -1096,7 +1071,6 @@ export function createLightingSystem(
       registerPHMaterialUpgrader(null);
       releaseSceneMatrices(scene);
       releaseFastLights(renderer);
-      warmRT?.dispose();
       envRT.dispose();
       pmrem.dispose();
       microMaps.dispose();

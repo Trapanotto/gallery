@@ -1,24 +1,18 @@
-import { createRoot } from 'react-dom/client';
-import { StartupFallback } from './components/startup-fallback';
-
-// The inline mobile preview stays interactive while the app and its styles load.
+// Keep React out of the entry module. Vite can now fetch React, Three, the
+// gallery and CSS in parallel without pulling any scene code into 2D visits.
 async function start() {
   const collection = new URLSearchParams(location.search).get('mode') === '2d';
-  const [scene] = await Promise.all([
+  const [{ mountGallery }, scene] = await Promise.all([
+    import('./app/mount'),
     collection ? null : import('./app/page').catch(() => null),
-    import('./app/globals.css'),
   ]);
-  const Museum = scene?.default;
-  createRoot(document.getElementById('root')!).render(
-    Museum ? <Museum /> : <StartupFallback message={collection ? undefined : 'Die 3D-Ansicht konnte nicht geladen werden.'} />,
-  );
+  mountGallery(scene?.default, collection);
 }
 
 void start().catch(() => {
-  // Keep the collection link usable even when a stylesheet deployment failed.
-  const status = document.querySelector('#boot span');
-  if (status) {
-    status.removeAttribute('data-prefix');
-    status.textContent = 'Laden fehlgeschlagen. Bitte Seite neu laden.';
-  }
+  document.documentElement.classList.remove('collection');
+  const status = document.getElementById('gate');
+  if (status) status.textContent = document.documentElement.lang === 'en'
+    ? 'Loading failed. Please reload the page.'
+    : 'Laden fehlgeschlagen. Bitte Seite neu laden.';
 });

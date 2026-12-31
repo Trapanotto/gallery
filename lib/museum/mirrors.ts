@@ -8,7 +8,7 @@ import type { Reflector } from 'three/addons/objects/Reflector.js';
  * lets the due ones be spread over several frames instead of all landing in one.
  */
 export interface Mirror {
-  /** Draw at the next opportunity, whatever the interval says. */
+  /** Prioritize this mirror at the next opportunity. */
   refresh: () => void;
   setInterval: (frames: number) => void;
   setEnabled: (on: boolean) => void;
@@ -57,7 +57,7 @@ function sortLayers(scene: THREE.Scene): void {
 
 const entries = new Set<Entry>();
 let perFrame = 2;
-/** How many mirrors may be redrawn in one frame (a stale one is always drawn). */
+/** Hard cap, even after a teleport or a shadow refresh. */
 export const setMirrorBudget = (n: number): void => { perFrame = n; };
 
 export function registerMirror(mesh: Reflector, opts: { skip?: Entry['skip']; interval?: number; calm?: boolean; keep?: Entry['keep']; layer?: number } = {}): Mirror {
@@ -134,7 +134,7 @@ export function renderMirrors(renderer: THREE.WebGLRenderer, scene: THREE.Scene,
   due.sort((a, b) => Number(b.stale) - Number(a.stale) || b.age / b.interval - a.age / a.interval);
   let budget = perFrame;
   for (const e of due) {
-    if (!e.stale && budget <= 0) break;
+    if (budget <= 0) break;
     budget--;
     e.stale = false;
     e.age = 0;

@@ -50,11 +50,11 @@ export function setPHMaxAnisotropy(n: number): void {
   }
 }
 
-export function resetModels(mobile: boolean): void {
+export function resetModels(mobile: boolean, onAvailable?: () => void): void {
   cache.clear();
   preparedCache.clear();
   pendingCount = loadedCount = failedCount = 0;
-  stream = new ModelStream(mobile ? 2 : 3);
+  stream = new ModelStream(mobile ? 2 : 3, onAvailable);
   useMobileAssets = mobile;
   prepare = null;
 }

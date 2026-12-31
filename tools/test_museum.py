@@ -73,6 +73,9 @@ def exhibition(page):
         gallery.keyboard.press("ArrowRight")
         expect(gallery.locator(".kh-lb-caption h2")).to_have_text("Pendulum Dandelions")
     print("PASS: direct collection, bilingual notes, saved works, deep links and tour order")
+    assert stats(page)["sceneFrames"] == 0
+    assert stats(page)["drawCalls"] > 0
+    print("PASS: real first frame and no continuous drawing behind the cover")
     entry.focus()
     page.keyboard.press("Space")
     page.wait_for_function("window.__MUSEUM_DEBUG__.getStats().entered")

@@ -25,6 +25,9 @@ with sync_playwright() as p:
         preview.goto(url, wait_until="domcontentloaded")
         preview.wait_for_function("document.querySelector('#boot figure img')?.naturalWidth > 0")
         assert "mode=2d" in preview.locator("#boot small a").get_attribute("href")
+        preview.locator("#language").tap()
+        assert "lang=en" in preview.locator("#boot figure a").get_attribute("href")
+        preview.locator("#language").tap()
         preview.unroute("**/assets/*.js")
         thumb_requests = []
         preview.on("request", lambda req: thumb_requests.append(req.url) if "-thumb." in req.url else None)
@@ -101,8 +104,15 @@ with sync_playwright() as p:
     assert not effects["smaaEnabled"] and not effects["gtaoEnabled"]
     assert not page.evaluate("""performance.getEntriesByType('resource').some(
         r => r.name.includes('/assets/desktop-effects-'))""")
+    assert page.evaluate("window.__MUSEUM_DEBUG__.getStats().sceneFrames") == 0
     entry.tap(timeout=300000)
     page.locator(".analog-stick").nth(1).wait_for()
+    quality = page.get_by_role("combobox", name="Grafikqualität")
+    assert quality.input_value() == "auto"
+    quality.select_option("mobile")
+    assert quality.input_value() == "mobile"
+    quality.select_option("auto")
+    assert quality.input_value() == "auto"
     page.wait_for_function("window.requestedMountains > 0")
     assert page.evaluate("""Math.min(window.requestedMountains, window.requestedReflections) > performance.getEntriesByName('gallery:startup')[0].startTime +
         performance.getEntriesByName('gallery:startup')[0].duration""")

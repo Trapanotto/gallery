@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import { RectAreaLightTexturesLib } from 'three/addons/lights/RectAreaLightTexturesLib.js';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/postcss';
 import { execFileSync } from 'node:child_process';
@@ -14,7 +15,18 @@ function buildRevision() {
   }
 }
 
+function areaTables() {
+  const tables = RectAreaLightTexturesLib.init();
+  return [tables.LTC_HALF_1, tables.LTC_HALF_2].map(({ image }) => {
+    if (image.width !== 64 || image.height !== 64 || !(image.data instanceof Uint16Array)) {
+      throw new Error('Unexpected format for Three.js area light tables');
+    }
+    return Buffer.from(image.data.buffer, image.data.byteOffset, image.data.byteLength).toString('base64');
+  });
+}
+
 export default defineConfig({
+  define: { __AREA_TABLES__: JSON.stringify(areaTables()) },
   plugins: [
     react(),
     {

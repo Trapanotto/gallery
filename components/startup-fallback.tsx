@@ -85,7 +85,7 @@ export function StartupFallback({ message }: { message?: string }) {
 
   useEffect(() => {
     document.getElementById('boot')?.remove();
-    document.getElementById('root')!.inert = false;
+    document.getElementById('app')!.inert = false;
     if (!message) void openCollection();
   }, [message]);
 
