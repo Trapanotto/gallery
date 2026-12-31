@@ -13,7 +13,7 @@ button { cursor: pointer; }
 #menu[aria-expanded=true] path:last-child { display: inline; }
 
 #hint, #caption { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(26px + env(safe-area-inset-bottom)); margin: 0; text-align: center; pointer-events: none; text-shadow: 0 0 14px #000c, 0 1px 3px #0009; transition: opacity .5s; }
-#hint { opacity: 0; width: max-content; max-width: 80vw; } #hint.on { opacity: 1; }
+#hint { opacity: 0; width: max-content; max-width: 86vw; padding: 7px 16px; border-radius: 20px; background: #16181a8c; text-shadow: none; } #hint.on { opacity: 1; }
 #caption { width: min(620px, 88vw); } #caption.off { opacity: 0; }
 #caption h2 { font: 400 clamp(21px, 3.4vw, 28px)/1.2 var(--serif); margin: 0; }
 #caption p { margin: 6px 0 0; text-wrap: balance; } #caption small { color: var(--dim); font-size: 13px; }

@@ -11,7 +11,7 @@ const vec3 SUN=${v3(SUN)},SUNC=${v3(SUN_POWER)};const float PI=3.14159265;
 
 const FRAG = `
 uniform vec3 uEye;uniform float uExp,uTime;uniform vec2 uRes;
-uniform sampler2D uLight,uPano;uniform sampler2DShadow uShadow;uniform mat4 uSunM;uniform float uSun;
+uniform sampler2D uLight,uPano;uniform mat4 uSunM;uniform float uSun;
 uniform vec3 uMin,uMax;uniform vec4 uChart[6];uniform vec3 uFace[6];
 out vec4 o;
 float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
@@ -32,15 +32,27 @@ vec3 room(vec3 p,vec3 r){
 #if TIER==2 && !defined(MIRROR)
 const vec2 PD[8]=vec2[](vec2(-.33,-.72),vec2(.52,-.51),vec2(-.86,-.02),vec2(.07,-.15),vec2(.9,.12),vec2(-.41,.5),vec2(.35,.57),vec2(-.05,.96));
 #endif
+/* Share of light at one point of the sun's depth map. Some drivers cannot compare in the sampler. */
+#ifdef NOCOMPARE
+uniform sampler2D uShadow;
+float lit(vec3 s){ivec2 S=textureSize(uShadow,0);vec2 u=s.xy*vec2(S)-.5,f=fract(u);ivec2 i=ivec2(floor(u));vec4 d;
+ for(int k=0;k<4;k++)d[k]=step(s.z,texelFetch(uShadow,clamp(i+ivec2(k&1,k>>1),ivec2(0),S-1),0).r);
+ return mix(mix(d.x,d.y,f.x),mix(d.z,d.w,f.x),f.y);}
+#else
+uniform sampler2DShadow uShadow;
+float lit(vec3 s){return texture(uShadow,s);}
+#endif
 float shadow(vec3 p){vec4 q=uSunM*vec4(p,1.);vec3 s=q.xyz*.5+.5;
  if(any(lessThan(s.xy,vec2(0)))||any(greaterThan(s.xy,vec2(1))))return 1.;
 #if TIER==0 || defined(MIRROR)
- return texture(uShadow,s);
+ return lit(s);
 #elif TIER==1
- float b=0.;for(int i=0;i<4;i++)b+=texture(uShadow,s+vec3((vec2(i&1,i>>1)-.5)*.0011,0.));return b*.25;
+ /* Four samples placed so that they average three by three texels without steps */
+ vec2 S=vec2(textureSize(uShadow,0)),u=s.xy*S-.5,f=fract(u),w=2.-f,v=1.+f,a=(floor(u)-.5+1./w)/S,c=(floor(u)+1.5+f/v)/S;
+ return(lit(vec3(a,s.z))*w.x*w.y+lit(vec3(c.x,a.y,s.z))*v.x*w.y+lit(vec3(a.x,c.y,s.z))*w.x*v.y+lit(vec3(c,s.z))*v.x*v.y)/9.;
 #else
  float a=ign(gl_FragCoord.xy)*6.283,b=0.;mat2 m=mat2(cos(a),sin(a),-sin(a),cos(a));
- for(int i=0;i<8;i++)b+=texture(uShadow,s+vec3(m*PD[i]*.00075,0.));return b*.125;
+ for(int i=0;i<8;i++)b+=lit(s+vec3(m*PD[i]*.00075,0.));return b*.125;
 #endif
 }
 #if TIER==2 && !defined(MIRROR)
@@ -50,7 +62,7 @@ vec3 air(vec3 c,vec3 p){if(uAir<=0.)return c;
  vec3 d=p-uEye,i=1./(d+1e-5),a=(vec3(-11.,0.,-13.)-uEye)*i,b=(vec3(11.,9.4,13.)-uEye)*i;vec3 n=min(a,b),f=max(a,b);
  float t0=max(max(n.x,max(n.y,n.z)),0.),t1=min(min(f.x,min(f.y,f.z)),1.);if(t1<=t0)return c;
  float L=(t1-t0)*length(d),s=0.,j=ign(gl_FragCoord.xy+17.);
- for(int k=0;k<22;k++){vec4 q=uSunM*vec4(uEye+d*mix(t0,t1,(float(k)+j)/22.),1.);s+=texture(uShadow,q.xyz*.5+.5);}
+ for(int k=0;k<22;k++){vec4 q=uSunM*vec4(uEye+d*mix(t0,t1,(float(k)+j)/22.),1.);s+=lit(q.xyz*.5+.5);}
  float g=dot(normalize(d),SUN);return c+SUNC*(s/22.)*(1.-exp(-L*.0045))*(.1+.5*pow(max(g,0.),6.))*uAir;}
 #else
 #define air(c,p) (c)
@@ -224,6 +236,7 @@ void main(){vec3 c=texture(uTex,vQ).rgb;c=mix(c,texture(uBloom,vQ).rgb,.075);
 const SOURCES = {
   static: [STATIC_VS, STATIC_FS], art: [ART_VS, ART_FS], model: [MODEL_VS, MODEL_FS], decal: [DECAL_VS, DECAL_FS], sky: [FULL_VS, SKY_FS],
   water: [WATER_VS, WATER_FS], glass: [GLASS_VS, GLASS_FS], depth: [STATIC_VS.replace('vec4(aPos,1.)', 'vec4(aPos-aN*(aMat==2.?.25:.0),1.)'), DEPTH_FS], leafdepth: [MODEL_VS, LEAFDEPTH_FS],
+  probe: [FULL_VS, 'uniform sampler2DShadow uShadow;out vec4 o;void main(){o=vec4(texture(uShadow,vec3(.5)));}'],
   down: [FULL_VS, DOWN_FS], up: [FULL_VS, UP_FS], post: [FULL_VS, POST_FS],
 } as const;
 export type ProgramName = keyof typeof SOURCES;

@@ -1,6 +1,6 @@
 import { Art } from './art.ts';
 import { STRIDE, buildDecals, buildGlass, buildStatic, type Range } from './geometry.ts';
-import { Program, arrayTexture, bind, filter, loadBitmap, mesh, target, texture, type GL, type Target } from './gl.ts';
+import { compares, Program, arrayTexture, bind, filter, loadBitmap, mesh, target, texture, type GL, type Target } from './gl.ts';
 import { basis, cross, forward, mul, ortho, perspective, view, type M4, type V3 } from './math.ts';
 import { loadModel, type Model } from './models.ts';
 import type { ProgramName } from './shaders.ts';
@@ -22,7 +22,7 @@ export class Renderer {
   private wave: WebGLTexture; private ink: WebGLTexture; private shadow: WebGLTexture | null = null; private sunM: M4 = new Float32Array(16);
   private models = new Map<string, Model | null>(); private shadowDirty = true; private shadowSize = 0;
   private main: Target | null = null; private resolve: Target | null = null; private mirror: Target | null = null; private bloom: Target[] = [];
-  private float: boolean; private boxes: { min: Float32Array; max: Float32Array; chart: Float32Array; face: Float32Array }[];
+  private float: boolean; private compare: boolean; private boxes: { min: Float32Array; max: Float32Array; chart: Float32Array; face: Float32Array }[];
   private exposure = 0; private frame = 0; private black: WebGLTexture; private dusk: WebGLTexture; private lost = false;
   width = 0; height = 0; stats = { draws: 0, tris: 0, cells: 0 }; changed = true;
 
@@ -31,7 +31,7 @@ export class Renderer {
     if (!gl) throw new Error('WebGL2');
     this.gl = gl; this.canvas = canvas; this.base = base;
     this.float = !!gl.getExtension('EXT_color_buffer_float');
-    this.tier = this.float ? tier : 0;
+    this.tier = this.float ? tier : 0; this.compare = compares(gl);
     this.art = new Art(gl, base, () => { this.changed = true; });
     this.quad = mesh(gl, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), null, [[0, 2, gl.FLOAT, false, 8, 0]]);
     this.none = gl.createVertexArray()!;
@@ -106,7 +106,7 @@ export class Renderer {
     const key = `${tier}${mirror}`;
     let s = this.sets.get(key);
     if (!s) {
-      const defs = `#define TIER ${tier}\n${mirror ? '#define MIRROR' : ''}`;
+      const defs = `#define TIER ${tier}\n${mirror ? '#define MIRROR\n' : ''}${this.compare ? '' : '#define NOCOMPARE'}`;
       s = Object.fromEntries((mirror ? (['static', 'art', 'model', 'sky'] as ProgramName[]) : NAMES).map(n => [n, new Program(this.gl, n, defs)]));
       s.leaf = new Program(this.gl, 'model', defs + '\n#define LEAF');
       this.sets.set(key, s);
@@ -213,7 +213,8 @@ export class Renderer {
       gl.deleteTexture(this.shadow); this.shadow = gl.createTexture()!; this.shadowSize = size;
       gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, this.shadow);
       gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, size, size); filter(gl, gl.TEXTURE_2D, {});
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+      if (this.compare) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+      else for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.NEAREST);
     }
     const z = SUN, x = cross([0, 1, 0], z), l = Math.hypot(...x), X: V3 = [x[0] / l, 0, x[2] / l], Y = cross(z, X);
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];

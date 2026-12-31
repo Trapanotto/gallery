@@ -60,6 +60,18 @@ export async function loadBitmap(url: string, signal?: AbortSignal): Promise<Ima
 }
 
 export interface TexOptions { srgb?: boolean; mips?: boolean; repeat?: boolean; aniso?: number }
+/** Whether depth textures can be compared while sampling. The answer is always "dark" on some systems. */
+export function compares(gl: GL): boolean {
+  const t = gl.createTexture(), f = gl.createFramebuffer(), to = target(gl, 1, 1, { format: gl.RGBA8 }), p = new Program(gl, 'probe', '');
+  bind(gl, 'uShadow', t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, 1, 1); filter(gl, gl.TEXTURE_2D, {});
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+  gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, to.fbo); gl.viewport(0, 0, 1, 1); gl.disable(gl.DEPTH_TEST); p.use(); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const px = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f); gl.deleteTexture(t); gl.deleteProgram(p.handle); to.free();
+  return px[0]! > 200;
+}
 export function filter(gl: GL, target: number, o: TexOptions) {
   gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, o.mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
   gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
