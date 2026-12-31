@@ -13,7 +13,7 @@ export class Input {
     el.addEventListener('wheel', e => { e.preventDefault(); h.zoom(Math.exp(e.deltaY * (e.deltaMode ? 0.03 : 0.0012))); }, { passive: false });
     for (const n of ['gesturestart', 'contextmenu']) el.addEventListener(n, e => e.preventDefault());
     addEventListener('keydown', e => {
-      if (e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof HTMLElement && e.target.closest('input,dialog,#panel'))) { if (e.key === 'Escape') h.key('Escape'); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof HTMLElement && e.target.closest('input,dialog,#panel,button'))) { if (e.key === 'Escape') h.key('Escape'); return; }
       if (h.key(e.key)) { e.preventDefault(); return; }
       const k = map(e.code); if (k) { this.keys.add(k); h.start(); e.preventDefault(); }
       this.run = e.shiftKey;
@@ -40,7 +40,7 @@ export class Input {
     const f = this.fingers.get(e.pointerId);
     if (!f) { if (e.pointerType === 'mouse') this.h.hover(e.clientX, e.clientY); return; }
     const dx = e.clientX - f.x, dy = e.clientY - f.y; f.x = e.clientX; f.y = e.clientY;
-    if (!f.move && Math.hypot(f.x - f.sx, f.y - f.sy) > (f.touch ? 9 : 4)) { f.move = true; this.h.start(); if (!f.stick) this.el.classList.add('drag'); }
+    if (!f.move && Math.hypot(f.x - f.sx, f.y - f.sy) > (f.touch ? 9 : 4)) { f.move = true; if (!this.h.focused()) this.h.start(); if (!f.stick) this.el.classList.add('drag'); }
     if (!f.move) return;
     if (f.stick) {
       const x = f.x - f.sx, y = f.y - f.sy, l = Math.hypot(x, y), k = clamp((l - 7) / (STICK - 7), 0, 1) / (l || 1);

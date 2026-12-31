@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { arrival, blocked, move, pick, route, viewpoint, type P2 } from '../src/nav.ts';
-import { guess } from '../src/quality.ts';
+import { Quality, guess } from '../src/quality.ts';
 import { ROOMS } from '../src/rooms.ts';
 import { ATLAS_WIDTH, ATRIUM, TERRACE, atlasHeight, cellAt, cells, faces, paintings, portals } from '../src/world.ts';
 import { visible } from '../src/visibility.ts';
@@ -72,4 +72,12 @@ test('hardware is sorted into sensible tiers', () => {
   assert.equal(guess('Adreno (TM) 740', true, 8, 8), 1);
   assert.equal(guess('Mali-G52', true, 8, 4), 0);
   assert.equal(ROOMS.length, 20);
+});
+test('resolution follows the load, and a capped display keeps full resolution', () => {
+  Object.assign(globalThis, { location: { search: '' } });
+  const run = (time: (scale: number, tier: number) => number, start: 0 | 1 | 2) => { const q = new Quality(start); for (let i = 0; i < 6000; i++) q.tick(time(q.scale, q.tier)); return q; };
+  const free = run(() => 16.7, 2); assert.deepEqual([free.tier, free.scale], [2, 1]);
+  const capped = run(() => 33.4, 1); assert.deepEqual([capped.tier, capped.scale], [1, 1]);
+  const heavy = run(s => 4 + 22 * s * s, 2); assert.equal(heavy.tier, 2); assert.ok(heavy.scale < 0.95 && 4 + 22 * heavy.scale ** 2 < 20.1, String(heavy.scale));
+  const weak = run((s, t) => [6, 40, 90][t]! * s * s + 8, 2); assert.equal(weak.tier, 0);
 });

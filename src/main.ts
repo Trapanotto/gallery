@@ -41,12 +41,12 @@ function look(i: number) {
   const s: P2 = [p.p[0] + p.n[0] * 2.4, p.p[2] + p.n[2] * 2.4];
   let k = 0; while (blocked(s[0], s[1]) && k++ < 12) { s[0] -= p.n[0] * 0.1; s[1] -= p.n[2] * 0.1; }
   stand = { p: [s[0], EYE, s[1]], yaw: v.yaw, pitch: 0 };
-  focus = i; zoom = 1; root.classList.add('focus'); describe(i, true);
+  focus = i; zoom = 1; root.classList.add('focus'); describe(i, true); address(i);
   if (far) jump(v); else glide(v);
 }
 function leave() {
   if (focus < 0) return;
-  focus = -1; zoom = 1; root.classList.remove('focus'); describe(-1, false);
+  focus = -1; zoom = 1; root.classList.remove('focus'); describe(-1, false); address(-1);
   if (stand) glide(stand);
 }
 let jumps = 0;
@@ -59,8 +59,13 @@ function jump(v: { p: V3; yaw: number; pitch: number }) {
     canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, delay: 60, fill: 'forwards' });
   };
 }
-function visit(cell: number) { if (focus >= 0) { focus = -1; root.classList.remove('focus'); describe(-1, false); } zoom = 1; acted = true; hint.classList.remove('on'); jump(arrival(cell)); }
+function visit(cell: number) { if (focus >= 0) { focus = -1; root.classList.remove('focus'); describe(-1, false); address(-1); } zoom = 1; acted = true; hint.classList.remove('on'); jump(arrival(cell)); }
 
+/** The address always leads back to the work in view. */
+function address(i: number) {
+  const u = new URL(location.href); if (i < 0) u.searchParams.delete('work'); else u.searchParams.set('work', paintings[i]!.id);
+  history.replaceState(null, '', u);
+}
 function describe(i: number, full: boolean) {
   const w = works[i];
   if (!w) { caption.classList.add('off'); return; }
@@ -84,6 +89,11 @@ const panel = new Panel({
 
 const input = new Input(canvas, {
   look(dx, dy, touch) {
+    if (focus >= 0 && zoom < 0.95) { // closer than the whole picture: drag it around
+      const p = paintings[focus]!, d = Math.abs((cam.p[0] - p.p[0]) * p.n[0] + (cam.p[2] - p.p[2]) * p.n[2]), k = 2 * d * Math.tan(cam.fov / 2) / innerHeight, half = p.size / 2;
+      const s = clamp((cam.p[0] - p.p[0]) * p.n[2] - (cam.p[2] - p.p[2]) * p.n[0] - dx * k, -half, half);
+      cam.p = [p.p[0] + p.n[0] * d + p.n[2] * s, clamp(cam.p[1] + dy * k, p.p[1] - half, p.p[1] + half), p.p[2] + p.n[2] * d - p.n[0] * s]; r!.changed = true; wake(); return;
+    }
     if (focus >= 0) { if (!touch) { if (Math.hypot(dx, dy) > 2) { lookX += dx; if (Math.abs(lookX) > 50) { lookX = 0; leave(); } } } return; }
     if (fly) return;
     const k = cam.fov / innerHeight * (touch ? 1.9 : 1.25); lookX += dx * k; lookY += dy * k; wake();
@@ -98,8 +108,8 @@ const input = new Input(canvas, {
     wake();
   },
   hover(x, y) { const h = pick(cam.p, ray(x, y)); canvas.classList.toggle('point', !!h?.work && h.t < 16); },
-  zoom(k) { zoom = clamp(zoom * k, focus >= 0 ? 0.3 : 0.55, 1); wake(); },
-  swipe(d) { if (focus >= 0) look((focus + d + works.length) % works.length); },
+  zoom(k) { zoom = clamp(zoom * k, focus >= 0 ? 0.3 : 0.55, 1); if (focus >= 0 && zoom === 1 && k > 1 && !fly) glide(viewpoint(paintings[focus]!, baseFov(), innerWidth / innerHeight)); wake(); },
+  swipe(d) { if (focus >= 0 && zoom > 0.95) look((focus + d + works.length) % works.length); },
   key(k) {
     if (k === 'Escape') { if (panel.open) panel.toggle(false); else leave(); return true; }
     if (k === 'm' || k === 'M') { panel.toggle(); return true; }

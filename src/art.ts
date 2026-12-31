@@ -13,7 +13,7 @@ export class Art {
   private queue: { w: Work; level: number; img: ImageBitmap }[] = [];
   private loading = 0; private bytes = 0;
   private gl: GL; private base: string; private dirty: () => void;
-  limit = 160e6; parallel = 4; close = 0;
+  private last = -1; limit = 160e6; parallel = 4; close = 0;
   constructor(gl: GL, base: string, dirty: () => void) { this.gl = gl; this.base = base; this.dirty = dirty; }
 
   sheet(room: number) {
@@ -34,6 +34,8 @@ export class Art {
 
   /** Choose what to fetch. near: cells worth preparing, in order of importance. */
   plan(eye: V3, dir: V3, near: number[], pixels: number, focus: number, frame: number) {
+    if (frame % 6 && focus === this.last) return;
+    this.last = focus;
     for (const w of this.works) {
       const rank = near.indexOf(w.p.cell);
       w.want = 0; w.score = -1;
@@ -62,7 +64,7 @@ export class Art {
       if (w.cur) { gl.deleteTexture(w.cur.tex); this.bytes -= w.cur.bytes; } else w.fade = 0;
       w.cur = { tex: this.make(img, level), level, bytes }; w.busy = false; this.bytes += bytes;
       if (this.bytes > this.limit) {
-        for (const o of this.works.filter(o => o.cur && o.used < frame).sort((a, b) => a.used - b.used)) {
+        for (const o of this.works.filter(o => o.cur && o.used < frame - 6).sort((a, b) => a.used - b.used)) {
           if (this.bytes <= this.limit * 0.85) break;
           gl.deleteTexture(o.cur!.tex); this.bytes -= o.cur!.bytes; o.cur = null; o.fade = 0;
         }
