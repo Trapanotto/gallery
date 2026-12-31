@@ -9,6 +9,7 @@ import { ATLAS_WIDTH, ATRIUM, SUN, TERRACE, atlasHeight, cells, labels, places, 
 
 export type Tier = 0 | 1 | 2;
 export interface Camera { p: V3; yaw: number; pitch: number; fov: number }
+type P2 = [number, number];
 /** Drawn double-sided with cut-out leaves. */
 const LEAFY = ['tree', 'fern', 'calathea'];
 const NAMES: ProgramName[] = ['static', 'art', 'model', 'decal', 'sky', 'water', 'glass'];
@@ -28,7 +29,7 @@ export class Renderer {
   private exposure = 0; private frame = 0; private black: WebGLTexture; private dusk: WebGLTexture; private lost = false;
   width = 0; height = 0; stats = { draws: 0, tris: 0, cells: 0 };
   /** Called whenever something new can be shown, because the frame loop may be asleep. */
-  onchange: (() => void) | null = null; private stale = true; private wanted: Tier; private smooth: boolean;
+  onchange: (() => void) | null = null; private stale = true; private wanted: Tier; private smooth: boolean; private shade: WebGLVertexArrayObject;
   get changed() { return this.stale; } set changed(v: boolean) { this.stale = v; if (v) this.onchange?.(); }
 
   constructor(canvas: HTMLCanvasElement, base: string, tier: Tier) {
@@ -41,6 +42,9 @@ export class Renderer {
     this.art = new Art(gl, base, () => { this.changed = true; }); this.limits();
     this.quad = mesh(gl, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), null, [[0, 2, gl.FLOAT, false, 8, 0]]);
     this.none = gl.createVertexArray()!;
+    // The west wing and the south wall as the sun sees them: closed, without doorways or a gap at the corner
+    const wall = (a: P2, b: P2) => [[a, 0], [b, 0], [b, 1], [a, 0], [b, 1], [a, 1]].flatMap(([p, t]) => [(p as P2)[0], t ? 9.88 : -0.5, (p as P2)[1]]);
+    this.shade = mesh(gl, new Float32Array([...wall([-11.45, -13.2], [-11.45, 13.45]), ...wall([-12.6, 13.45], [11.6, 13.45])]), null, [[0, 3, gl.FLOAT, false, 12, 0]]);
     const flat = (r: number, g: number, b: number) => { const t = gl.createTexture()!; gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([r, g, b, 255])); filter(gl, gl.TEXTURE_2D, {}); return t; };
     this.black = flat(0, 0, 0); this.dusk = flat(125, 122, 118); this.pano = flat(120, 160, 205);
     this.surf = gl.createTexture()!; gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.surf);
@@ -238,6 +242,7 @@ export class Renderer {
     gl.viewport(0, 0, size, size); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(2, 4);
     this.post.depth!.use().set('uVP', this.sunM); this.drawStatic([ATRIUM, TERRACE]);
+    gl.bindVertexArray(this.shade); gl.drawArrays(gl.TRIANGLES, 0, 12);
     const leaf = this.post.leafdepth!.use().set('uVP', this.sunM).set('uTime2', 0);
     for (const p of places) if (p.cell === ATRIUM) this.drawModel(leaf, p);
     gl.disable(gl.POLYGON_OFFSET_FILL); gl.enable(gl.CULL_FACE);
@@ -340,7 +345,7 @@ export class Renderer {
     if (this.mirror) {
       // The room upside down, clipped at the floor with an oblique near plane
       const M = this.mirror, flip = new Float32Array([1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), VM = mul(V, flip), Q = P.slice();
-      const pl = [V[4]!, V[5]!, V[6]!, 0], y0 = 0.004; // floor plane in eye space, seen from below
+      const pl = [V[4]!, V[5]!, V[6]!, 0], y0 = here < ATRIUM ? 0.14 : 0.004; // floor plane in eye space, seen from below
       pl[3] = -(V[4]! * (V[12]! + V[4]! * y0) + V[5]! * (V[13]! + V[5]! * y0) + V[6]! * (V[14]! + V[6]! * y0));
       const c = pl.map(v => -v), q = [(Math.sign(c[0]!) + Q[8]!) / Q[0]!, (Math.sign(c[1]!) + Q[9]!) / Q[5]!, -1, (1 + Q[10]!) / Q[14]!];
       const k = 2 / (c[0]! * q[0]! + c[1]! * q[1]! + c[2]! * q[2]! + c[3]! * q[3]!);
@@ -354,7 +359,7 @@ export class Renderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, T?.fbo ?? null); gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this.scene(this.set(this.tier, false), cam.p, vp, axes(V, 1), list, false, w, h, time);
     if (T) this.finish(T, time);
-    return busy || list.some(c => c < ATRIUM && !this.lights[cells[c]!.atlas]);
+    return busy;
   }
   private finish(T: Target, time: number) {
     const gl = this.gl, R = this.resolve!;

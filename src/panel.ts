@@ -20,7 +20,7 @@ export class Panel {
     if (this.flat || on === this.open) return;
     this.open = on;
     if (on) this.render();
-    this.root.classList.toggle('open', on); this.root.inert = !on;
+    this.root.classList.toggle('open', on); this.root.inert = !on; document.documentElement.classList.toggle('menu', on);
     this.button.setAttribute('aria-expanded', String(on)); this.button.setAttribute('aria-label', t(on ? 'close' : 'menu'));
     if (on && matchMedia('(pointer:fine)').matches) this.root.querySelector('input')?.focus({ preventScroll: true });
     if (!on) (this.root.contains(document.activeElement) ? this.button : null)?.focus();

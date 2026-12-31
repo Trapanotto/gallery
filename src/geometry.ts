@@ -26,6 +26,8 @@ export function buildStatic() {
       const a = v;
       for (const [s, t] of [[s0, t0], [s1, t0], [s1, t1], [s0, t1]] as const) {
         const p = [0, 1, 2].map(i => f.o[i]! + s * f.u[i]! + t * f.v[i]!) as V3;
+        // Ceilings reach a little into the walls, so no light shines through where their corners do not meet
+        if (f.n[1] < -0.5 && lu > 3 && lv > 3) for (let i = 0; i < 3; i++) p[i]! += (s === 0 ? -1 : s === 1 ? 1 : 0) * f.u[i]! / lu * 0.006 + (t === 0 ? -1 : t === 1 ? 1 : 0) * f.v[i]! / lv * 0.006;
         const x = s * lu + shift, y = t * lv + shift;
         vert(p, f.n, f.mat, f.col, lightUv(f, s, t), turn ? y : x, turn ? x : y);
       }

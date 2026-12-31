@@ -309,9 +309,9 @@ function buildSolids() {
 function buildLabels() {
   // Above every doorway: the name of the room it leads to.
   const ink = (cell: number): V3 => {
-    if (cell >= ATRIUM) return [0.16, 0.13, 0.1];
+    if (cell >= ATRIUM) return [0.05, 0.04, 0.03];
     const [r, g, b] = hex(ROOMS[cell]!.wall);
-    return 0.2 * r + 0.7 * g + 0.1 * b > 0.22 ? [0.05, 0.05, 0.055] : [0.8, 0.76, 0.68];
+    return 0.2 * r + 0.7 * g + 0.1 * b > 0.5 ? [0.05, 0.05, 0.055] : [0.8, 0.76, 0.68];
   };
   for (const p of portals) {
     if (p.b === TERRACE) continue;

@@ -56,7 +56,7 @@ function jump(v: { p: V3; yaw: number; pitch: number }) {
   canvas.animate([{ opacity: 0 }], { duration: 160, fill: 'forwards' }).onfinish = async () => {
     if (mine !== jumps) return;
     await r?.prepare(cellAt(v.p[0], v.p[2])); if (mine !== jumps) return;
-    jumping = false; cam.p = [...v.p]; cam.yaw = v.yaw; cam.pitch = v.pitch; if (focus < 0) nearby(); if (r) r.changed = true; wake();
+    jumping = false; fly = null; path = []; vel[0] = vel[1] = lookX = lookY = 0; cam.p = [...v.p]; cam.yaw = v.yaw; cam.pitch = v.pitch; if (focus < 0) nearby(); if (r) r.changed = true; wake();
     canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, delay: 60, fill: 'forwards' });
   };
 }
@@ -109,7 +109,7 @@ const input = new Input(canvas, {
     wake();
   },
   hover(x, y) { const h = pick(cam.p, ray(x, y)); canvas.classList.toggle('point', !!h?.work && h.t < 16); },
-  zoom(k) { zoom = clamp(zoom * k, focus >= 0 ? 0.3 : 0.55, 1); if (focus >= 0 && zoom === 1 && k > 1 && !fly) glide(viewpoint(paintings[focus]!, baseFov(), innerWidth / innerHeight)); wake(); },
+  zoom(k) { zoom = clamp(zoom * k, focus >= 0 ? 0.3 : 0.55, 1); if (focus >= 0 && zoom === 1 && k > 1 && !fly && !jumping) glide(viewpoint(paintings[focus]!, baseFov(), innerWidth / innerHeight)); wake(); },
   swipe(d) { if (focus >= 0 && zoom > 0.95) look((focus + d + paintings.length) % paintings.length); },
   key(k) {
     if (k === 'Escape') { if (panel.open) panel.toggle(false); else leave(); return true; }

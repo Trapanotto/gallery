@@ -19,7 +19,9 @@ vec3 light(vec2 uv){vec3 l=texture(uLight,uv).rgb;return l*l*2.;}
 vec3 pano(vec3 d){float e=max(asin(clamp(d.y,-1.,1.))*2./PI,0.);float t=(-.45+sqrt(.2025+2.2*e))/1.1;
  float a=atan(abs(d.z)+1e-7,1e-7-d.x)/PI;return textureGrad(uPano,vec2(a,1.-t),vec2(0),vec2(0)).rgb*1.4;}
 vec3 panoF(vec3 d,vec2 px,vec2 py){float e=max(asin(clamp(d.y,-1.,1.))*2./PI,0.);float t=(-.45+sqrt(.2025+2.2*e))/1.1;
- float a=atan(abs(d.z)+1e-7,1e-7-d.x)/PI;return textureGrad(uPano,vec2(a,1.-t),px,py).rgb*1.4;}
+ float a=atan(abs(d.z)+1e-7,1e-7-d.x)/PI;vec3 c=textureGrad(uPano,vec2(a,1.-t),px,py).rgb;
+ /* The south is the north mirrored: dissolve it into haze before anybody notices */
+ if(d.z>-.4)c=mix(c,textureLod(uPano,vec2(a,1.-t),mix(5.5,7.,min(d.y*3.,1.))).rgb,mix(smoothstep(0.,.2,d.z),smoothstep(-.4,-.02,d.z),smoothstep(.1,.28,d.y)));return c*1.4;}
 /* What a polished surface sees: the ray hits the walls of the room, whose light is already baked. */
 vec3 room(vec3 p,vec3 r){
  vec3 q=(mix(uMin,uMax,step(0.,r))-p)/(abs(r)+1e-4)*sign(r+1e-9);q=abs(q);
@@ -44,9 +46,9 @@ float lit(vec3 s){return texture(uShadow,s);}
 #endif
 float shadow(vec3 p){vec4 q=uSunM*vec4(p,1.);vec3 s=q.xyz*.5+.5;
  if(any(lessThan(s.xy,vec2(0)))||any(greaterThan(s.xy,vec2(1))))return 1.;
-#if TIER==0 || defined(MIRROR)
+#ifdef MIRROR
  return lit(s);
-#elif TIER==1
+#elif TIER<2
  /* Four samples placed so that they average three by three texels without steps */
  vec2 S=vec2(textureSize(uShadow,0)),u=s.xy*S-.5,f=fract(u),w=2.-f,v=1.+f,a=(floor(u)-.5+1./w)/S,c=(floor(u)+1.5+f/v)/S;
  return(lit(vec3(a,s.z))*w.x*w.y+lit(vec3(c.x,a.y,s.z))*v.x*w.y+lit(vec3(a.x,c.y,s.z))*w.x*v.y+lit(vec3(c,s.z))*v.x*v.y)/9.;
@@ -85,7 +87,11 @@ void finish(vec3 c,vec3 p,float a){c=air(c,p);
 const STATIC_VS = `
 layout(location=0)in vec3 aPos;layout(location=1)in vec3 aN;layout(location=2)in float aMat;layout(location=3)in vec4 aCol;layout(location=4)in vec2 aL;layout(location=5)in vec2 aUv;
 uniform mat4 uVP;uniform vec2 uAtlas;out vec3 vP;out vec3 vN;flat out int vM;out vec3 vC;out vec2 vL;out vec2 vUv;
-void main(){vP=aPos;vN=aN;vM=int(aMat+.5);vC=aCol.rgb*aCol.rgb;vL=aL*uAtlas;vUv=aUv;gl_Position=uVP*vec4(aPos,1.);}`;
+void main(){vP=aPos;vN=aN;vM=int(aMat+.5);vC=aCol.rgb*aCol.rgb;vL=aL*uAtlas;vUv=aUv;vec3 q=aPos;
+#ifdef MIRROR
+ if(q.y<.01&&q.y>-.01&&abs(aN.y)<.5)q.y=-.15; // walls continue under the floor, or the sky would show at their foot
+#endif
+ gl_Position=uVP*vec4(q,1.);}`;
 
 const STATIC_FS = FRAG + `
 in vec3 vP;in vec3 vN;flat in int vM;in vec3 vC;in vec2 vL;in vec2 vUv;
@@ -220,7 +226,7 @@ const GLASS_VS = `layout(location=0)in vec3 aPos;layout(location=1)in vec3 aN;un
 const GLASS_FS = FRAG + `
 in vec3 vP;in vec3 vN;
 void main(){vec3 V=normalize(uEye-vP),N=vN*sign(dot(vN,V));float F=.04+.96*pow(1.-max(dot(N,V),0.),5.);
- vec3 r=reflect(-V,N);vec3 s=(vP.z>-14.&&N.z>0.)?room(vP+N*.02,r):pano(r);finish(s*F,vP,F*.8+.02);}`;
+ vec3 r=reflect(-V,N);vec3 s=(vP.z>-14.&&N.z>0.)?room(vP+N*.02,r):pano(r)*smoothstep(-.12,.02,r.y);finish(s*F,vP,F*.8+.02);}`;
 
 const DEPTH_FS = `void main(){}`;
 const LEAFDEPTH_FS = `in vec2 vUv;uniform sampler2D uTex;void main(){if(texture(uTex,vUv).a<.4)discard;}`;
@@ -239,7 +245,7 @@ void main(){vec3 c=texture(uTex,vQ).rgb;c=mix(c,texture(uBloom,vQ).rgb,.075);
 
 const SOURCES = {
   static: [STATIC_VS, STATIC_FS], art: [ART_VS, ART_FS], model: [MODEL_VS, MODEL_FS], decal: [DECAL_VS, DECAL_FS], sky: [FULL_VS, SKY_FS],
-  water: [WATER_VS, WATER_FS], glass: [GLASS_VS, GLASS_FS], depth: [STATIC_VS.replace('vec4(aPos,1.)', 'vec4(aPos-aN*(aMat==2.?.25:.0),1.)'), DEPTH_FS], leafdepth: [MODEL_VS, LEAFDEPTH_FS],
+  water: [WATER_VS, WATER_FS], glass: [GLASS_VS, GLASS_FS], depth: [STATIC_VS.replace('vec4(q,1.)', 'vec4(q-aN*(aMat==2.?.25:.0),1.)'), DEPTH_FS], leafdepth: [MODEL_VS, LEAFDEPTH_FS],
   probe: [FULL_VS, 'uniform sampler2DShadow uShadow;out vec4 o;void main(){o=vec4(texture(uShadow,vec3(.5)));}'],
   copy: [FULL_VS, 'in vec2 vQ;uniform sampler2D uTex;out vec4 o;void main(){o=texture(uTex,vQ);}'],
   down: [FULL_VS, DOWN_FS], up: [FULL_VS, UP_FS], post: [FULL_VS, POST_FS],

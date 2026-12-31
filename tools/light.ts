@@ -172,6 +172,20 @@ function denoise(img: Float32Array, w: number, h: number): Float32Array {
   }
   return img;
 }
+/** Sun and lamps without noise, averaged over 4 x 4 points per texel so that shadow edges are smooth. */
+async function direct(P: Float32Array, Q: Float32Array, W: number, H: number, list: typeof faces): Promise<Float32Array> {
+  const sum = new Float32Array(W * H * 3);
+  for (let n = 0; n < 16; n++) {
+    const M = P.slice(), a = ((n & 3) + 0.5) / 4 - 0.5, b = ((n >> 2) + 0.5) / 4 - 0.5;
+    for (const f of list) {
+      if (f.emit) continue;
+      const [x, y, w, h] = f.chart;
+      for (let j = 1; j < h - 1; j++) for (let i = 1; i < w - 1; i++) { const k = ((y + j) * W + x + i) * 4; for (let c = 0; c < 3; c++) M[k + c]! += f.u[c]! * a / (w - 1) + f.v[c]! * b / (h - 1); }
+    }
+    const l = await light(M, Q, W, H, 1, true); for (let i = 0; i < sum.length; i++) sum[i]! += l[i]! / 16;
+  }
+  return sum;
+}
 const encode = (e: number) => Math.max(0, Math.min(255, Math.round(255 * Math.sqrt(Math.min(2, e) / 2) + (rnd() - 0.5) * 0.6)));
 
 const passes = Math.floor(Math.sqrt(samples)) ** 2;
@@ -186,7 +200,7 @@ if (only !== 'models') for (let atlas = 0; atlas < 3; atlas++) {
       P[k + 3] = f.cell; Q[k + 3] = f.holes.some(o => s > o[0] && s < o[2] && t > o[1] && t < o[3]) ? 2 : cells[f.cell]!.sun ? 1 : 0;
     }
   }
-  const raw = await light(P, Q, W, H, passes), lit = await light(P, Q, W, H, 1, true), img = Buffer.alloc(W * H * 3), wall: number[][] = cells.map(() => [0, 0]);
+  const raw = await light(P, Q, W, H, passes), lit = await direct(P, Q, W, H, list), img = Buffer.alloc(W * H * 3), wall: number[][] = cells.map(() => [0, 0]);
   for (const f of list) {
     const [x, y, w, h] = f.chart; let d = new Float32Array(w * h * 3);
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) for (let c = 0; c < 3; c++) { const k = (y + j) * W + x + i; d[(j * w + i) * 3 + c] = f.emit ? f.emit[c]! : raw[k * 3 + c]! / (Q[k * 4 + 3] === 2 ? Math.max(f.col[c]!, 0.1) : 1); }

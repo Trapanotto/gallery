@@ -20,7 +20,7 @@ button { cursor: pointer; }
 #caption:not(.full) p, #caption:not(.full) small { display: none; }
 #caption:not(.full) h2 { font-size: 19px; }
 
-#caption.off, #hint:not(.on) { visibility: hidden; transition: opacity .5s, visibility 0s .5s; }
+#caption.off, #hint:not(.on), .menu #hint { visibility: hidden; transition: opacity .5s, visibility 0s .5s; }
 
 #stick { position: fixed; left: calc(30px + env(safe-area-inset-left)); bottom: calc(34px + env(safe-area-inset-bottom)); width: 104px; height: 104px; border-radius: 50%; border: 1.5px solid #ffffff4d; pointer-events: none; opacity: 0; transition: opacity .4s; }
 #stick b { position: absolute; inset: 31px; border-radius: 50%; background: #ffffff5c; }
