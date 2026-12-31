@@ -24,7 +24,8 @@ for (const [size, file] of [[512, 's'], [1024, 'l']] as const) {
     for (let p = 0; p < a.length; p += 3) {
       let l = 0;
       for (let k = 0; k < 3; k++) {
-        const v = (a[p + k]! / 255) ** 2.2 / mean[k]!; // 1 = average colour
+        let v = (a[p + k]! / 255) ** 2.2 / mean[k]!; // 1 = average colour
+        if (i === 0 && v < 0.93) v = 0.93 + (v - 0.93) * 0.2; // no stains on the plaster
         l += v / 3;
         color[at + p + k] = Math.min(255, Math.round(255 * (Math.min(2, v) / 2) ** (1 / 2.2)));
       }

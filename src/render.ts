@@ -9,6 +9,8 @@ import { ATLAS_WIDTH, ATRIUM, SUN, TERRACE, atlasHeight, cells, labels, places, 
 
 export type Tier = 0 | 1 | 2;
 export interface Camera { p: V3; yaw: number; pitch: number; fov: number }
+/** Drawn double-sided with cut-out leaves. */
+const LEAFY = ['tree', 'fern', 'calathea'];
 const NAMES: ProgramName[] = ['static', 'art', 'model', 'decal', 'sky', 'water', 'glass'];
 const EXPOSURE = (cell: number) => (cell === TERRACE ? 0.55 : cell === ATRIUM ? 0.62 : 1.2);
 
@@ -288,7 +290,7 @@ export class Renderer {
     }
     for (const leaf of [false, true]) {
       const m = common(leaf ? set.leaf! : set.model!);
-      for (const p of places) if (list.includes(p.cell) && (p.model === 'tree') === leaf) { cell(m, p.cell); this.drawModel(m, p); }
+      for (const p of places) if (list.includes(p.cell) && LEAFY.includes(p.model) === leaf) { cell(m, p.cell); this.drawModel(m, p); }
     }
     if (open) {
       const [X, Y, Z] = axes; gl.depthFunc(gl.LEQUAL); gl.depthMask(false);

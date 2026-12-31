@@ -17,9 +17,9 @@ out vec4 o;
 float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
 vec3 light(vec2 uv){vec3 l=texture(uLight,uv).rgb;return l*l*2.;}
 vec3 pano(vec3 d){float e=max(asin(clamp(d.y,-1.,1.))*2./PI,0.);float t=(-.45+sqrt(.2025+2.2*e))/1.1;
- float a=atan(abs(d.z),-d.x)/PI;return textureGrad(uPano,vec2(a,1.-t),vec2(0),vec2(0)).rgb;}
+ float a=atan(abs(d.z)+1e-7,1e-7-d.x)/PI;return textureGrad(uPano,vec2(a,1.-t),vec2(0),vec2(0)).rgb*1.4;}
 vec3 panoF(vec3 d,vec2 px,vec2 py){float e=max(asin(clamp(d.y,-1.,1.))*2./PI,0.);float t=(-.45+sqrt(.2025+2.2*e))/1.1;
- float a=atan(abs(d.z),-d.x)/PI;return textureGrad(uPano,vec2(a,1.-t),px,py).rgb;}
+ float a=atan(abs(d.z)+1e-7,1e-7-d.x)/PI;return textureGrad(uPano,vec2(a,1.-t),px,py).rgb*1.4;}
 /* What a polished surface sees: the ray hits the walls of the room, whose light is already baked. */
 vec3 room(vec3 p,vec3 r){
  vec3 q=(mix(uMin,uMax,step(0.,r))-p)/(abs(r)+1e-4)*sign(r+1e-9);q=abs(q);
@@ -188,9 +188,11 @@ const FULL_VS = `out vec2 vQ;void main(){vQ=vec2((gl_VertexID<<1)&2,gl_VertexID&
 /* Sky, mountains and lake in one pass over whatever is still empty */
 const SKY_FS = FRAG + `
 in vec2 vQ;uniform vec3 uX,uY,uZ;uniform sampler2D uWave;
+/* Change of elevation and azimuth for a small change of direction, free of the jumps of atan */
+vec2 turn(vec3 d,vec3 e){float r=max(1.-d.y*d.y,1e-5);return vec2(e.y/sqrt(r),(d.z*e.x-d.x*e.z)*sign(d.z)/r);}
 vec2 mp(vec2 g){float e=2.*g.x/PI;return vec2(g.y/PI,e/.7);}
 void main(){vec3 d=normalize(uZ+uX*(vQ.x*2.-1.)+uY*(vQ.y*2.-1.));
- float el=asin(clamp(d.y,-1.,1.)),az=atan(abs(d.z),-d.x);vec2 px=mp(dFdx(vec2(el,az))),py=mp(dFdy(vec2(el,az)));vec3 c;
+ vec3 ex=dFdx(d),ey=dFdy(d);vec2 px=mp(turn(d,ex)),py=mp(turn(d,ey));vec3 c;
  if(d.y>=0.){c=panoF(d,px,py);float s=dot(d,SUN);c+=SUNC*(smoothstep(.99985,.99995,s)*20.+.05*pow(max(s,0.),60.));}
  else{float t=(uEye.y+7.)/max(-d.y,1e-4);vec2 p=uEye.xz+d.xz*t;float f=exp(-t*.006);
   vec2 w=texture(uWave,p*.045+uTime*vec2(.006,.004)).xy+texture(uWave,p*.13+uTime*vec2(-.011,.008)).xy-1.;

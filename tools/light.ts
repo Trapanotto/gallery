@@ -145,6 +145,16 @@ let seed = 1;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 /** Edge-stopping blur in the chart. Indirect light is smooth, so a wide kernel only removes noise. */
 function denoise(img: Float32Array, w: number, h: number): Float32Array {
+  // Single texels far from all their neighbours are failed or lucky rays; the edge-stopping blur would keep them
+  for (let n = 0; n < 2; n++) {
+    const src = img.slice(), sum = (q: number) => src[q]! + src[q + 1]! + src[q + 2]!;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const near: number[] = [], c = (j * w + i) * 3, l = sum(c);
+      for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if ((x || y) && i + x >= 0 && i + x < w && j + y >= 0 && j + y < h) near.push(((j + y) * w + i + x) * 3);
+      near.sort((a, b) => sum(a) - sum(b)); const m = near[near.length >> 1], v = m === undefined ? l : sum(m);
+      if (m !== undefined && !(l > v * 0.6 && l < v * 1.7 + 0.02)) for (let k = 0; k < 3; k++) img[c + k] = src[m + k]!;
+    }
+  }
   for (const [step, tol] of [[1, 0.5], [2, 0.3], [4, 0.2], [1, 0.2]] as const) {
     const res = new Float32Array(img.length);
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {

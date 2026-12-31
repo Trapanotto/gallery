@@ -168,7 +168,7 @@ function buildRoom(index: number, room: Room) {
   if (room.model) {
     const r = 0.65, h = room.model === 'fern' || room.model === 'calathea' ? 0.32 : room.model === 'wc' ? 0.25 : 0.72;
     box(index, [cx - r, 0, cz - r], [cx + r, h, cz + r], MAT.plaster, room.ceiling === 'dark' ? DARK : WHITE, ['y-']);
-    places.push({ model: room.model, cell: index, p: [cx, h, cz], yaw: dir * -Math.PI / 2, scale: 1 });
+    places.push({ model: room.model, cell: index, p: [cx, h, cz], yaw: dir * -Math.PI / 2, scale: room.model === 'wc' ? 0.8 : 1 });
     solids.push([cx - r, cz - r, cx + r, cz + r]);
   } else for (const d of [-1, 1]) bench(index, cx, cz + d * 1.1, 1.3, 0.32);
 }
