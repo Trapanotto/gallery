@@ -20,23 +20,25 @@ export function guess(gpu: string, mobile: boolean, cores: number, memory: numbe
 const BUDGET = [0.95e6, 2.1e6, 5.2e6], FLOOR = [0.34, 0.6, 0.6];
 
 export class Quality {
-  mode = store.get('quality') ?? 'auto'; tier: Tier; scale = 1; private times: number[] = []; private good = 0; private cap = 1; private wait = 0;
+  mode = store.get('quality') ?? 'auto'; tier: Tier; scale = 1; private times: number[] = []; private good = 0; private cap = 1; private wait = 0; private sum = 0; private long = 0;
   /** Frame time to hold: 60 per second, or whatever the display allows. */
   private goal = 1000 / 60; private before = 0; private futile = 0; private start = 0;
   private guessed: Tier;
   constructor(guessed: Tier) { this.guessed = guessed; const forced = new URLSearchParams(location.search).get('q'); if (forced && /^[012]$/.test(forced)) this.mode = forced; this.tier = this.mode === 'auto' ? guessed : (+this.mode as Tier); }
-  next() { const l = ['auto', '0', '1', '2']; this.mode = l[(l.indexOf(this.mode) + 1) % 4]!; store.set('quality', this.mode); this.tier = this.mode === 'auto' ? this.guessed : (+this.mode as Tier); this.scale = this.cap = 1; this.goal = 1000 / 60; this.before = this.start = 0; this.times = []; }
+  next() { const l = ['auto', '0', '1', '2']; this.mode = l[(l.indexOf(this.mode) + 1) % 4]!; store.set('quality', this.mode); this.tier = this.mode === 'auto' ? this.guessed : (+this.mode as Tier); this.scale = this.cap = 1; this.goal = 1000 / 60; this.before = this.start = 0; this.reset(); }
+  private reset() { this.times = []; this.sum = 0; }
   size(w: number, h: number, dpr: number): [number, number] {
     const ratio = Math.min(dpr, this.tier === 0 ? 1.5 : 2), k = Math.min(ratio, Math.sqrt(BUDGET[this.tier]! / (w * h))) * this.scale;
     return [Math.round(w * k), Math.round(h * k)];
   }
   /** Feed every continuous frame. Returns what should change. */
   tick(ms: number): 'size' | 'tier' | null {
-    if (ms > 250) { this.times = []; return null; }
+    // One long frame is a hitch, several in a row are a device far below its limit
+    if (ms <= 250) this.long = 0; else if (++this.long < 3) { this.reset(); return null; }
     if (this.wait > 0) { this.wait -= ms; return null; }
-    this.times.push(ms);
-    if (this.times.length < 45) return null;
-    const s = this.times.sort((a, b) => a - b), mid = s[22]!, slow = s[38]!; this.times = [];
+    this.times.push(ms); this.sum += ms;
+    const n = this.times.length; if (n < 45 && (n < 5 || this.sum < 1500)) return null;
+    const s = this.times.sort((a, b) => a - b), mid = s[n >> 1]!, slow = s[Math.floor(n * 0.85)]!; this.reset();
     if (mid > this.goal * 1.2 || slow > this.goal * 2.1) {
       this.good = 0;
       // Fewer pixels did not help twice: either the display is capped (30 Hz power saving) or the GPU is not the limit

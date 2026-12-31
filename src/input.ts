@@ -5,7 +5,7 @@ export interface Handlers { look(dx: number, dy: number, touch: boolean): void; 
 const STICK = 52;
 export class Input {
   walk: [number, number] = [0, 0]; run = false; private keys = new Set<string>(); private el: HTMLElement; private h: Handlers; private stick = document.querySelector<HTMLElement>('#stick')!;
-  private fingers = new Map<number, { x: number; y: number; sx: number; sy: number; t: number; move: boolean; stick: boolean; touch: boolean }>(); private vec: [number, number] = [0, 0]; private pinch = 0;
+  private fingers = new Map<number, { x: number; y: number; sx: number; sy: number; t: number; move: boolean; stick: boolean; touch: boolean; multi: boolean }>(); private vec: [number, number] = [0, 0]; private pinch = 0;
   constructor(el: HTMLElement, h: Handlers) {
     this.el = el; this.h = h;
     el.addEventListener('pointerdown', e => this.down(e)); el.addEventListener('pointermove', e => this.moved(e));
@@ -13,8 +13,10 @@ export class Input {
     el.addEventListener('wheel', e => { e.preventDefault(); h.zoom(Math.exp(e.deltaY * (e.deltaMode ? 0.03 : 0.0012))); }, { passive: false });
     for (const n of ['gesturestart', 'contextmenu']) el.addEventListener(n, e => e.preventDefault());
     addEventListener('keydown', e => {
+      if (document.documentElement.classList.contains('flat')) return;
       const at = e.target instanceof HTMLElement ? e.target : null, press = e.key === 'Enter' || e.key === ' ';
       if (e.ctrlKey || e.metaKey || e.altKey || at?.closest('input,dialog,#panel') || (press && at?.closest('button'))) { if (e.key === 'Escape') h.key('Escape'); return; }
+      if (e.repeat) { if (map(e.code) || e.key === ' ') e.preventDefault(); return; }
       if (h.key(e.key)) { e.preventDefault(); return; }
       const k = map(e.code); if (k) { this.keys.add(k); h.start(); e.preventDefault(); }
       this.run = e.shiftKey;
@@ -34,7 +36,8 @@ export class Input {
     this.el.focus({ preventScroll: true });
     try { this.el.setPointerCapture(e.pointerId); } catch { /* already gone */ }
     const stick = touch && !this.h.focused() && e.clientX < innerWidth * 0.42 && e.clientY > innerHeight * 0.4 && ![...this.fingers.values()].some(f => f.stick);
-    this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: e.timeStamp, move: false, stick, touch });
+    this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: e.timeStamp, move: false, stick, touch, multi: false });
+    const free = [...this.fingers.values()].filter(f => !f.stick); if (free.length > 1) for (const f of free) f.multi = true; // neither tap nor swipe
     this.pinch = 0;
   }
   private moved(e: PointerEvent) {
@@ -61,7 +64,7 @@ export class Input {
     this.fingers.delete(e.pointerId); this.pinch = 0;
     if (f.stick) { this.vec = [0, 0]; this.showStick(null); }
     if (!this.fingers.size) this.el.classList.remove('drag');
-    if (!clean) return;
+    if (!clean || f.multi) return;
     if (!f.move && e.timeStamp - f.t < 500) this.h.tap(e.clientX, e.clientY);
     else if (this.h.focused() && f.touch && e.timeStamp - f.t < 500 && Math.abs(f.x - f.sx) > 60 && Math.abs(f.x - f.sx) > 2 * Math.abs(f.y - f.sy)) this.h.swipe(f.x < f.sx ? 1 : -1);
   }

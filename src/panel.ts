@@ -26,7 +26,7 @@ export class Panel {
     if (!on) (this.root.contains(document.activeElement) ? this.button : null)?.focus();
   }
   /** Full-page collection when there is no 3D. */
-  showFlat() { this.flat = true; this.open = true; this.root.inert = false; document.documentElement.classList.add('flat'); this.render(); }
+  showFlat() { this.flat = true; this.open = true; this.root.inert = false; document.documentElement.classList.add('flat'); this.render(); this.root.tabIndex = -1; this.root.focus({ preventScroll: true }); }
   render() {
     const r = this.root; r.textContent = '';
     const box = el('input'); box.type = 'search'; box.placeholder = t('search'); box.setAttribute('aria-label', t('search')); box.value = this.query; box.autocomplete = 'off'; box.enterKeyHint = 'search';
@@ -37,7 +37,8 @@ export class Panel {
       line(() => `${t('sound')} ${t(this.act.soundOn() ? 'on' : 'off')}`, () => this.act.sound());
       line(() => `${t('quality')} ${this.act.quality()}`, () => this.act.nextQuality());
     }
-    line(() => t('other'), () => { setLang(lang === 'de' ? 'en' : 'de'); this.act.language(); this.render(); });
+    line(() => t('other'), () => { setLang(lang === 'de' ? 'en' : 'de'); this.act.language(); this.render();
+      this.button.setAttribute('aria-label', t(this.flat ? 'menu' : 'close')); r.querySelector<HTMLElement>('footer button:last-child')!.focus({ preventScroll: true }); });
     r.append(f);
   }
   private strip(items: Info[]) {
@@ -65,6 +66,7 @@ export class Panel {
 /** Large view without 3D. */
 export function lightbox(index: number) {
   const d = $<HTMLDialogElement>('#work'), w = works[index]; if (!w) return;
+  const held = Math.max(0, [...d.querySelectorAll('button')].findIndex(b => b === document.activeElement)), fresh = !d.open;
   d.textContent = '';
   const img = el('img'), nav = el('div'); img.alt = `${w.title}. ${note(w)}`; img.src = `${BASE}art/l/${w.id}.webp`; img.style.background = `url(${BASE}art/m/${w.id}.webp) center/cover`;
   const p = el('p', '', note(w)); img.onerror = () => { p.textContent = t('error'); };
@@ -73,5 +75,6 @@ export function lightbox(index: number) {
   d.setAttribute('aria-label', w.title); d.append(img, el('h2', '', w.title), p, nav);
   d.onkeydown = e => { if (e.key === 'ArrowRight') lightbox((index + 1) % works.length); if (e.key === 'ArrowLeft') lightbox((index + works.length - 1) % works.length); };
   d.onclick = e => { if (e.target === d) d.close(); };
-  if (!d.open) d.showModal();
+  if (fresh) d.showModal();
+  (nav.children[fresh ? 1 : held] as HTMLElement).focus({ preventScroll: true });
 }

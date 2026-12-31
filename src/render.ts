@@ -24,7 +24,10 @@ export class Renderer {
   private main: Target | null = null; private resolve: Target | null = null; private mirror: Target | null = null; private bloom: Target[] = [];
   private float: boolean; private compare: boolean; private boxes: { min: Float32Array; max: Float32Array; chart: Float32Array; face: Float32Array }[];
   private exposure = 0; private frame = 0; private black: WebGLTexture; private dusk: WebGLTexture; private lost = false;
-  width = 0; height = 0; stats = { draws: 0, tris: 0, cells: 0 }; changed = true;
+  width = 0; height = 0; stats = { draws: 0, tris: 0, cells: 0 };
+  /** Called whenever something new can be shown, because the frame loop may be asleep. */
+  onchange: (() => void) | null = null; private stale = true; private wanted: Tier; private smooth: boolean;
+  get changed() { return this.stale; } set changed(v: boolean) { this.stale = v; if (v) this.onchange?.(); }
 
   constructor(canvas: HTMLCanvasElement, base: string, tier: Tier) {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: tier < 2, depth: true, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
@@ -32,7 +35,8 @@ export class Renderer {
     this.gl = gl; this.canvas = canvas; this.base = base;
     this.float = !!gl.getExtension('EXT_color_buffer_float');
     this.tier = this.float ? tier : 0; this.compare = compares(gl);
-    this.art = new Art(gl, base, () => { this.changed = true; });
+    this.wanted = this.tier; this.smooth = !!gl.getContextAttributes()?.antialias;
+    this.art = new Art(gl, base, () => { this.changed = true; }); this.limits();
     this.quad = mesh(gl, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), null, [[0, 2, gl.FLOAT, false, 8, 0]]);
     this.none = gl.createVertexArray()!;
     const flat = (r: number, g: number, b: number) => { const t = gl.createTexture()!; gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([r, g, b, 255])); filter(gl, gl.TEXTURE_2D, {}); return t; };
@@ -130,39 +134,41 @@ export class Renderer {
   }
   async setTier(tier: Tier) {
     if (!this.float) tier = 0;
+    this.wanted = tier;
     if (tier === this.tier) return;
     await this.compile(tier);
-    this.tier = tier; this.width = 0; this.changed = true; this.shadowDirty = true;
-    void this.details();
+    if (this.wanted !== tier) return; // a later choice overtook this one
+    this.tier = tier; this.width = 0; this.shadowDirty = true; this.limits(); this.changed = true;
+    this.details();
   }
+  private limits() { const a = this.art, t = this.tier; a.limit = [70e6, 170e6, 520e6][t]!; a.parallel = [3, 5, 8][t]!; a.close = [0, 620, 440][t]!; }
 
   /** Everything the first view needs. */
-  async first(progress: (f: number) => void) {
+  async first(cell: number, progress: (f: number) => void) {
     const gl = this.gl;
-    let done = 0; const step = <T>(p: Promise<T>) => p.then(v => { progress(++done / 5); return v; });
+    let done = 0; const step = (p: Promise<unknown>) => p.then(() => { progress(++done / 6); });
+    const keep = (e: unknown) => { console.warn(e); }; // a plain stand-in is better than no gallery
     await Promise.all([
       step(this.compile(this.tier)),
-      step(this.light(0)),
-      step(loadBitmap(`${this.base}surface-s.webp`).then(b => arrayTexture(gl, b, { srgb: true, aniso: this.tier ? 8 : 2 })).then(t => { gl.deleteTexture(this.surf); this.surf = t; })),
-      step(loadBitmap(`${this.base}pano-s.webp`).then(b => { const t = texture(gl, b, { srgb: true, mips: true }); gl.deleteTexture(this.pano); this.pano = t; })),
+      step(this.light(cells[cell]!.atlas).catch(keep)),
+      step(this.prepare(cell)),
+      step(loadBitmap(`${this.base}surface-s.webp`).then(b => arrayTexture(gl, b, { srgb: true, aniso: this.tier ? 8 : 2 })).then(t => { gl.deleteTexture(this.surf); this.surf = t; }).catch(keep)),
+      step(loadBitmap(`${this.base}pano-s.webp`).then(b => { const t = texture(gl, b, { srgb: true, mips: true }); gl.deleteTexture(this.pano); this.pano = t; }).catch(keep)),
       step(this.model(this.tier ? 'tree' : 'tree-s')),
     ]);
   }
   /** Refinements that arrive while the visitor is already walking. */
-  private sharp = false;
-  async details() {
-    const gl = this.gl;
-    await Promise.all([this.light(1), this.light(2)]);
-    if (this.tier > 0 && !this.sharp) {
-      this.sharp = true;
-      try {
-        const size = this.tier === 2 ? 'l' : 's';
-        const coarse = this.pano; this.pano = await loadBitmap(`${this.base}pano.webp`).then(b => texture(gl, b, { srgb: true, mips: true, aniso: 4 })); gl.deleteTexture(coarse); this.changed = true;
-        this.detail = await loadBitmap(`${this.base}detail-${size}.webp`).then(b => arrayTexture(gl, b, { aniso: 8 })); this.changed = true;
-        if (this.tier === 2) { const old = this.surf; this.surf = await loadBitmap(`${this.base}surface-l.webp`).then(b => arrayTexture(gl, b, { srgb: true, aniso: 16 })); gl.deleteTexture(old); }
-      } catch { this.sharp = false; }
-      this.changed = true;
-    }
+  private sharp: Tier = 0; private work: Promise<void> = Promise.resolve();
+  details() { this.work = this.work.then(() => this.refine()).catch(e => { console.warn(e); setTimeout(() => this.details(), 5000); }); }
+  private async refine() {
+    const gl = this.gl, had = this.sharp, tier = this.tier;
+    await Promise.all([0, 1, 2].map(i => this.light(i)));
+    if (tier <= had) return;
+    const swap = (old: WebGLTexture | null, now: WebGLTexture) => { gl.deleteTexture(old); this.changed = true; return now; };
+    if (!had) this.pano = swap(this.pano, texture(gl, await loadBitmap(`${this.base}pano.webp`), { srgb: true, mips: true, aniso: 4 }));
+    this.detail = swap(this.detail, await arrayTexture(gl, await loadBitmap(`${this.base}detail-${tier === 2 ? 'l' : 's'}.webp`), { aniso: 8 }));
+    if (tier === 2) this.surf = swap(this.surf, await arrayTexture(gl, await loadBitmap(`${this.base}surface-l.webp`), { srgb: true, aniso: 16 }));
+    this.sharp = tier;
   }
   private lightJobs: (Promise<void> | undefined)[] = [];
   private light(i: number): Promise<void> {
@@ -172,7 +178,7 @@ export class Renderer {
     if (this.models.has(name)) return;
     this.models.set(name, null);
     try { this.models.set(name, await loadModel(this.gl, this.base, name, name === 'tree-s' ? 'tree' : name)); this.changed = true; if (name.startsWith('tree')) this.shadowDirty = true; }
-    catch (e) { console.warn('model', name, e); setTimeout(() => this.models.delete(name), 5000); }
+    catch (e) { console.warn('model', name, e); setTimeout(() => { this.models.delete(name); this.changed = true; }, 5000); }
   }
 
   /** Resolves when a room can be shown, or after a moment on a slow line. */
@@ -191,6 +197,9 @@ export class Renderer {
     this.width = this.canvas.width = w; this.height = this.canvas.height = h; this.changed = true;
     for (const t of [this.main, this.resolve, this.mirror, ...this.bloom]) t?.free();
     this.main = this.resolve = this.mirror = null; this.bloom = [];
+    if (this.tier < 2 && !this.smooth) try { // the canvas itself came without antialiasing
+      this.main = target(gl, w, h, { format: gl.RGBA8, depth: true, samples: 4 }); this.resolve = target(gl, w, h, { format: gl.RGBA8 });
+    } catch { this.main?.free(); this.main = null; }
     if (this.tier === 0) return;
     const hdr = gl.R11F_G11F_B10F;
     try {
@@ -357,6 +366,7 @@ export class Renderer {
       gl.bindFramebuffer(gl.FRAMEBUFFER, to?.fbo ?? null); gl.viewport(0, 0, to?.w ?? this.width, to?.h ?? this.height);
       bind(gl, 'uTex', from.tex); p.set('uPx', [1 / from.w, 1 / from.h]); gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
+    if (this.tier < 2) { pass((this.post.copy ??= new Program(gl, 'copy', '')).use(), R, null); return; }
     const down = this.post.down!.use(); let last = R;
     for (const b of this.bloom) { pass(down, last, b); last = b; }
     const up = this.post.up!.use().set('uMix', 0.62); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);

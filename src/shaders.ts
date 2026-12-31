@@ -72,7 +72,9 @@ vec3 tone(vec3 c){float x=min(c.r,min(c.g,c.b)),f=x<.08?x-6.25*x*x:.04;c-=f;floa
  if(p>s){float d=1.-s,n=1.-d*d/(p+d-s);c*=n/p;float g=1.-1./(.15*(p-n)+1.);c=mix(c,vec3(n),g);}return c;}
 vec3 srgb(vec3 c){c=max(c,0.);return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));}
 void finish(vec3 c,vec3 p,float a){c=air(c,p);
-#if defined(MIRROR) || TIER==2
+#ifdef MIRROR
+ o=vec4(min(c,vec3(60.)),a); // exposed once, where it is reflected
+#elif TIER==2
  o=vec4(min(c*uExp,vec3(60.)),a);
 #else
  o=vec4(srgb(tone(c*uExp))+(ign(gl_FragCoord.xy)-.5)/255.,a);
@@ -237,6 +239,7 @@ const SOURCES = {
   static: [STATIC_VS, STATIC_FS], art: [ART_VS, ART_FS], model: [MODEL_VS, MODEL_FS], decal: [DECAL_VS, DECAL_FS], sky: [FULL_VS, SKY_FS],
   water: [WATER_VS, WATER_FS], glass: [GLASS_VS, GLASS_FS], depth: [STATIC_VS.replace('vec4(aPos,1.)', 'vec4(aPos-aN*(aMat==2.?.25:.0),1.)'), DEPTH_FS], leafdepth: [MODEL_VS, LEAFDEPTH_FS],
   probe: [FULL_VS, 'uniform sampler2DShadow uShadow;out vec4 o;void main(){o=vec4(texture(uShadow,vec3(.5)));}'],
+  copy: [FULL_VS, 'in vec2 vQ;uniform sampler2D uTex;out vec4 o;void main(){o=texture(uTex,vQ);}'],
   down: [FULL_VS, DOWN_FS], up: [FULL_VS, UP_FS], post: [FULL_VS, POST_FS],
 } as const;
 export type ProgramName = keyof typeof SOURCES;

@@ -48,12 +48,12 @@ export class Art {
       w.used = frame;
     }
     if (this.loading + this.queue.length >= this.parallel) return;
-    const next = this.works.filter(w => !w.busy && w.want > (w.cur?.level ?? 0) && w.fail < frame).sort((a, b) => b.score - a.score);
-    for (const w of next.slice(0, this.parallel - this.loading - this.queue.length)) this.fetch(w, w.cur || w.index === focus ? w.want : 1, frame);
+    const next = this.works.filter(w => !w.busy && w.want > (w.cur?.level ?? 0)).sort((a, b) => b.score - a.score);
+    for (const w of next.slice(0, this.parallel - this.loading - this.queue.length)) this.fetch(w, w.cur || w.index === focus ? w.want : 1);
   }
-  private fetch(w: Work, level: number, frame: number) {
+  private fetch(w: Work, level: number) {
     w.busy = true; this.loading++;
-    loadBitmap(`${this.base}art/${level === 2 ? 'l' : 'm'}/${w.p.id}.webp`).then(img => { this.queue.push({ w, level, img }); this.dirty(); }, () => { w.busy = false; w.fail = frame + 240; })
+    loadBitmap(`${this.base}art/${level === 2 ? 'l' : 'm'}/${w.p.id}.webp`).then(img => { this.queue.push({ w, level, img }); w.fail = 0; this.dirty(); }, () => { setTimeout(() => { w.busy = false; this.dirty(); }, 4000 * 2 ** Math.min(w.fail++, 5)); })
       .finally(() => { this.loading--; });
   }
   /** At most one upload per frame. Returns true while something changes. */

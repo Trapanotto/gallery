@@ -53,10 +53,13 @@ export function bind(gl: GL, unit: keyof typeof UNITS, tex: WebGLTexture | null,
   gl.activeTexture(gl.TEXTURE0 + UNITS[unit]); gl.bindTexture(target, tex);
 }
 
-export async function loadBitmap(url: string, signal?: AbortSignal): Promise<ImageBitmap> {
-  const r = await fetch(url, { signal });
-  if (!r.ok) throw new Error(`${r.status} ${url}`);
-  return createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+/** Mobile lines drop requests now and then: three attempts before giving up. */
+export async function loadBitmap(url: string): Promise<ImageBitmap> {
+  for (let n = 0; ; n++) try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`${r.status} ${url}`);
+    return await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  } catch (e) { if (n === 2) throw e; await new Promise(r => setTimeout(r, 500 + n * 1000)); }
 }
 
 export interface TexOptions { srgb?: boolean; mips?: boolean; repeat?: boolean; aniso?: number }
