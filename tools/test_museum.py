@@ -255,6 +255,7 @@ def recovery(page):
     page.wait_for_function("window.__MUSEUM_DEBUG__.getStats().entered")
     recovered = stats(page)
     assert recovered["pos"] == [0, 0, 19] and abs(recovered["yaw"] + 0.785) < 0.01, recovered
+    assert abs(recovered["pitch"]) < 0.01, recovered
     print("PASS: walking position and view restored after retry")
 
 

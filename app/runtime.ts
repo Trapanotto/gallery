@@ -124,8 +124,10 @@ export function startMuseum(host: HTMLDivElement, bindings: MuseumBindings) {
   renderer.domElement.setAttribute('aria-label', '3D-Rundgang, mit WASD oder Pfeiltasten bewegen');
   host.appendChild(renderer.domElement);
 
+  let firstLockedMotion = false;
   const requestLock = () => {
     if (window.matchMedia('(pointer: coarse)').matches) return;
+    firstLockedMotion = true;
     try {
       const res = renderer.domElement.requestPointerLock?.() as unknown as Promise<void> | undefined;
       if (res && typeof res.catch === 'function') res.catch(() => {});
@@ -1112,7 +1114,12 @@ export function startMuseum(host: HTMLDivElement, bindings: MuseumBindings) {
     const st = stateRef.current;
     if (!st.entered || st.inspecting || st.catalogOpen || st.minimap || st.search) return;
     if (document.pointerLockElement === renderer.domElement) {
-      // Clamp Chromium first-frame pointerlock jump spikes!
+      // Chromium can report cursor recentering as a large relative move
+      // when acquiring pointer lock. Preserve the entry or restored view.
+      if (firstLockedMotion && (e.movementX || e.movementY)) {
+        firstLockedMotion = false;
+        if (Math.max(Math.abs(e.movementX), Math.abs(e.movementY)) >= 140) return;
+      }
       const mx = Math.max(-140, Math.min(140, e.movementX));
       const my = Math.max(-140, Math.min(140, e.movementY));
       if (Math.abs(mx) > 0.5 || Math.abs(my) > 0.5) {
